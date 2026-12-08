@@ -13,7 +13,11 @@ import type { StartupSettings } from '@interlock/core';
 import type { DataPaths } from '@interlock/core/dataPaths';
 import { logLevels, parseLogLevel } from '@interlock/runtime/log';
 import { isLoopback, parseRequireToken } from './apiToken.js';
-import { defaultHost, isListenHost } from './listenAddress.js';
+import {
+  defaultHost,
+  internalEngineUrl,
+  isListenHost,
+} from './listenAddress.js';
 
 const absolutePath = z
   .string()
@@ -36,6 +40,7 @@ const configSchema = z
   .object({
     host: listenHost.optional(),
     publicUrl: publicOrigin.optional(),
+    allowInsecurePublicUrl: z.boolean().optional(),
     requireToken: z.boolean().optional(),
     // An empty list would replace saved shared roots and turn the check off.
     allowedRoots: z
@@ -169,9 +174,17 @@ function sameFolder(a: string, b: string) {
   return a === b || real(a) === real(b);
 }
 
+function parseStrictBoolean(value: string, source: string, key: string) {
+  const normalized = value.trim().toLowerCase();
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+  throw new Error(`${source}: ${key}: Expected true or false (1 or 0).`);
+}
+
 export interface StartupOptions {
   hostname?: string;
   publicUrl?: string;
+  allowInsecurePublicUrl?: boolean;
   allowedRoots?: string[];
   logLevel?: StartupSettings['logLevel']['value'];
   requireToken?: boolean;
@@ -238,6 +251,22 @@ export function loadOperatorConfig(
       publicUrl.source,
       publicUrl.value,
     );
+  const allowInsecurePublicUrl = setting(
+    options.allowInsecurePublicUrl,
+    'INTERLOCK_ALLOW_INSECURE_PUBLIC_URL',
+    () =>
+      env.INTERLOCK_ALLOW_INSECURE_PUBLIC_URL === undefined
+        ? undefined
+        : parseStrictBoolean(
+            env.INTERLOCK_ALLOW_INSECURE_PUBLIC_URL,
+            'INTERLOCK_ALLOW_INSECURE_PUBLIC_URL',
+            'allowInsecurePublicUrl',
+          ),
+    file?.allowInsecurePublicUrl,
+    false,
+  );
+  if (allowInsecurePublicUrl.source === 'flag')
+    allowInsecurePublicUrl.source = 'startup option';
   const requireToken = setting(
     options.requireToken,
     'INTERLOCK_REQUIRE_TOKEN',
@@ -248,11 +277,38 @@ export function loadOperatorConfig(
     file?.requireToken,
     false,
   );
-  const forcedBy = !isLoopback(host.value)
-    ? 'non-loopback listener'
+  const hostedReason = !isLoopback(host.value)
+    ? ('non-loopback listener' as const)
     : publicUrl.value && !isLoopback(new URL(publicUrl.value).hostname)
-      ? 'public URL'
+      ? ('public URL' as const)
       : undefined;
+  const mode: StartupSettings['mode'] = hostedReason
+    ? { value: 'hosted', reason: hostedReason }
+    : { value: 'local' };
+  const advertised =
+    publicUrl.value !== null
+      ? {
+          url: new URL(publicUrl.value),
+          display: publicUrl.value,
+          setting: 'publicUrl',
+          source: publicUrl.source,
+        }
+      : (() => {
+          const url = new URL(internalEngineUrl(host.value, 0));
+          return {
+            url,
+            display: `http://${url.hostname}`,
+            setting: 'host',
+            source: host.source,
+          };
+        })();
+  const insecurePublicUrl =
+    !isLoopback(advertised.url.hostname) &&
+    advertised.url.protocol !== 'https:';
+  if (insecurePublicUrl && !allowInsecurePublicUrl.value)
+    throw new Error(
+      `${advertised.setting} (${advertised.source}) advertises ${advertised.display} without HTTPS; the API token would be sent unencrypted. Set an https publicUrl (behind a TLS-terminating reverse proxy), or set allowInsecurePublicUrl (INTERLOCK_ALLOW_INSECURE_PUBLIC_URL=true) for a private encrypted network.`,
+    );
   const allowedRoots = setting(
     options.allowedRoots,
     'INTERLOCK_ALLOWED_ROOTS',
@@ -294,14 +350,19 @@ export function loadOperatorConfig(
       path: configPath,
       found: file !== undefined,
     },
+    mode,
     host,
     publicUrl,
+    allowInsecurePublicUrl: {
+      ...allowInsecurePublicUrl,
+      ...(insecurePublicUrl ? { warning: true } : {}),
+    },
     requireToken: {
       ...requireToken,
-      value: requireToken.value || forcedBy !== undefined,
-      ...(forcedBy && !requireToken.value ? { source: forcedBy } : {}),
-      forced: forcedBy !== undefined,
-      forcedBy,
+      value: requireToken.value || hostedReason !== undefined,
+      ...(hostedReason && !requireToken.value ? { source: hostedReason } : {}),
+      forced: hostedReason !== undefined,
+      forcedBy: hostedReason,
     },
     allowedRoots: {
       ...allowedRoots,

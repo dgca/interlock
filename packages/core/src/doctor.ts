@@ -40,13 +40,22 @@ interface StartupSetting<T> {
   source: string;
 }
 
+type HostedModeReason = 'non-loopback listener' | 'public URL';
+
 export interface StartupSettings {
   configFile: { path: string; found: boolean };
+  mode: {
+    value: 'local' | 'hosted';
+    reason?: HostedModeReason;
+  };
   host: StartupSetting<string>;
   publicUrl: StartupSetting<string | null>;
+  allowInsecurePublicUrl: StartupSetting<boolean> & {
+    warning?: boolean;
+  };
   requireToken: StartupSetting<boolean> & {
     forced: boolean;
-    forcedBy?: 'non-loopback listener' | 'public URL';
+    forcedBy?: HostedModeReason;
   };
   allowedRoots: StartupSetting<string[]> & { controlledByConfig: boolean };
   logLevel: StartupSetting<'debug' | 'info' | 'warn' | 'error'>;

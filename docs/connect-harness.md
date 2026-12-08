@@ -19,7 +19,7 @@ An embedded host can hide these connection controls through [UI configuration](e
 
 Use Streamable HTTP at `http://127.0.0.1:4310/mcp`. The UI, engine, and MCP tools run in the same process and package version. After upgrading, restart Interlock at the same address and reconnect your client if needed. Keep the existing URL configuration; no separate bridge installation is needed.
 
-For a custom address or port, copy the URL from the connection dialog. HTTP snippets use the configured `publicUrl` when set. Legacy stdio uses the internal URL. Hosted use remains unsupported pending sign-in and the HTTPS check.
+For a custom address or port, copy the URL from the connection dialog. HTTP snippets use the configured `publicUrl` when set. Legacy stdio uses the internal URL. Hosted use remains unsupported until sign-in lands.
 
 ## API token
 

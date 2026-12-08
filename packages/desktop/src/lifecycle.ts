@@ -11,6 +11,7 @@ export interface ConnectionConfig {
   args: string[];
   env?: Record<string, string>;
   engineUrl: string;
+  hosted?: boolean;
   development: boolean;
   fallback?: { command: string; args: string[] };
   token?: string;

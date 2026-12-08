@@ -67,7 +67,8 @@ Report dates must be valid ISO datetimes whose rounded UTC bounds stay within ye
 System readiness check: doctor [--live] [--json]
 Run 'interlock commands' for argument syntax, or 'interlock <command> --help' for one command.
 
-Environment: INTERLOCK_HOST (listen address), INTERLOCK_PUBLIC_URL (advertised HTTP origin),
+Environment: INTERLOCK_HOST (listen address), INTERLOCK_PUBLIC_URL (advertised HTTP or HTTPS origin),
+             INTERLOCK_ALLOW_INSECURE_PUBLIC_URL (allow plain HTTP for a non-loopback advertised URL),
              INTERLOCK_PORT, INTERLOCK_DATA_DIR, INTERLOCK_DB, INTERLOCK_WORKDIR, INTERLOCK_URL,
              INTERLOCK_SECRET_KEY_FILE, INTERLOCK_MCP_PROFILE,
              INTERLOCK_CONFIG, INTERLOCK_REQUIRE_TOKEN, INTERLOCK_ALLOWED_ROOTS,

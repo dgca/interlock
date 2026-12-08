@@ -102,6 +102,7 @@ export async function startServer(
     paths,
     startupSettings.requireToken.value,
   );
+  connection.hosted = startupSettings.mode.value === 'hosted';
   let app: ReturnType<typeof createApp> | undefined;
   const listener = getRequestListener(
     (request) =>
@@ -189,11 +190,18 @@ export async function startServer(
     throw startupError(error, database);
   }
   const timer = setInterval(() => engine.pump(), 1000);
-  console.log(
+  const startupLines = [
     connection.requireToken
-      ? `Interlock is running at ${internalUrl}/?token=${connection.token}\nAPI token required. Open this link to use the UI.`
+      ? `Interlock is running at ${internalUrl}/?token=${connection.token}`
       : `Interlock is running at ${internalUrl}`,
-  );
+    ...(startupSettings.mode.value === 'hosted'
+      ? [`Running in hosted mode (${startupSettings.mode.reason}).`]
+      : []),
+    ...(connection.requireToken
+      ? ['API token required. Open this link to use the UI.']
+      : []),
+  ];
+  console.log(startupLines.join('\n'));
   let stopping = false;
   const stop = async () => {
     if (stopping) return;
