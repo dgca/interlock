@@ -187,13 +187,14 @@ describe.each(widths)('main screens at %dpx', (width) => {
   let seed: Seed;
 
   beforeAll(async () => {
-    // Freeze server timestamps so dates and durations match the baselines.
+    ({ app, context, page } = await open(width));
+    // Freeze server timestamps after Playwright installs its fixed browser clock,
+    // which logs Node's real Date.now() when replaying setFixedTime in pages.
     // Records are created a minute apart, ending before the fixed browser time.
     vi.useFakeTimers({
       toFake: ['Date'],
       now: screenshotTime.getTime() - 60 * 60_000,
     });
-    ({ app, context, page } = await open(width));
     seed = seedScreens(app.engine, () => vi.setSystemTime(Date.now() + 60_000));
   });
 
