@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import type { StartupSettings } from '@interlock/core';
 
 export type ConnectionConfig = {
   command: string;
@@ -7,6 +8,8 @@ export type ConnectionConfig = {
   engineUrl: string;
   /** The HTTP endpoint came from an explicit publicUrl setting. */
   publicUrlConfigured?: true;
+  /** True when the engine is running in hosted mode. */
+  hosted?: boolean;
   development: boolean;
   fallback?: { command: string; args: string[] };
   /** Per-install API token, sent by first-party clients in both modes. */
@@ -27,5 +30,20 @@ export function developmentConnection(): ConnectionConfig {
     ],
     engineUrl: 'http://127.0.0.1:4310',
     development: true,
+  };
+}
+
+export function connectionResponse(
+  connection: ConnectionConfig | undefined,
+  startupSettings: StartupSettings | undefined,
+) {
+  const config = connection ?? developmentConnection();
+  return {
+    ...config,
+    hosted:
+      startupSettings !== undefined
+        ? startupSettings.mode.value === 'hosted'
+        : Boolean(config.hosted),
+    mcpUrl: new URL('/mcp', config.engineUrl).href,
   };
 }

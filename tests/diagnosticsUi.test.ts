@@ -96,16 +96,35 @@ it('returns cached diagnostics immediately and retains them on a background fail
 
 it('renders startup rows while a refresh is pending and after retry', async () => {
   const checks = [
-    { name: 'Config file', message: 'Not found · /engine/config.json' },
-    { name: 'requireToken', message: 'false (default)' },
-    { name: 'allowedRoots', message: '[] (default)' },
-    { name: 'logLevel', message: 'warn (INTERLOCK_LOG_LEVEL)' },
-    { name: 'syncDir', message: 'Off (default)' },
-  ].map((check) => ({ ...check, category: 'system', status: 'ok' }));
+    {
+      name: 'Config file',
+      status: 'ok',
+      message: 'Not found · /engine/config.json',
+    },
+    { name: 'mode', status: 'ok', message: 'hosted (public URL)' },
+    { name: 'requireToken', status: 'ok', message: 'true (public URL)' },
+    {
+      name: 'allowInsecurePublicUrl',
+      status: 'warn',
+      message:
+        'true (config file). The advertised URL is not HTTPS; the API token crosses the network unencrypted.',
+      remediation:
+        'Set an https publicUrl behind a TLS-terminating reverse proxy, or ensure the network provides transport encryption (such as a VPN).',
+    },
+    { name: 'allowedRoots', status: 'ok', message: '[] (default)' },
+    { name: 'logLevel', status: 'ok', message: 'warn (INTERLOCK_LOG_LEVEL)' },
+    { name: 'syncDir', status: 'ok', message: 'Off (default)' },
+  ].map((check) => ({ ...check, category: 'system' }));
   const result = {
     ...report,
+    status: 'warn',
     checks,
-    summary: { ...report.summary, total: checks.length, ok: checks.length },
+    summary: {
+      total: checks.length,
+      ok: checks.length - 1,
+      warn: 1,
+      fail: 0,
+    },
   };
   let finish!: (reply: typeof result) => void;
   doctor.mockImplementationOnce(
@@ -117,8 +136,12 @@ it('renders startup rows while a refresh is pending and after retry', async () =
   await show();
   expect(container.textContent).toContain('Running diagnostics');
   await act(() => Promise.resolve().then(() => finish(result)));
-  for (const row of checks)
+  for (const row of checks) {
+    expect(container.textContent).toContain(row.name);
     expect(container.textContent).toContain(row.message);
+    if ('remediation' in row && row.remediation)
+      expect(container.textContent).toContain(row.remediation);
+  }
 
   const button = [...container.querySelectorAll('button')].find(
     (item) => item.textContent === 'Run checks',

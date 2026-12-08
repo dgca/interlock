@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -43,6 +44,7 @@ beforeEach(() => {
     'INTERLOCK_CONFIG',
     'INTERLOCK_HOST',
     'INTERLOCK_PUBLIC_URL',
+    'INTERLOCK_ALLOW_INSECURE_PUBLIC_URL',
     'INTERLOCK_REQUIRE_TOKEN',
     'INTERLOCK_ALLOWED_ROOTS',
     'INTERLOCK_LOG_LEVEL',
@@ -138,6 +140,7 @@ it("keeps today's address, checks and URLs when neither setting is supplied", as
   const { engine, url, connection, server: listener } = await start();
   expect(listener.address()).toMatchObject({ address: '127.0.0.1' });
   expect(connection.engineUrl).toBe(url);
+  expect(connection.hosted).toBe(false);
   expect(connection.requireToken).toBe(false);
   expect(connection.publicUrlConfigured).toBeUndefined();
   expect(engine.executors.mcpUrl).toBe(`${url}/mcp/execute`);
@@ -147,6 +150,7 @@ it("keeps today's address, checks and URLs when neither setting is supplied", as
   expect((await fetch(`${url}/api/workflows`)).status).toBe(200);
   expect(await createClient(url).connection.query()).toMatchObject({
     engineUrl: url,
+    hosted: false,
     mcpUrl: `${url}/mcp`,
   });
   expect(await postMcp(url, { Origin: url })).toMatchObject({ status: 200 });
@@ -157,9 +161,21 @@ it("keeps today's address, checks and URLs when neither setting is supplied", as
     status: 403,
   });
   const rows = (await engine.doctor()).checks;
+  expect(rows.find(({ name }) => name === 'mode')).toMatchObject({
+    status: 'ok',
+    message: 'local',
+    details: { value: 'local' },
+  });
   expect(rows.find(({ name }) => name === 'host')?.details).toEqual({
     value: '127.0.0.1',
     source: 'default',
+  });
+  expect(
+    rows.find(({ name }) => name === 'allowInsecurePublicUrl'),
+  ).toMatchObject({
+    status: 'ok',
+    message: 'false (default)',
+    details: { value: false, source: 'default' },
   });
   expect(
     rows.find(({ name }) => name === 'requireToken')?.details,
@@ -188,6 +204,18 @@ it('forces authentication off loopback and reports the reason', async () => {
   const { engine, url, connection, server: listener } = await start();
   expect(listener.address()).toMatchObject({ address: '0.0.0.0' });
   expect(connection.engineUrl).toBe(url);
+  expect(connection.hosted).toBe(true);
+  expect(console.log).toHaveBeenCalledWith(
+    expect.stringContaining(
+      '\nRunning in hosted mode (non-loopback listener).\n',
+    ),
+  );
+  expect(
+    await createClient(url, { token: connection.token }).connection.query(),
+  ).toMatchObject({
+    engineUrl: url,
+    hosted: true,
+  });
   await expect(checkPort(Number(new URL(url).port), '0.0.0.0')).rejects.toThrow(
     /already in use at 0\.0\.0\.0/,
   );
@@ -212,6 +240,18 @@ it('forces authentication off loopback and reports the reason', async () => {
     await allowed.body?.cancel();
   }
   const report = await engine.doctor();
+  expect(report.checks.find((row) => row.name === 'mode')).toMatchObject({
+    status: 'ok',
+    message: 'hosted (non-loopback listener)',
+    details: { value: 'hosted', reason: 'non-loopback listener' },
+  });
+  expect(
+    report.checks.find((row) => row.name === 'allowInsecurePublicUrl'),
+  ).toMatchObject({
+    status: 'ok',
+    message: 'false (default)',
+    details: { value: false, source: 'default' },
+  });
   const auth = report.checks.find((row) => row.name === 'requireToken');
   expect(auth?.details).toEqual({
     value: true,
@@ -316,6 +356,7 @@ it('accepts both origins on a custom port and forces a token for a public hostna
     await createClient(url, { token: connection.token }).connection.query(),
   ).toMatchObject({
     engineUrl: publicUrl,
+    hosted: true,
     mcpUrl: `${publicUrl}/mcp`,
     publicUrlConfigured: true,
     env: { INTERLOCK_URL: url },
@@ -360,8 +401,19 @@ it('accepts both origins on a custom port and forces a token for a public hostna
   expect(console.log).toHaveBeenCalledWith(
     expect.stringContaining(`Interlock is running at ${url}/?token=`),
   );
+  expect(console.log).toHaveBeenCalledWith(
+    expect.stringContaining('\nRunning in hosted mode (public URL).\n'),
+  );
+  const doctorReport = await engine.doctor();
+  expect(doctorReport.checks.find(({ name }) => name === 'mode')).toMatchObject(
+    {
+      status: 'ok',
+      message: 'hosted (public URL)',
+      details: { value: 'hosted', reason: 'public URL' },
+    },
+  );
   expect(
-    (await engine.doctor()).checks.find(({ name }) => name === 'requireToken'),
+    doctorReport.checks.find(({ name }) => name === 'requireToken'),
   ).toMatchObject({
     details: { value: true, source: 'public URL', forced: true },
     message:
@@ -431,8 +483,21 @@ for (const [family, host] of interfaces)
   // Reported as skipped, not passed, on a machine without the interface.
   it.skipIf(!host)(
     `binds a specific ${family} interface when available`,
-    async () => {
-      setConfig({ host });
+    async (ctx) => {
+      if (family === 'IPv4') {
+        setConfig({ host });
+        await expect(start()).rejects.toThrow(
+          /host \(config file\).*without HTTPS.*API token would be sent unencrypted.*https publicUrl.*allowInsecurePublicUrl/,
+        );
+        expect(existsSync(dataDir)).toBe(false);
+        setConfig({
+          host,
+          allowInsecurePublicUrl: true,
+          requireToken: false,
+        });
+      } else {
+        setConfig({ host });
+      }
       let handle;
       try {
         handle = await start();
@@ -443,7 +508,7 @@ for (const [family, host] of interfaces)
             (error.cause as NodeJS.ErrnoException | undefined)?.code ?? '',
           )
         )
-          return;
+          ctx.skip();
         throw error;
       }
       expect(handle.server.address()).toMatchObject({ address: host });
@@ -452,6 +517,7 @@ for (const [family, host] of interfaces)
       expect((await fetch(`${cliUrl}/api/workflows`)).status).toBe(
         family === 'IPv4' ? 401 : 200,
       );
+      expect(handle.connection.hosted).toBe(family === 'IPv4');
       const result = await runCli(['doctor', '--json'], {
         ...process.env,
         INTERLOCK_URL: cliUrl,
@@ -463,10 +529,136 @@ for (const [family, host] of interfaces)
         value: host,
         source: 'config file',
       });
+      expect(report.checks.find(({ name }) => name === 'mode')).toMatchObject(
+        family === 'IPv4'
+          ? {
+              status: 'ok',
+              message: 'hosted (non-loopback listener)',
+              details: { value: 'hosted', reason: 'non-loopback listener' },
+            }
+          : {
+              status: 'ok',
+              message: 'local',
+              details: { value: 'local' },
+            },
+      );
+      const allowInsecure = report.checks.find(
+        ({ name }) => name === 'allowInsecurePublicUrl',
+      );
+      if (family === 'IPv4') {
+        expect(allowInsecure).toMatchObject({
+          status: 'warn',
+          details: { value: true, source: 'config file' },
+        });
+        expect(allowInsecure?.message).toContain(
+          'API token crosses the network unencrypted',
+        );
+        expect(allowInsecure?.remediation).toContain('https publicUrl');
+      } else {
+        expect(allowInsecure).toMatchObject({
+          status: 'ok',
+          message: 'false (default)',
+          details: { value: false, source: 'default' },
+        });
+      }
     },
   );
 
-it('pins the desktop listener while applying the configured public URL', async () => {
+it('stays in local mode without an HTTPS check for a loopback http publicUrl', async () => {
+  setConfig({ publicUrl: 'http://localhost:8080' });
+  const { engine, url, connection } = await start();
+  expect(connection.hosted).toBe(false);
+  expect(connection.requireToken).toBe(false);
+  expect(console.log).toHaveBeenCalledWith(`Interlock is running at ${url}`);
+  expect(await createClient(url).connection.query()).toMatchObject({
+    engineUrl: 'http://localhost:8080',
+    hosted: false,
+  });
+  const report = await engine.doctor();
+  expect(report.checks.find(({ name }) => name === 'mode')).toMatchObject({
+    status: 'ok',
+    message: 'local',
+    details: { value: 'local' },
+  });
+  expect(
+    report.checks.find(({ name }) => name === 'allowInsecurePublicUrl'),
+  ).toMatchObject({
+    status: 'ok',
+    message: 'false (default)',
+    details: { value: false, source: 'default' },
+  });
+});
+
+it('allows an insecure http publicUrl only when allowInsecurePublicUrl is true, keeping token auth and doctor warning', async () => {
+  const publicUrl = 'http://interlock.example.test';
+  setConfig({ publicUrl, requireToken: false });
+  await expect(start()).rejects.toThrow(
+    /publicUrl \(config file\).*without HTTPS.*API token would be sent unencrypted.*https publicUrl.*allowInsecurePublicUrl/,
+  );
+  expect(existsSync(dataDir)).toBe(false);
+
+  setConfig({
+    publicUrl,
+    allowInsecurePublicUrl: true,
+    requireToken: false,
+  });
+  const { engine, url, connection } = await start();
+  expect(connection.hosted).toBe(true);
+  expect(connection.requireToken).toBe(true);
+  expect((await fetch(`${url}/api/workflows`)).status).toBe(401);
+  expect(
+    (
+      await fetch(`${url}/api/workflows`, {
+        headers: { Authorization: `Bearer ${connection.token}` },
+      })
+    ).status,
+  ).toBe(200);
+  expect(console.log).toHaveBeenCalledWith(
+    expect.stringContaining('\nRunning in hosted mode (public URL).\n'),
+  );
+  expect(
+    await createClient(url, { token: connection.token }).connection.query(),
+  ).toMatchObject({
+    engineUrl: publicUrl,
+    hosted: true,
+  });
+  const report = await engine.doctor();
+  expect(report.status).toBe('warn');
+  expect(report.checks.find(({ name }) => name === 'mode')).toMatchObject({
+    status: 'ok',
+    message: 'hosted (public URL)',
+    details: { value: 'hosted', reason: 'public URL' },
+  });
+  const insecureRow = report.checks.find(
+    ({ name }) => name === 'allowInsecurePublicUrl',
+  );
+  expect(insecureRow).toMatchObject({
+    status: 'warn',
+    message:
+      'true (config file). The advertised URL is not HTTPS; the API token crosses the network unencrypted.',
+    details: { value: true, source: 'config file' },
+  });
+  expect(insecureRow?.remediation).toContain('https publicUrl');
+  await stop();
+
+  // With an https publicUrl, allowInsecurePublicUrl: true is not a warning.
+  setConfig({
+    publicUrl: 'https://interlock.example.test',
+    allowInsecurePublicUrl: true,
+  });
+  const secure = await start();
+  expect(
+    (await secure.engine.doctor()).checks.find(
+      ({ name }) => name === 'allowInsecurePublicUrl',
+    ),
+  ).toMatchObject({
+    status: 'ok',
+    message: 'true (config file)',
+    details: { value: true, source: 'config file' },
+  });
+});
+
+it('pins the desktop listener while applying the configured public URL and HTTPS check', async () => {
   const publicUrl = 'https://desktop.example.test';
   setConfig({ host: '192.0.2.1', publicUrl, requireToken: false });
   vi.stubEnv('INTERLOCK_HOST', '0.0.0.0');
@@ -494,15 +686,47 @@ it('pins the desktop listener while applying the configured public URL', async (
     });
     expect(await client.connection.query()).toMatchObject({
       engineUrl: publicUrl,
+      hosted: true,
       mcpUrl: `${publicUrl}/mcp`,
     });
-    expect((await client.system.doctor.query({})).checks).toContainEqual(
+    const doctorChecks = (await client.system.doctor.query({})).checks;
+    expect(doctorChecks).toContainEqual(
       expect.objectContaining({
         name: 'host',
         details: { value: '127.0.0.1', source: 'startup option' },
       }),
     );
+    expect(doctorChecks).toContainEqual(
+      expect.objectContaining({
+        name: 'mode',
+        status: 'ok',
+        message: 'hosted (public URL)',
+        details: { value: 'hosted', reason: 'public URL' },
+      }),
+    );
   } finally {
     await desktop.stop();
+    server = undefined;
+  }
+
+  // A shared http publicUrl still fails the HTTPS check on a desktop-owned engine.
+  const freshDataDir = join(root, 'desktop-insecure');
+  vi.stubEnv('INTERLOCK_DATA_DIR', freshDataDir);
+  setConfig({ publicUrl: 'http://desktop.example.test' });
+  const rejected = new DesktopEngineLifecycle({
+    port: address.port,
+    workdir: root,
+    ui: root,
+    probeHealth: () => Promise.resolve(false),
+    startServer: async (options) => (server = await startServer(options)),
+  });
+  try {
+    await expect(rejected.start()).rejects.toThrow(
+      /publicUrl \(config file\).*without HTTPS.*allowInsecurePublicUrl/,
+    );
+    expect(existsSync(freshDataDir)).toBe(false);
+  } finally {
+    await rejected.stop();
+    server = undefined;
   }
 });

@@ -28,7 +28,7 @@ import {
 import { callTool } from './toolCallProcedures.js';
 import { parseImportDocument } from '@interlock/core/importDocument';
 import { z } from 'zod';
-import { developmentConnection } from './connection.js';
+import { connectionResponse } from './connection.js';
 import {
   externalInputMutationSchema,
   externalInputStatusSchema,
@@ -254,10 +254,9 @@ export const appRouter = t.router({
       .input(executorOperationSchema)
       .mutation(({ ctx, input }) => ctx.engine.executors.manage(input)),
   }),
-  connection: p.query(({ ctx }) => {
-    const config = ctx.connection ?? developmentConnection();
-    return { ...config, mcpUrl: new URL('/mcp', config.engineUrl).href };
-  }),
+  connection: p.query(({ ctx }) =>
+    connectionResponse(ctx.connection, ctx.engine.startupSettings),
+  ),
   testbench: t.router({
     simulation: p
       .input(simulationRequestSchema)

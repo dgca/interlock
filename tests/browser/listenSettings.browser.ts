@@ -21,7 +21,11 @@ afterAll(async () => {
   await browser?.close();
 });
 
-async function fixture(options: { hostname?: string; publicUrl?: string }) {
+async function fixture(options: {
+  hostname?: string;
+  publicUrl?: string;
+  allowInsecurePublicUrl?: boolean;
+}) {
   const directory = await mkdtemp(join(tmpdir(), 'interlock-listen-ui-'));
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   const handle = await startServer({
@@ -72,10 +76,13 @@ it.each([1440, 820, 390])(
       await page.goto(app.landing);
       await page.getByRole('link', { name: 'Diagnostics' }).click();
       const runChecks = page.getByRole('button', { name: 'Run checks' });
+      await page.getByText('hosted (public URL)', { exact: true }).waitFor();
       await page.getByText('127.0.0.1 (default)', { exact: true }).waitFor();
       await page
         .getByText(`${publicUrl} (startup option)`, { exact: true })
         .waitFor();
+      await page.getByText('allowInsecurePublicUrl', { exact: true }).waitFor();
+      await page.getByText('false (default)', { exact: true }).waitFor();
       await page.route(
         (url) => url.pathname === '/trpc/system.doctor',
         (route) => route.abort(),
@@ -177,6 +184,12 @@ it.each([{}, { hostname: '0.0.0.0' }, { publicUrl }])(
       await page.goto(app.landing);
       if (!options.publicUrl) {
         await page.getByRole('link', { name: 'Diagnostics' }).click();
+        await page
+          .getByText(
+            options.hostname ? 'hosted (non-loopback listener)' : 'local',
+            { exact: true },
+          )
+          .waitFor();
         await page.getByText('Not set (default)', { exact: true }).waitFor();
       }
       await page.goto(app.internalUrl + paths.run(app.runId));
@@ -210,6 +223,49 @@ it.each([{}, { hostname: '0.0.0.0' }, { publicUrl }])(
         await page.getByRole('button', { name: 'Instructions copied' }).click();
         expect(await clipboard(page)).toBe(original);
       }
+    } finally {
+      await context.close();
+      await app.close();
+    }
+  },
+);
+
+it.each([1440, 390])(
+  'shows the allowInsecurePublicUrl warning on Diagnostics at %dpx',
+  async (width) => {
+    const app = await fixture({
+      publicUrl: 'http://interlock-insecure-fixture.example.test:8080',
+      allowInsecurePublicUrl: true,
+    });
+    const context = await browser.newContext({
+      viewport: { width, height: 950 },
+    });
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(app.landing);
+      await page.getByRole('link', { name: 'Diagnostics' }).click();
+      await page.getByText('hosted (public URL)', { exact: true }).waitFor();
+      await page
+        .getByText(
+          'true (startup option). The advertised URL is not HTTPS; the API token crosses the network unencrypted.',
+          { exact: true },
+        )
+        .waitFor();
+      await page.getByText('Remediation', { exact: true }).waitFor();
+      const evidence = process.env.INTERLOCK_UI_EVIDENCE_DIR;
+      if (evidence) {
+        await page
+          .getByText('allowInsecurePublicUrl', { exact: true })
+          .evaluate((row) => row.scrollIntoView({ block: 'center' }));
+        await page.screenshot({
+          path: join(evidence, `diagnostics-warn-${width}.png`),
+          animations: 'disabled',
+        });
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
     } finally {
       await context.close();
       await app.close();

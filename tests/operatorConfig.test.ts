@@ -39,6 +39,7 @@ beforeEach(() => {
     'INTERLOCK_CONFIG',
     'INTERLOCK_HOST',
     'INTERLOCK_PUBLIC_URL',
+    'INTERLOCK_ALLOW_INSECURE_PUBLIC_URL',
     'INTERLOCK_REQUIRE_TOKEN',
     'INTERLOCK_ALLOWED_ROOTS',
     'INTERLOCK_LOG_LEVEL',
@@ -102,8 +103,10 @@ it('resolves options, environment, file and defaults with sources', () => {
     loadOperatorConfig(resolveDataPaths({ home: root, env }), options, env);
   expect(get()).toMatchObject({
     configFile: { found: false },
+    mode: { value: 'local' },
     host: { value: '127.0.0.1', source: 'default' },
     publicUrl: { value: null, source: 'default' },
+    allowInsecurePublicUrl: { value: false, source: 'default' },
     requireToken: { value: false, source: 'default' },
     allowedRoots: { value: [], source: 'default', controlledByConfig: false },
     logLevel: { value: 'info', source: 'default' },
@@ -175,11 +178,12 @@ it('resolves listener settings once with flag, option, environment, and config p
     publicUrl: { value: 'https://file.example.test', source: 'config file' },
   });
   vi.stubEnv('INTERLOCK_HOST', '192.0.2.2');
-  vi.stubEnv('INTERLOCK_PUBLIC_URL', 'http://env.example.test:8080/');
+  vi.stubEnv('INTERLOCK_PUBLIC_URL', 'https://env.example.test:8443/');
   expect(loadOperatorConfig(paths, {})).toMatchObject({
+    mode: { value: 'hosted', reason: 'non-loopback listener' },
     host: { value: '192.0.2.2', source: 'INTERLOCK_HOST' },
     publicUrl: {
-      value: 'http://env.example.test:8080',
+      value: 'https://env.example.test:8443',
       source: 'INTERLOCK_PUBLIC_URL',
     },
   });
@@ -188,6 +192,7 @@ it('resolves listener settings once with flag, option, environment, and config p
     publicUrl: 'https://option.example.test/',
   });
   expect(engine.startupSettings).toMatchObject({
+    mode: { value: 'hosted', reason: 'public URL' },
     host: { value: '127.0.0.1', source: 'startup option' },
     publicUrl: {
       value: 'https://option.example.test',
@@ -228,6 +233,7 @@ it.each([
   ['publicUrl', 'https://interlock.example.test/#'],
   ['publicUrl', 'https://user:secret-value@interlock.example.test'],
   ['publicUrl', 'ftp://interlock.example.test'],
+  ['allowInsecurePublicUrl', 'true'],
 ] as const)('rejects invalid file %s %j before writes', async (key, value) => {
   setConfig({ [key]: value });
   const result = await runCli(['--host', '127.0.0.1']).catch(
@@ -260,6 +266,21 @@ it.each([
     args: [],
     env: { INTERLOCK_PUBLIC_URL: ' ' },
     message: 'INTERLOCK_PUBLIC_URL: publicUrl:',
+  },
+  {
+    args: [],
+    env: { INTERLOCK_ALLOW_INSECURE_PUBLIC_URL: '' },
+    message: 'INTERLOCK_ALLOW_INSECURE_PUBLIC_URL: allowInsecurePublicUrl:',
+  },
+  {
+    args: [],
+    env: { INTERLOCK_ALLOW_INSECURE_PUBLIC_URL: ' ' },
+    message: 'INTERLOCK_ALLOW_INSECURE_PUBLIC_URL: allowInsecurePublicUrl:',
+  },
+  {
+    args: [],
+    env: { INTERLOCK_ALLOW_INSECURE_PUBLIC_URL: 'maybe' },
+    message: 'INTERLOCK_ALLOW_INSECURE_PUBLIC_URL: allowInsecurePublicUrl:',
   },
 ])(
   'rejects empty values from $message before writes',

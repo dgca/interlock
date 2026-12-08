@@ -409,6 +409,7 @@ it('authenticates CLI and checkout stdio clients and reports the running engine 
     expect(help.stdout).toContain('--host');
     expect(help.stdout).toContain('INTERLOCK_HOST');
     expect(help.stdout).toContain('INTERLOCK_PUBLIC_URL');
+    expect(help.stdout).toContain('INTERLOCK_ALLOW_INSECURE_PUBLIC_URL');
     expect(JSON.parse((await runCli(['workflows'], clientEnv)).stdout)).toEqual(
       [],
     );
@@ -444,11 +445,13 @@ it('authenticates CLI and checkout stdio clients and reports the running engine 
     ]);
     const settings = new Map<string, object>([
       ['Config file', { path: configPath, found: true }],
+      ['mode', { value: 'hosted', reason: 'public URL' }],
       ['host', { value: '127.0.0.1', source: 'config file' }],
       [
         'publicUrl',
         { value: 'https://interlock.example.test', source: 'config file' },
       ],
+      ['allowInsecurePublicUrl', { value: false, source: 'default' }],
       ['requireToken', { value: true, source: 'INTERLOCK_REQUIRE_TOKEN' }],
       [
         'allowedRoots',
@@ -488,6 +491,7 @@ it('authenticates CLI and checkout stdio clients and reports the running engine 
     const config = await createClient(url, { token }).connection.query();
     expect(config).toMatchObject({
       engineUrl: 'https://interlock.example.test',
+      hosted: true,
       mcpUrl: 'https://interlock.example.test/mcp',
     });
     expect(config.env).toEqual({
