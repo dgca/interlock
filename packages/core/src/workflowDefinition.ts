@@ -11,6 +11,7 @@ import {
   executorReferenceSchema,
   continueOnMissingResultSchema,
   transientRetrySchema,
+  scriptRetrySchema,
 } from './executors.js';
 import { continueAsNewSchema } from './runChains.js';
 import { humanInputSchema } from './humanInput.js';
@@ -334,10 +335,10 @@ const nodeShapeSchema = z.discriminatedUnion('kind', [
       .describe(
         'Background survives server restarts; uncertain outcomes need stopped reconciliation before retry.',
       ),
-    transientRetry: transientRetrySchema
+    transientRetry: scriptRetrySchema
       .optional()
       .describe(
-        'Foreground only. Retry an observed non-zero exit after an explicit signal, a recognized transient error, or one unclassified probe. Omit or set maxRetries 0 for no automatic retry.',
+        'Foreground only. Retries an observed non-zero exit. retryOn signal: only exit 75 or a retryable/transient JSON marker. recognized (default): also known transient error text. any: also one probe of an unrecognized failure. maxRetries bounds one visit; delay doubles from initialBackoffMs, capped at 5 minutes. Omit or set maxRetries 0 for no retry.',
       ),
     ...scriptEnvironmentFields,
     // Older saved nodes omit language and must continue to run as Bash.

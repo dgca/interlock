@@ -11,6 +11,7 @@ import {
 } from '@interlock/core';
 import { Engine } from '@interlock/runtime';
 import { Store } from '@interlock/storage';
+import { decideScriptRetry } from '../packages/runtime/src/scriptRetry';
 
 const engines: Engine[] = [],
   roots: string[] = [];
@@ -298,7 +299,7 @@ it('gives an unclassified failure one probe and stops on an identical repeat', a
   const { run } = start(
     engine,
     'console.error("mystery failure"); process.exit(9);',
-    retry({ maxRetries: 5 }),
+    retry({ retryOn: 'any', maxRetries: 5 }),
   );
   const failed = await settle(engine, run.id, 'failed');
   const [execution] = attempts(failed);
@@ -344,7 +345,7 @@ it('routes only the final exhausted failure', async () => {
       console.error('failure ' + process.env.INTERLOCK_ATTEMPT);
       process.exit(1);
     `,
-    retry({ maxRetries: 1 }),
+    retry({ retryOn: 'any', maxRetries: 1 }),
     true,
   );
   const routed = await settle(engine, run.id);
@@ -366,7 +367,7 @@ it('routes only the final exhausted failure', async () => {
   expect(retryEvents(engine, run.id, 'node.failed')).toHaveLength(1);
 });
 
-it('bounds retries with zero window and zero initial backoff', async () => {
+it('bounds retries with zero initial backoff', async () => {
   const engine = setup();
   const { run } = start(
     engine,
@@ -374,7 +375,7 @@ it('bounds retries with zero window and zero initial backoff', async () => {
       console.error('attempt ' + process.env.INTERLOCK_ATTEMPT);
       process.exit(1);
     `,
-    retry({ maxRetries: 2, windowMs: 0, initialBackoffMs: 0 }),
+    retry({ retryOn: 'any', maxRetries: 2, initialBackoffMs: 0 }),
   );
   const failed = await settle(engine, run.id, 'failed');
   const [execution] = attempts(failed);
@@ -532,4 +533,204 @@ it('excludes paused time from a retry backoff', async () => {
   const completed = await settle(engine, run.id);
   expect(completed.output).toEqual({ attempt: '2' });
   expect(attempts(completed)[0].attempt).toBe(2);
+});
+
+it('rejects a retry window on a Script', () => {
+  expect(() =>
+    definition('return {};', retry({ windowMs: 300_000 })),
+  ).toThrow();
+});
+
+it('doubles the delay with each retry in the visit', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const begin = new Date('2026-11-20T12:00:00Z');
+  vi.setSystemTime(begin);
+  const engine = setup();
+  const { run } = start(
+    engine,
+    'console.error("ECONNRESET"); process.exit(1);',
+    retry({ maxRetries: 3, initialBackoffMs: 1_000 }),
+  );
+  const receipts = () =>
+    engine.run(run.id).executions.at(-1)?.scriptRetry?.receipts ?? [];
+  for (let count = 1; count <= 3; count++) {
+    await vi.waitFor(() => {
+      engine.pump();
+      expect(receipts()).toHaveLength(count);
+    });
+    vi.setSystemTime(new Date(Date.now() + 60_000));
+  }
+  await settle(engine, run.id, 'failed');
+  expect(receipts().map((receipt) => receipt.delayMs)).toEqual([
+    1_000, 2_000, 4_000, 0,
+  ]);
+  expect(receipts().at(-1)).toMatchObject({
+    decision: 'stop',
+    layer: 'exhausted',
+  });
+});
+
+it('reports the end of a long error as the retry reason', async () => {
+  const engine = setup();
+  const { run } = start(
+    engine,
+    `
+      if (process.env.INTERLOCK_ATTEMPT === '1') {
+        console.error('progress '.repeat(100));
+        console.error('ECONNRESET at the end');
+        process.exit(1);
+      }
+      return {};
+    `,
+    retry(),
+  );
+  const completed = await settle(engine, run.id);
+  expect(attempts(completed)[0].scriptRetry?.receipts?.[0].reason).toMatch(
+    /ECONNRESET at the end$/,
+  );
+});
+
+it('releases declared resources during backoff and reacquires them', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-20T12:00:00Z'));
+  const engine = setup();
+  const resources = [{ source: 'literal', value: 'shared' }];
+  const owners = () => {
+    const result = engine.manageWorkResources({
+      action: 'inspect',
+      runId: run.id,
+      executionId: engine.run(run.id).executions.at(-1)!.id,
+    });
+    if (!('reservations' in result)) throw Error('inspection expected');
+    return result.reservations;
+  };
+  const { run } = start(
+    engine,
+    `
+      if (process.env.INTERLOCK_ATTEMPT === '1') {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        console.error('ECONNRESET');
+        process.exit(1);
+      }
+      return { attempt: process.env.INTERLOCK_ATTEMPT };
+    `,
+    { resources, ...retry({ initialBackoffMs: 60_000 }) },
+  );
+  engine.pump();
+  expect(owners()).toHaveLength(1);
+  await vi.waitFor(() => {
+    engine.pump();
+    expect(
+      engine.run(run.id).executions.at(-1)?.scriptRetry?.retryAt,
+    ).toBeTruthy();
+  });
+  expect(owners()).toEqual([]);
+  expect(engine.run(run.id).executions.at(-1)?.resourceActive).toBe(false);
+
+  // Another Script can use the resource while the first one backs off.
+  const other = start(engine, 'return { other: true };', { resources });
+  const finished = await settle(engine, other.run.id);
+  expect(finished.output).toEqual({ other: true });
+  expect(engine.run(run.id).status).toBe('running');
+  expect(attempts(engine.run(run.id))[0].attempt).toBeUndefined();
+
+  vi.setSystemTime(new Date('2026-11-20T12:02:00Z'));
+  const completed = await settle(engine, run.id);
+  expect(completed.output).toEqual({ attempt: '2' });
+  expect(attempts(completed)[0].resourceAttempt).toBe(2);
+  expect(owners()).toEqual([]);
+});
+
+it('stops an unrecognized failure unless retryOn is any', async () => {
+  const engine = setup();
+  const { run } = start(
+    engine,
+    'console.error("mystery failure"); process.exit(9);',
+    retry({ maxRetries: 5 }),
+  );
+  const failed = await settle(engine, run.id, 'failed');
+  const [execution] = attempts(failed);
+  expect(execution.attempt).toBeUndefined();
+  expect(execution.scriptRetry?.receipts).toEqual([
+    expect.objectContaining({ decision: 'stop', layer: 'unrequested' }),
+  ]);
+  expect(
+    nodeSchema.parse(definition('return {};', retry()).nodes[1]),
+  ).toMatchObject({ transientRetry: { retryOn: 'recognized' } });
+});
+
+it('retries only an explicit request when retryOn is signal', async () => {
+  const engine = setup();
+  const text = start(
+    engine,
+    'console.error("ECONNRESET"); process.exit(1);',
+    retry({ retryOn: 'signal' }),
+  );
+  const failed = await settle(engine, text.run.id, 'failed');
+  expect(attempts(failed)[0].scriptRetry?.receipts).toEqual([
+    expect.objectContaining({ decision: 'stop', layer: 'unrequested' }),
+  ]);
+
+  const asked = start(
+    engine,
+    `
+      if (process.env.INTERLOCK_ATTEMPT === '1') process.exit(75);
+      return { attempt: process.env.INTERLOCK_ATTEMPT };
+    `,
+    retry({ retryOn: 'signal' }),
+  );
+  const completed = await settle(engine, asked.run.id);
+  expect(completed.output).toEqual({ attempt: '2' });
+});
+
+it('judges only the last lines of the error output', async () => {
+  const engine = setup();
+  const { run } = start(
+    engine,
+    `
+      console.error('warning: request timed out, continuing');
+      for (let line = 0; line < 12; line++) console.error('step ' + line);
+      console.error('mystery failure');
+      process.exit(1);
+    `,
+    retry(),
+  );
+  const failed = await settle(engine, run.id, 'failed');
+  expect(attempts(failed)[0].scriptRetry?.receipts).toEqual([
+    expect.objectContaining({ decision: 'stop', layer: 'unrequested' }),
+  ]);
+});
+
+it('keeps a hash of the previous error, not its text', async () => {
+  const engine = setup();
+  const { run } = start(
+    engine,
+    'console.error("mystery failure"); process.exit(9);',
+    retry({ retryOn: 'any' }),
+  );
+  const failed = await settle(engine, run.id, 'failed');
+  const previous = attempts(failed)[0].scriptRetry?.previous;
+  expect(Object.keys(previous ?? {}).sort()).toEqual([
+    'exitCode',
+    'stderrHash',
+  ]);
+  expect(previous?.exitCode).toBe(9);
+  expect(previous?.stderrHash).toMatch(/^[0-9a-f]{64}$/);
+  expect(attempts(failed)[0].scriptRetry?.receipts?.at(-1)?.layer).toBe(
+    'duplicate',
+  );
+});
+
+it('caps the doubled delay at five minutes', () => {
+  const decision = (retries: number) =>
+    decideScriptRetry({
+      policy: { maxRetries: 10, initialBackoffMs: 60_000, retryOn: 'signal' },
+      outcome: { kind: 'exit', exitCode: 75, stdout: '', stderr: '' },
+      errorText: '',
+      state: { retries },
+    });
+  expect(decision(0).delayMs).toBe(60_000);
+  expect(decision(2).delayMs).toBe(240_000);
+  expect(decision(3).delayMs).toBe(300_000);
+  expect(decision(9).delayMs).toBe(300_000);
 });

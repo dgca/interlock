@@ -161,7 +161,15 @@ export const transientRetrySchema = z
     initialBackoffMs: z.number().int().min(0).max(60_000).default(1000),
   })
   .strict();
-export type TransientRetry = z.infer<typeof transientRetrySchema>;
+/**
+ * Script retry counts every retry in one visit, so it has no rolling window.
+ */
+export const scriptRetrySchema = transientRetrySchema
+  .omit({ windowMs: true })
+  .extend({
+    retryOn: z.enum(['signal', 'recognized', 'any']).default('recognized'),
+  });
+export type ScriptRetry = z.infer<typeof scriptRetrySchema>;
 
 export const errorClassSchema = z.enum([
   'transient',

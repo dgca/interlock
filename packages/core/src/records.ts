@@ -83,10 +83,11 @@ export interface ScriptRetryReceipt {
   layer:
     | 'signal'
     | 'classifier'
+    | 'probe'
     | 'duplicate'
     | 'permanent'
+    | 'unrequested'
     | 'exhausted'
-    | 'window'
     | 'ineligible';
   reason: string;
   /** Delay before the next attempt; 0 for a stop. */
@@ -103,8 +104,8 @@ export interface ScriptRetryState {
   retryScheduledAt?: string;
   /** Requested active backoff in milliseconds. */
   retryDelayMs?: number;
-  /** Previous observed exit, for early duplicate detection. */
-  previous?: { exitCode: number | null; stderr: string };
+  /** Previous observed exit and a hash of its error output, for early duplicate detection. */
+  previous?: { exitCode: number; stderrHash: string };
   /** Newest-last receipts, bounded. */
   receipts?: ScriptRetryReceipt[];
 }

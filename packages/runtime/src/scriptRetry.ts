@@ -1,8 +1,9 @@
 import type {
   ScriptRetryReceipt,
+  ScriptRetry,
   ScriptRetryState,
-  TransientRetry,
 } from '@interlock/core';
+import { createHash } from 'node:crypto';
 import { classifyFailureText } from './executors/contracts.js';
 
 /** What a foreground Script launch actually produced, kept for retry judgment. */
@@ -127,10 +128,36 @@ function classifyScriptFailure(
   return scriptLockBusy.test(text) ? 'transient' : 'unknown';
 }
 
-/** Line endings and collapsed whitespace, for conservative duplicate checks. */
-export function normalizeScriptFailure(stderr: string) {
-  return stderr.replace(/\r\n?/g, '\n').replace(/\s+/g, ' ').trim();
+/**
+ * A hash of the error output with line endings and whitespace collapsed, for
+ * conservative duplicate checks. The record keeps no copy of the output.
+ */
+export function scriptFailureFingerprint(stderr: string) {
+  return createHash('sha256')
+    .update(stderr.replace(/\r\n?/g, '\n').replace(/\s+/g, ' ').trim())
+    .digest('hex');
 }
+
+/** The end of the error text, where a process usually reports its failure. */
+function failureExcerpt(text: string) {
+  return text.trim().slice(-200);
+}
+
+/**
+ * The last lines of the error text. Earlier progress output often mentions
+ * timeouts or permissions without being the reason the Script failed.
+ */
+function classifiedText(text: string) {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => line.trim())
+    .slice(-10)
+    .join('\n')
+    .slice(-2000);
+}
+
+/** Longest delay between two attempts, whatever the doubling reaches. */
+const maxScriptBackoffMs = 300_000;
 
 export interface ScriptRetryDecision {
   retry: boolean;
@@ -140,17 +167,17 @@ export interface ScriptRetryDecision {
 }
 
 /**
- * Applies the three judgment layers and the retry budget. `recentRetries`
- * counts retries whose pause-excluded age is inside the rolling window.
+ * Applies the judgment layers that `retryOn` enables and the per-visit retry
+ * budget. The delay doubles with each retry already scheduled in this visit,
+ * up to `maxScriptBackoffMs`.
  */
 export function decideScriptRetry(input: {
-  policy: TransientRetry;
+  policy: ScriptRetry;
   outcome: ScriptExitOutcome;
   errorText: string;
   state?: ScriptRetryState;
-  recentRetries: number;
 }): ScriptRetryDecision {
-  const { policy, outcome, state, recentRetries } = input;
+  const { policy, outcome, state } = input;
   if (outcome.kind !== 'exit' || outcome.exitCode === 0)
     return {
       retry: false,
@@ -172,35 +199,48 @@ export function decideScriptRetry(input: {
     reason =
       outcome.retryRequest.reason ??
       `${outcome.retryRequest.source} JSON marker requests a retry`;
+  } else if (policy.retryOn === 'signal') {
+    return {
+      retry: false,
+      layer: 'unrequested',
+      reason: `Exit ${outcome.exitCode} without a retry request`,
+      delayMs: 0,
+    };
   } else {
     const text = outcome.stderr || outcome.stdout || input.errorText;
-    const judgment = classifyScriptFailure(text);
+    const judgment = classifyScriptFailure(classifiedText(text));
     if (judgment === 'permanent')
       return {
         retry: false,
         layer: 'permanent',
-        reason: text.slice(0, 200),
+        reason: failureExcerpt(text),
         delayMs: 0,
       };
     if (judgment === 'transient') {
       layer = 'classifier';
-      reason = text.slice(0, 200);
+      reason = failureExcerpt(text);
+    } else if (policy.retryOn !== 'any') {
+      return {
+        retry: false,
+        layer: 'unrequested',
+        reason: `Unrecognized exit ${outcome.exitCode}: ${failureExcerpt(text)}`,
+        delayMs: 0,
+      };
     } else {
       const previous = state?.previous;
       if (
-        previous &&
-        previous.exitCode === outcome.exitCode &&
-        previous.stderr === normalizeScriptFailure(outcome.stderr)
+        previous?.exitCode === outcome.exitCode &&
+        previous.stderrHash === scriptFailureFingerprint(outcome.stderr)
       )
         return {
           retry: false,
           layer: 'duplicate',
           reason:
-            'A repeated unclassified failure with the same exit and error',
+            'A repeated unrecognized failure with the same exit and error',
           delayMs: 0,
         };
-      layer = 'classifier';
-      reason = `Unclassified exit ${outcome.exitCode}; one probe retry`;
+      layer = 'probe';
+      reason = `Unrecognized exit ${outcome.exitCode}; one probe retry`;
     }
   }
 
@@ -212,17 +252,13 @@ export function decideScriptRetry(input: {
       reason: `Retry limit ${policy.maxRetries} reached`,
       delayMs: 0,
     };
-  if (recentRetries >= policy.maxRetries)
-    return {
-      retry: false,
-      layer: 'window',
-      reason: `Retry limit ${policy.maxRetries} reached within ${policy.windowMs}ms`,
-      delayMs: 0,
-    };
   return {
     retry: true,
     layer,
     reason,
-    delayMs: policy.initialBackoffMs * Math.pow(2, recentRetries),
+    delayMs: Math.min(
+      policy.initialBackoffMs * Math.pow(2, retries),
+      maxScriptBackoffMs,
+    ),
   };
 }

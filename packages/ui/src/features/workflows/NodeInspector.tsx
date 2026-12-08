@@ -543,6 +543,10 @@ export function NodeInspector({
                     executionMode: event.currentTarget.checked
                       ? 'background'
                       : 'foreground',
+                    // Background Scripts cannot publish with retry enabled.
+                    ...(event.currentTarget.checked
+                      ? { transientRetry: undefined }
+                      : {}),
                   })
                 }
               />

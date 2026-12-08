@@ -213,8 +213,10 @@ export function executeScript(
           ),
         );
       if (code !== 0) {
-        const message = `Script exited ${code}: ${(sanitizeError ? sanitizeError(stderr) : stderr).slice(-8192)}`;
-        const excerpt = (text: string) => text.slice(-8192);
+        // Redact before truncating, so a cut can never expose part of a Secret.
+        const excerpt = (text: string) =>
+          (sanitizeError ? sanitizeError(text) : text).slice(-8192);
+        const message = `Script exited ${code}: ${excerpt(stderr)}`;
         return reject(
           withScriptOutcome(
             new Error(message),

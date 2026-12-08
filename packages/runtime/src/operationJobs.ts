@@ -29,7 +29,7 @@ import type { PauseHolds } from './pauseHolds.js';
 import type { ScriptApprovals } from './scriptApprovals.js';
 import {
   decideScriptRetry,
-  normalizeScriptFailure,
+  scriptFailureFingerprint,
   type ScriptExitOutcome,
   scriptOutcomeOf,
 } from './scriptRetry.js';
@@ -327,18 +327,11 @@ export class OperationJobs {
     if (!policy || policy.maxRetries === 0) return false;
     if (outcome?.kind !== 'exit') return false;
     const state: ScriptRetryState = execution.scriptRetry ?? { retries: 0 };
-    const recentRetries = (state.receipts ?? []).filter(
-      (receipt) =>
-        receipt.decision === 'retry' &&
-        this.pauses.elapsed(run, receipt.at, this.now()).activeMs <=
-          policy.windowMs,
-    ).length;
     const decision = decideScriptRetry({
       policy,
       outcome,
       errorText: error,
       state,
-      recentRetries,
     });
     const at = this.now();
     const receipt: ScriptRetryReceipt = {
@@ -354,7 +347,7 @@ export class OperationJobs {
       retries: state.retries + (decision.retry ? 1 : 0),
       previous: {
         exitCode: outcome.exitCode,
-        stderr: normalizeScriptFailure(outcome.stderr),
+        stderrHash: scriptFailureFingerprint(outcome.stderr),
       },
       receipts: [...(state.receipts ?? []), receipt].slice(-20),
       ...(decision.retry

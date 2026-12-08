@@ -1,10 +1,32 @@
-import { Switch, TextInput } from '../../design-system';
+import { NativeSelect, NumberInput, Switch } from '../../design-system';
 
 import type { WorkflowNode } from '@interlock/core';
 
 import { DurationInput } from './DurationInput';
 
-const defaults = { maxRetries: 1, windowMs: 300_000, initialBackoffMs: 1000 };
+const defaults = {
+  maxRetries: 1,
+  initialBackoffMs: 1000,
+  retryOn: 'recognized' as const,
+};
+
+const retryOn = [
+  {
+    value: 'signal',
+    label: 'Only when the Script asks',
+    hint: 'Retries exit code 75, or a JSON object with retryable or transient set to true as the whole output or the last error line.',
+  },
+  {
+    value: 'recognized',
+    label: 'Recognized transient errors',
+    hint: 'Also retries when the last error lines report a network failure, timeout, HTTP 429 or 5xx, or a busy database lock.',
+  },
+  {
+    value: 'any',
+    label: 'Any failure',
+    hint: 'Also retries an unrecognized failure, and stops when the same exit code and error output repeat.',
+  },
+];
 
 /**
  * Opt-in automatic retry for a foreground Script. Omitted and maxRetries 0
@@ -17,15 +39,18 @@ export function ScriptRetrySettings({
   node: Extract<WorkflowNode, { kind: 'script' }>;
   onChange: (patch: Record<string, unknown>) => void;
 }) {
-  if (node.executionMode === 'background')
-    return (
-      <p className="hint">
-        Transient retry is available for foreground Scripts. A background Script
-        reconciles an uncertain outcome before it can run again.
-      </p>
-    );
   const value = node.transientRetry;
   const enabled = (value?.maxRetries ?? 0) > 0;
+  const background = node.executionMode === 'background';
+  // A background Script cannot publish with retry on. Keep the switch visible
+  // while a raw edit has left both set, so it can be turned off here.
+  if (background && !enabled)
+    return (
+      <p className="hint">
+        Automatic retry is available for foreground Scripts only. A background
+        Script reconciles an uncertain outcome before it can run again.
+      </p>
+    );
   const current = {
     ...defaults,
     ...value,
@@ -35,8 +60,12 @@ export function ScriptRetrySettings({
     <>
       <Switch
         mt="md"
-        label="Retry transient failures"
-        description="Retry an observed non-zero exit after an explicit request, a recognized transient error, or one unclassified probe. Engine timeouts, signals, cancellation and invalid results are never retried."
+        label="Automatic retry"
+        description={
+          background
+            ? 'Not available with background execution. Turn this off, or turn off Background execution, before publishing.'
+            : 'Runs the Script again after a non-zero exit. Engine timeouts, signals, cancellation and invalid results are never retried.'
+        }
         checked={enabled}
         onChange={(event) =>
           onChange({
@@ -46,34 +75,39 @@ export function ScriptRetrySettings({
           })
         }
       />
-      {enabled && (
+      {enabled && !background && (
         <>
-          <TextInput
+          <NativeSelect
             mt="md"
-            label="Maximum retries"
-            type="number"
-            min={1}
-            max={10}
-            step={1}
-            required
-            value={current.maxRetries}
+            label="Retry when"
+            description={
+              retryOn.find((option) => option.value === current.retryOn)?.hint
+            }
+            data={retryOn.map(({ value, label }) => ({ value, label }))}
+            value={current.retryOn}
             onChange={(event) =>
               onChange({
                 transientRetry: {
                   ...current,
-                  maxRetries: Number(event.currentTarget.value),
+                  retryOn: event.currentTarget.value,
                 },
               })
             }
           />
-          <DurationInput
-            label="Retry window"
-            min={0}
-            max={86_400_000}
-            value={current.windowMs}
-            onChange={(windowMs) =>
-              onChange({ transientRetry: { ...current, windowMs } })
-            }
+          <NumberInput
+            mt="md"
+            mb="md"
+            label="Maximum retries"
+            min={1}
+            max={10}
+            allowDecimal={false}
+            clampBehavior="strict"
+            value={current.maxRetries}
+            onChange={(maxRetries) => {
+              // An empty field while typing keeps the saved value.
+              if (typeof maxRetries === 'number' && maxRetries >= 1)
+                onChange({ transientRetry: { ...current, maxRetries } });
+            }}
           />
           <DurationInput
             label="Initial backoff"
@@ -85,9 +119,10 @@ export function ScriptRetrySettings({
             }
           />
           <p className="hint">
-            Retries stay in one execution and keep its execution ID.
-            INTERLOCK_ATTEMPT increases with each launch. Enable this only when
-            repeating the Script is safe.
+            The delay doubles after each retry, up to 5 minutes. Retries stay in
+            one execution and keep its execution ID. INTERLOCK_ATTEMPT increases
+            with each launch. Enable this only when repeating the Script is
+            safe.
           </p>
         </>
       )}

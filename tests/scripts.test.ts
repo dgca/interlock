@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeScript, nodeRuntimeEnv } from '../packages/runtime/src/scripts';
+import { scriptOutcomeOf } from '../packages/runtime/src/scriptRetry';
 
 it('preserves dynamic imports and top-level await', async () => {
   await expect(
@@ -93,4 +94,25 @@ describe('inside an Electron engine', () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+});
+
+it('redacts a failed Script outcome before truncating it', async () => {
+  const secret = 'S3CRET-' + 'x'.repeat(40);
+  // The Secret straddles the 8192-character cut of the retained error tail.
+  const command = `process.stderr.write(${JSON.stringify(secret)} + 'e'.repeat(8192 - 20)); process.exit(1);`;
+  const error: unknown = await executeScript(
+    command,
+    null,
+    5_000,
+    process.cwd(),
+    undefined,
+    'javascript',
+    process.env,
+    (text) => text.replaceAll(secret, '[redacted]'),
+  ).catch((caught: unknown) => caught);
+  const outcome = scriptOutcomeOf(error);
+  expect(outcome?.kind).toBe('exit');
+  if (outcome?.kind !== 'exit') return;
+  expect(outcome.stderr).not.toContain('x'.repeat(10));
+  expect(outcome.stderr.startsWith('[redacted]e')).toBe(true);
 });
