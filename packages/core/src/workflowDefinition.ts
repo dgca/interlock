@@ -11,6 +11,7 @@ import {
   executorReferenceSchema,
   continueOnMissingResultSchema,
   transientRetrySchema,
+  scriptRetrySchema,
 } from './executors.js';
 import { continueAsNewSchema } from './runChains.js';
 import { humanInputSchema } from './humanInput.js';
@@ -232,7 +233,7 @@ const onFailureSchema = z
   .enum(['fail', 'route'])
   .optional()
   .describe(
-    'Stop by default. route needs failed and success edges; Script, HTTP and output-contract failures send {input,error,output} (null output if absent). Validation, cancellation, limits, mapping and uncertain interruptions stay terminal. No automatic retry.',
+    'Stop by default. route needs failed and success edges; Script, HTTP and output-contract failures send {input,error,output} (null output if absent). Validation, cancellation, limits, mapping and uncertain interruptions stay terminal. Only a Script with transientRetry retries automatically.',
   );
 
 const nodeShapeSchema = z.discriminatedUnion('kind', [
@@ -333,6 +334,11 @@ const nodeShapeSchema = z.discriminatedUnion('kind', [
       .optional()
       .describe(
         'Background survives server restarts; uncertain outcomes need stopped reconciliation before retry.',
+      ),
+    transientRetry: scriptRetrySchema
+      .optional()
+      .describe(
+        'Foreground only. Retries an observed non-zero exit. retryOn signal: only exit 75 or a retryable/transient JSON marker. recognized (default): also known transient error text. any: also one probe of an unrecognized failure. maxRetries bounds one visit; delay doubles from initialBackoffMs, capped at 5 minutes. Omit or set maxRetries 0 for no retry.',
       ),
     ...scriptEnvironmentFields,
     // Older saved nodes omit language and must continue to run as Bash.
