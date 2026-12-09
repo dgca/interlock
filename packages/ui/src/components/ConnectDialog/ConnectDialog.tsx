@@ -91,7 +91,13 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
       )
     : '';
   // The stdio bridge reads the token from disk; HTTP clients send it as a header.
-  const authorization = config?.token ? `Bearer ${config.token}` : undefined;
+  const hosted = config?.hosted === true;
+  const authorization = hosted
+    ? 'Bearer <YOUR_INTERLOCK_API_TOKEN>'
+    : config?.token
+      ? `Bearer ${config.token}`
+      : undefined;
+  const useStdio = !hosted && stdio;
   const httpSnippet = config
     ? tab === 'Codex'
       ? `[mcp_servers.interlock]\nurl = ${JSON.stringify(config.mcpUrl)}${
@@ -137,7 +143,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
         : tab === 'OpenCode'
           ? opencode
           : other;
-  const snippet = stdio ? stdioSnippet : httpSnippet;
+  const snippet = useStdio ? stdioSnippet : httpSnippet;
   return (
     <Modal title="Connect with MCP" onClose={onClose} size={680}>
       <ModalBody>
@@ -145,32 +151,48 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
           Keep Interlock running while your harness uses its tools. After adding
           the configuration, restart or reconnect your harness.
         </p>
-        {!stdio && config && (
+        {!useStdio && config && (
           <p className="hint">
-            MCP endpoint: <code>{config.mcpUrl}</code>. This URL stays the same
-            when you upgrade and restart Interlock at the same address.
-            {authorization &&
-              ' The configuration includes the API token for this computer. Keep it private.'}
+            MCP endpoint: <code>{config.mcpUrl}</code>.
+            {hosted ? (
+              <>
+                {' '}
+                Replace <code>&lt;YOUR_INTERLOCK_API_TOKEN&gt;</code> with this
+                instance&apos;s API token. For remote CLI commands or{' '}
+                <code>interlock mcp</code>, set <code>INTERLOCK_URL</code> and{' '}
+                <code>INTERLOCK_API_TOKEN</code>.
+              </>
+            ) : (
+              <>
+                {' '}
+                This URL stays the same when you upgrade and restart Interlock
+                at the same address.
+                {authorization &&
+                  ' The configuration includes the API token for this computer. Keep it private.'}
+              </>
+            )}
           </p>
         )}
-        <Group justify="space-between" gap="sm" my="md">
-          <Text size="xs" c="dimmed">
-            Transport
-          </Text>
-          <SegmentedControl
-            aria-label="MCP transport"
-            value={stdio ? 'stdio' : 'http'}
-            data={[
-              { value: 'http', label: 'HTTP' },
-              { value: 'stdio', label: 'Legacy stdio' },
-            ]}
-            onChange={(value) => {
-              setStdio(value === 'stdio');
-              setCopied(false);
-            }}
-          />
-        </Group>
-        {stdio && config?.development && (
+        {!hosted && (
+          <Group justify="space-between" gap="sm" my="md">
+            <Text size="xs" c="dimmed">
+              Transport
+            </Text>
+            <SegmentedControl
+              aria-label="MCP transport"
+              value={stdio ? 'stdio' : 'http'}
+              data={[
+                { value: 'http', label: 'HTTP' },
+                { value: 'stdio', label: 'Legacy stdio' },
+              ]}
+              onChange={(value) => {
+                setStdio(value === 'stdio');
+                setCopied(false);
+              }}
+            />
+          </Group>
+        )}
+        {useStdio && config?.development && (
           <p className="hint">
             This development server uses paths to this checkout. Installed
             copies use <code>interlock mcp</code>.
@@ -230,14 +252,14 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
         )}
         {tab === 'Other' && (
           <p>
-            {stdio
+            {useStdio
               ? 'Add a local MCP server using stdio transport and the command, arguments, and environment below. Your harness starts the bridge process.'
               : authorization
                 ? 'Choose Streamable HTTP transport, use the endpoint URL below, and send the Authorization header shown under it.'
                 : 'Choose Streamable HTTP transport and use the endpoint URL below. No bridge command or authentication is required.'}
           </p>
         )}
-        {stdio && config?.fallback && (
+        {useStdio && config?.fallback && (
           <Checkbox
             size="xs"
             label="Use absolute paths if your harness cannot find interlock"
@@ -251,7 +273,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
         {config ? (
           <>
             <pre>{snippet}</pre>
-            {tab === 'Other' && !stdio && authorization && (
+            {tab === 'Other' && !useStdio && authorization && (
               <pre>Authorization: {authorization}</pre>
             )}
           </>
@@ -260,7 +282,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
             <LoadingSkeleton label="Loading configuration…" />
           </Box>
         ) : null}
-        {tab === 'Claude' && config && (
+        {!hosted && tab === 'Claude' && config && (
           <details>
             <summary>Claude Desktop configuration</summary>
             <p>
@@ -302,7 +324,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
             ? 'Copied'
             : tab === 'Claude'
               ? 'Copy command'
-              : tab === 'Other' && !stdio
+              : tab === 'Other' && !useStdio
                 ? 'Copy endpoint URL'
                 : 'Copy configuration'}
         </Button>

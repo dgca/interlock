@@ -47,7 +47,7 @@ Empty or blank values for `host`, `publicUrl`, or `allowInsecurePublicUrl` fail 
 
 The engine derives its mode at startup from the resolved settings: **hosted mode** when `host` is not a loopback address or `publicUrl` has a non-loopback hostname, and **local mode** otherwise. No setting sets the mode directly. The advertised URL is `publicUrl` when set and the internal URL otherwise. Startup fails before preparing the data directory or checking the port if the advertised URL has a non-loopback hostname and a scheme other than `https`, unless `allowInsecurePublicUrl` is `true`. Interlock does not serve TLS itself; an `https` `publicUrl` expects a TLS-terminating reverse proxy in front of the engine.
 
-The internal URL uses the listen address and port. It maps `0.0.0.0` to `127.0.0.1` and `::` to `[::1]`. With a wildcard address, startup fails if another process holds the same port on that loopback address, because local clients would reach that process. The startup link uses the internal URL, so a wildcard startup link opens on the engine machine. When the engine listens on a specific non-loopback address or a different port, set `INTERLOCK_URL` to its internal URL for CLI commands and the stdio bridge. HTTP MCP configuration uses `publicUrl` when set and the internal URL otherwise. Hosted use remains unsupported until sign-in lands.
+The internal URL uses the listen address and port. It maps `0.0.0.0` to `127.0.0.1` and `::` to `[::1]`. With a wildcard address, startup fails if another process holds the same port on that loopback address, because local clients would reach that process. The startup link uses the internal URL, so a wildcard startup link opens on the engine machine. When the engine listens on a specific non-loopback address or a different port, set `INTERLOCK_URL` to its internal URL for CLI commands and the stdio bridge. HTTP MCP configuration uses `publicUrl` when set and the internal URL otherwise. Browser sign-in and remote client authentication (`INTERLOCK_API_TOKEN`) are implemented; hosted hardening (safety defaults and hiding local-only UI) and container packaging remain before hosted use is fully supported.
 
 ## How commands work
 
@@ -59,7 +59,7 @@ The internal URL uses the listen address and port. It maps `0.0.0.0` to `127.0.0
   INTERLOCK_URL=http://127.0.0.1:4400 interlock workflows
   ```
 
-- When the engine requires a token, commands and the MCP bridge read the same [API token file](https://github.com/dgca/interlock/blob/main/docs/connect-harness.md#api-token). Give them the engine's `INTERLOCK_DATA_DIR` if it is set.
+- When the engine requires a token, commands and the MCP bridge read `INTERLOCK_API_TOKEN` when set—use it with `INTERLOCK_URL` to talk to a remote engine without a local token file (empty values are rejected rather than falling back). Otherwise they read the [API token file](https://github.com/dgca/interlock/blob/main/docs/connect-harness.md#api-token); give them the engine's `INTERLOCK_DATA_DIR` if it is set.
 
 | Command                    | Purpose                           |
 | -------------------------- | --------------------------------- |
@@ -352,6 +352,7 @@ A pause holds gate boundaries and new claims without interrupting work in flight
 | `INTERLOCK_PUBLIC_URL`                | Advertised HTTP or HTTPS origin                                                                                                                             |
 | `INTERLOCK_ALLOW_INSECURE_PUBLIC_URL` | `true`/`1` skips the startup HTTPS check for a non-loopback HTTP advertised URL on a private encrypted network (empty values are rejected)                  |
 | `INTERLOCK_URL`                       | Engine that commands and `interlock mcp` talk to                                                                                                            |
+| `INTERLOCK_API_TOKEN`                 | API token for commands and `interlock mcp` when talking to an engine that requires authentication (empty values are rejected)                               |
 | `INTERLOCK_MCP_PROFILE`               | Default tool profile for `interlock mcp`                                                                                                                    |
 | `INTERLOCK_REQUIRE_TOKEN`             | `1` rejects API, MCP and event requests without the API token                                                                                               |
 | `INTERLOCK_ALLOWED_ROOTS`             | Shared roots for dynamic working directories. Use a JSON array or a comma- or colon-separated list.                                                         |

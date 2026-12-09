@@ -14,8 +14,8 @@ import { resolveDataPaths } from './dataPaths.ts';
 
 // Node-only helpers. Browser code must not import this module.
 
-export function apiTokenPath() {
-  return resolveDataPaths().token.path;
+export function apiTokenPath(env: NodeJS.ProcessEnv = process.env) {
+  return resolveDataPaths({ env }).token.path;
 }
 
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -47,13 +47,28 @@ function readOwnerOnly(path: string): string {
 }
 
 /**
- * Reads the token for first-party clients. A missing or unusable file sends no
- * token: an engine that does not require one keeps working, and one that does
- * answers with its own explanation. Unusable files are reported on stderr.
+ * Reads the token for first-party clients. When INTERLOCK_API_TOKEN is set,
+ * its trimmed value takes precedence and empty values fail fast instead of
+ * falling back to the local token file. Otherwise, a missing or unusable file
+ * sends no token: an engine that does not require one keeps working, and one
+ * that does answers with its own explanation. Unusable files are reported on
+ * stderr.
  */
-export function readApiToken(path = apiTokenPath()): string | undefined {
+export function readApiToken(
+  path?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (env.INTERLOCK_API_TOKEN !== undefined) {
+    const token = env.INTERLOCK_API_TOKEN.trim();
+    if (!token)
+      throw new Error(
+        'INTERLOCK_API_TOKEN must not be empty. Unset it to read the local api-token file instead.',
+      );
+    return token;
+  }
+  const tokenPath = path ?? apiTokenPath(env);
   try {
-    return readOwnerOnly(path);
+    return readOwnerOnly(tokenPath);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
       console.error(error instanceof Error ? error.message : String(error));

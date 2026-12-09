@@ -38,12 +38,15 @@ export function connectionResponse(
   startupSettings: StartupSettings | undefined,
 ) {
   const config = connection ?? developmentConnection();
+  const hosted =
+    startupSettings !== undefined
+      ? startupSettings.mode.value === 'hosted'
+      : Boolean(config.hosted);
+  const { token, ...rest } = config;
   return {
-    ...config,
-    hosted:
-      startupSettings !== undefined
-        ? startupSettings.mode.value === 'hosted'
-        : Boolean(config.hosted),
+    ...rest,
+    ...(hosted || token === undefined ? {} : { token }),
+    hosted,
     mcpUrl: new URL('/mcp', config.engineUrl).href,
   };
 }

@@ -12,6 +12,7 @@ import {
   Zap,
   Columns3,
   RefreshCw,
+  LogOut,
 } from 'lucide-react';
 import { VERSION } from '@interlock/core/version';
 import { Link } from 'react-router';
@@ -31,6 +32,7 @@ export function Sidebar({
   connectionError,
   engineHost,
   onConnect,
+  onSignOut,
   compactAt960,
 }: {
   page:
@@ -49,6 +51,7 @@ export function Sidebar({
   connectionError: boolean;
   engineHost?: string;
   onConnect?: () => void;
+  onSignOut?: () => void;
   compactAt960?: boolean;
 }) {
   const failed = attentionFailures.length > 0;
@@ -176,6 +179,18 @@ export function Sidebar({
             <Stethoscope size={16} />
             <span className={styles.navLabel}>Diagnostics</span>
           </Link>
+          {onSignOut && (
+            <button
+              type="button"
+              className={styles.signOut}
+              onClick={onSignOut}
+              title={compactAt960 ? 'Sign out' : undefined}
+              aria-label="Sign out"
+            >
+              <LogOut size={16} />
+              <span className={styles.navLabel}>Sign out</span>
+            </button>
+          )}
         </nav>
         {onConnect && (
           <button className={styles.connect} onClick={onConnect}>

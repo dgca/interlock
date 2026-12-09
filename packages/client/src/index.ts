@@ -13,7 +13,12 @@ export function createClient(
   {
     token,
     headers: extraHeaders = {},
-  }: { token?: string; headers?: Record<string, string> } = {},
+    onUnauthorized,
+  }: {
+    token?: string;
+    headers?: Record<string, string>;
+    onUnauthorized?: () => void;
+  } = {},
 ) {
   const headers = {
     ...extraHeaders,
@@ -31,6 +36,7 @@ export function createClient(
       } catch {
         // Keep the plain-text body.
       }
+      onUnauthorized?.();
       throw new Error(message);
     }
     return response;

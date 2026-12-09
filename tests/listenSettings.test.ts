@@ -395,12 +395,15 @@ it('accepts both origins on a custom port and forces a token for a public hostna
     url: `${url}/mcp/execute`,
     mcpUrl: `${url}/mcp/execute`,
   });
-  expect(console.log).toHaveBeenCalledWith(
-    expect.stringContaining(`Interlock is running at ${url}/?token=`),
+  const logMock = vi.mocked(console.log);
+  const startupOutput = String(logMock.mock.calls[0]?.[0] ?? '');
+  expect(startupOutput).toContain(`Interlock is running at ${publicUrl}`);
+  expect(startupOutput).toContain('\nRunning in hosted mode (public URL).\n');
+  expect(startupOutput).toContain(
+    `Sign in with the API token from ${join(dataDir, 'keys', 'api-token')}.`,
   );
-  expect(console.log).toHaveBeenCalledWith(
-    expect.stringContaining('\nRunning in hosted mode (public URL).\n'),
-  );
+  expect(startupOutput).not.toContain('?token=');
+  expect(startupOutput).not.toContain(connection.token);
   const doctorReport = await engine.doctor();
   const configRow = doctorReport.checks.find(
     ({ name }) => name === 'Operator config',

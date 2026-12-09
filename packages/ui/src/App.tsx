@@ -15,6 +15,12 @@ import { RunDialog } from './features/runs/RunDialog';
 import { ConnectDialog } from './components/ConnectDialog/ConnectDialog';
 import { trpc, useQuery, useQueryClient, refreshQueries } from './lib/query';
 import { subscribeToEngineEvents } from './lib/engineEvents';
+import { isHostedMode } from './lib/apiToken';
+import {
+  fetchAuthSession,
+  notifyUnauthorized,
+  useHostedSignOut,
+} from './lib/auth';
 import type { Action } from './lib/useActionFeedback';
 import { aiSettingsTab } from './features/executors/aiSettingsNavigation';
 import { DiscardChangesDialog } from './components/DiscardChangesDialog';
@@ -60,6 +66,7 @@ export type AppContext = {
 };
 export function App() {
   const features = useUiFeatures();
+  const onSignOut = useHostedSignOut();
   const navigate = useNavigate();
   const workflowMatch = useMatch('/workflows/:workflowId');
   const runMatch = useMatch('/runs/*');
@@ -224,6 +231,13 @@ export function App() {
         streamHealthy = false;
         checkConnection();
         resetPolling();
+        if (isHostedMode) {
+          void fetchAuthSession()
+            .then((signedIn) => {
+              if (mounted && !signedIn) notifyUnauthorized();
+            })
+            .catch(() => {});
+        }
       },
     });
     document.addEventListener('visibilitychange', onVisibility);
@@ -350,6 +364,7 @@ export function App() {
         <Sidebar
           compactAt960={Boolean(boardMatch || requestMatch)}
           onConnect={context.onConnect}
+          onSignOut={onSignOut ? () => void onSignOut() : undefined}
           page={page}
           attentionCount={attentionCount}
           attentionFailures={attentionFailures}

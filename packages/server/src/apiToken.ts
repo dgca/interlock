@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import type { MiddlewareHandler } from 'hono';
 import type { ConnectionConfig } from './connection.js';
 import { urlHostname } from './listenAddress.js';
+import type { SessionStore } from './sessions.js';
 
 /** Parses INTERLOCK_REQUIRE_TOKEN. Unset or empty keeps the 0.2 default: not required. */
 export function parseRequireToken(value = process.env.INTERLOCK_REQUIRE_TOKEN) {
@@ -27,12 +28,16 @@ export function isLoopback(hostname: string) {
   return host === 'localhost' || (isIP(host) === 4 && host.startsWith('127.'));
 }
 
-const matches = (candidate: string | undefined, token: string) => {
+/** Constant-time comparison for API tokens. */
+export function verifyApiToken(
+  candidate: string | undefined,
+  token: string,
+): boolean {
   if (!candidate) return false;
   const a = Buffer.from(candidate),
     b = Buffer.from(token);
   return a.length === b.length && timingSafeEqual(a, b);
-};
+}
 
 /**
  * Whether a request presents the API token. Clients send `Authorization: Bearer`;
@@ -46,19 +51,54 @@ function presentsApiToken(
   const bearer = /^Bearer\s+(\S+)\s*$/i.exec(
     request.headers.get('authorization') ?? '',
   )?.[1];
-  if (matches(bearer, token)) return true;
+  if (verifyApiToken(bearer, token)) return true;
   return (
     query &&
-    matches(new URL(request.url).searchParams.get('token') ?? '', token)
+    verifyApiToken(new URL(request.url).searchParams.get('token') ?? '', token)
   );
 }
 
-/** Rejects requests without the token when the connection requires one. */
+/** Rejects requests without a valid credential when the connection requires one. */
 export function requireApiToken(
   connection: ConnectionConfig | undefined,
-  options: { query?: boolean } = {},
+  options: {
+    query?: boolean;
+    sessions?: SessionStore;
+    allowCookie?: boolean;
+    isAllowedOrigin?: (origin: string) => boolean;
+  } = {},
 ): MiddlewareHandler {
   return async (c, next) => {
+    if (connection?.hosted) {
+      if (
+        connection.token &&
+        presentsApiToken(c.req.raw, connection.token, { query: false })
+      ) {
+        await next();
+        return;
+      }
+      if (options.allowCookie && options.sessions) {
+        const sessionId = options.sessions.parseCookie(c.req.header('cookie'));
+        if (options.sessions.verify(sessionId)) {
+          if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+            const origin = c.req.header('origin');
+            if (!origin || !options.isAllowedOrigin?.(origin)) {
+              return c.json({ error: 'Missing or untrusted origin' }, 403);
+            }
+          }
+          await next();
+          return;
+        }
+      }
+      c.header('WWW-Authenticate', 'Bearer realm="interlock"');
+      return c.json(
+        {
+          error:
+            'Interlock API token required. Sign in through the browser, set INTERLOCK_API_TOKEN for CLI or interlock mcp commands, or send Authorization: Bearer <token>.',
+        },
+        401,
+      );
+    }
     if (
       connection?.requireToken &&
       !(
@@ -80,14 +120,20 @@ export function requireApiToken(
 }
 
 /**
- * Adds the token to the UI page. A required token is added only for a page
- * request that already carries it, such as the link printed at startup.
+ * Adds the token to the UI page in local mode, or marks the page as hosted.
+ * Hosted pages never embed the API token; browsers sign in via session cookie.
  */
 export function pageWithApiToken(
   html: string,
   request: Request,
   connection: ConnectionConfig | undefined,
 ) {
+  if (connection?.hosted) {
+    return html.replace(
+      '</head>',
+      '<meta name="interlock-hosted" content="1" /></head>',
+    );
+  }
   const token = connection?.token;
   if (
     !token ||
