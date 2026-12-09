@@ -851,3 +851,4 @@ export {
   type BackgroundJob,
   type SupervisorReceipt,
 } from './backgroundScripts.js';
+export { createBackup, type BackupResult } from './backup.js';

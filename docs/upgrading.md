@@ -81,6 +81,21 @@ Git records each worktree's absolute path. Before you move or rename a data dire
 - If a process was suspended with Ctrl+Z, `kill -CONT <pid>` lets it handle a pending termination signal.
 - A separate engine needs both a different port and a different database.
 
+## Restore an instance backup
+
+Snapshots created with `interlock backup <destination>` use the `INTERLOCK_DATA_DIR` directory layout (`interlock.db`, `keys/`, optional `script-spool/`, and optional `config.json`). To restore one onto a fresh volume or machine:
+
+1. Stop any running Interlock engine that uses the target data directory.
+2. Prepare a fresh, empty target directory with mode `0700` (for example `/var/lib/interlock`). Do not unpack a backup over an existing `interlock.db` that still has `-wal` or `-shm` sidecar files.
+3. Copy the backup contents into the target directory while preserving permissions (`0700` for directories and `0600` for `interlock.db`, `keys/*`, `config.json`, and `script-spool/*`), for example:
+
+   ```sh
+   cp -a /path/to/backup/. /var/lib/interlock/
+   ```
+
+4. Start Interlock with `INTERLOCK_DATA_DIR=/var/lib/interlock` (clearing `INTERLOCK_DB` or `INTERLOCK_SECRET_KEY_FILE` if you previously used legacy overrides, since the backup places the database at `interlock.db` and the vault key at `keys/<vault-id>.key`).
+5. Run `interlock doctor` and verify workflows, runs, and protected variables are accessible.
+
 ## Restore a pre-upgrade backup
 
 Restoring replaces the database with the snapshot. Changes made after the snapshot are lost. Stop every server using the database first.

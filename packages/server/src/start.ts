@@ -25,6 +25,7 @@ import {
 export { isDatabaseLocked, probeHealthyServer } from './startup.js';
 export { internalEngineUrl } from './listenAddress.js';
 export { loadOperatorConfig } from './operatorConfig.js';
+export { createBackup } from '@interlock/storage';
 import { nativeAdapters } from '@interlock/runtime/executors/native';
 import {
   startWorkflowSync,

@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
+  createBackup,
   internalEngineUrl,
   isDatabaseLocked,
   loadOperatorConfig,
@@ -37,6 +38,7 @@ async function main() {
 
 Usage: interlock [--host 127.0.0.1] [--port 4310] [--workdir PATH] [--db PATH]
        interlock mcp [--profile all|execute|author|operate]
+       interlock backup <destination> [--db PATH] [--json]
        interlock <command> [arguments]
 
 With no command, starts the local engine, UI, and HTTP MCP endpoint at /mcp.
@@ -65,6 +67,7 @@ Workflow change proposals: proposals <list|get|create|approve|reject|reapply|set
 Workflow performance and cost report: report [--workflow <id>] [--since <ISO datetime>] [--until <ISO datetime>] [--limit <n>] [--tag KEY=VALUE ...] [--json]
 Report dates must be valid ISO datetimes whose rounded UTC bounds stay within years 0000 through 9999.
 System readiness check: doctor [--live] [--json]
+Online backup snapshot: backup <destination> [--db PATH] [--json]
 Run 'interlock commands' for argument syntax, or 'interlock <command> --help' for one command.
 
 Environment: INTERLOCK_HOST (listen address), INTERLOCK_PUBLIC_URL (advertised HTTP or HTTPS origin),
@@ -79,7 +82,7 @@ INTERLOCK_SYNC_DIR=PATH syncs workflow drafts with bundle files in PATH.
 INTERLOCK_CONFIG=PATH selects an absolute path to the engine's operator JSON file.
 INTERLOCK_OTEL_TRACES=1 exports run traces to OTEL_EXPORTER_OTLP_ENDPOINT (OTLP/HTTP JSON).
 INTERLOCK_DATA_DIR=PATH stores engine state under an absolute directory. --db and INTERLOCK_DB override the database path. INTERLOCK_SECRET_KEY_FILE overrides the encryption key path.
-Variable encryption keys are held separately from the database. Back up keys separately.
+Variable encryption keys are held separately from the database. Use 'interlock backup <destination>' to snapshot the database, keys, script spool, and config together.
 INTERLOCK_REQUIRE_TOKEN=1 rejects API, MCP and event requests without the API token.
 Commands and the mcp bridge read INTERLOCK_API_TOKEN when set (useful with INTERLOCK_URL for a remote engine), or fall back to the api-token file in the key folder.`);
     return;
@@ -95,6 +98,56 @@ Commands and the mcp bridge read INTERLOCK_API_TOKEN when set (useful with INTER
       createMcpClient(process.env.INTERLOCK_URL),
       profile ?? process.env.INTERLOCK_MCP_PROFILE,
     ).connect(new StdioServerTransport());
+    return;
+  }
+  if (argv[0] === 'backup') {
+    const options = argv.slice(1);
+    const end = options.indexOf('--');
+    if (
+      (end < 0 ? options : options.slice(0, end)).some(
+        (arg) => arg === '--help' || arg === '-h',
+      )
+    ) {
+      console.log(commandHelp('backup'));
+      return;
+    }
+    const { values, positionals } = parseArgs({
+      args: options,
+      allowPositionals: true,
+      options: {
+        db: { type: 'string' },
+        json: { type: 'boolean' },
+      },
+    });
+    if (positionals.length !== 1) {
+      throw new Error(
+        'Usage: interlock backup <destination> [--db PATH] [--json]',
+      );
+    }
+    const paths = resolveDataPaths({
+      database:
+        values.db === undefined
+          ? undefined
+          : { path: values.db, source: '--db' },
+      resolveDatabasePath: true,
+    });
+    const result = createBackup(paths, positionals[0]);
+    if (values.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      const lines = [
+        `Backup written to ${result.destination}`,
+        `  Database: interlock.db (${result.database.bytes} bytes)`,
+        `  Keys: ${result.keys.length ? result.keys.join(', ') : 'none'}`,
+        ...(result.spool.included
+          ? [
+              `  Script spool: script-spool/ (${result.spool.files} ${result.spool.files === 1 ? 'file' : 'files'})`,
+            ]
+          : []),
+        ...(result.configFile ? ['  Operator config: config.json'] : []),
+      ];
+      console.log(lines.join('\n'));
+    }
     return;
   }
   if (argv[0] && !argv[0].startsWith('-')) {
