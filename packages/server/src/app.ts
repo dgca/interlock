@@ -8,7 +8,12 @@ import type { Engine } from '@interlock/runtime';
 import { appRouter } from './router.js';
 import type { ConnectionConfig } from './connection.js';
 import { largeQueryProcedures } from './transport.js';
-import { pageWithApiToken, requireApiToken } from './apiToken.js';
+import {
+  pageWithApiToken,
+  requireApiToken,
+  verifyApiToken,
+} from './apiToken.js';
+import { SessionStore, SignInRateLimiter } from './sessions.js';
 import { createHttpApi } from './httpApi.js';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { readFile } from 'node:fs/promises';
@@ -23,6 +28,7 @@ export function createApp(
   engine: Engine,
   connection?: ConnectionConfig,
   listener?: { host: string; internalOrigin: string; publicUrl: string | null },
+  auth?: { sessions?: SessionStore; rateLimiter?: SignInRateLimiter },
 ) {
   const app = new Hono();
   const hostnames = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -39,6 +45,20 @@ export function createApp(
       ? ['http://127.0.0.1:5173', 'http://localhost:5173']
       : []),
   ];
+  // Read engineUrl per request: callers may set it after binding a port.
+  const isAllowedOrigin = (origin: string) =>
+    origin ===
+      (connection?.engineUrl
+        ? URL.parse(connection.engineUrl)?.origin
+        : undefined) ||
+    origin === listener?.internalOrigin ||
+    trustedOrigins.includes(origin);
+  const sessions = connection?.hosted
+    ? (auth?.sessions ?? new SessionStore())
+    : undefined;
+  const rateLimiter = connection?.hosted
+    ? (auth?.rateLimiter ?? new SignInRateLimiter())
+    : undefined;
   app.use(
     '*',
     bodyLimit({
@@ -67,23 +87,95 @@ export function createApp(
         403,
       );
     const origin = c.req.header('origin');
-    // Read engineUrl per request: callers may set it after binding a port.
-    if (
-      origin &&
-      origin !== connection?.engineUrl &&
-      origin !== listener?.internalOrigin &&
-      !trustedOrigins.includes(origin)
-    )
+    if (origin && !isAllowedOrigin(origin))
       return c.json({ error: 'Untrusted origin' }, 403);
     await next();
   });
+  if (connection?.hosted && sessions && rateLimiter) {
+    const isSecureCookie = () => {
+      try {
+        return new URL(connection.engineUrl).protocol === 'https:';
+      } catch {
+        return false;
+      }
+    };
+    app.get('/auth/session', (c) => {
+      c.header('Cache-Control', 'no-store');
+      const signedIn = sessions.verify(
+        sessions.parseCookie(c.req.header('cookie')),
+      );
+      return c.json({ signedIn });
+    });
+    app.post('/auth/sign-in', async (c) => {
+      c.header('Cache-Control', 'no-store');
+      const origin = c.req.header('origin');
+      if (!origin || !isAllowedOrigin(origin))
+        return c.json({ error: 'Missing or untrusted origin' }, 403);
+      const rate = rateLimiter.check();
+      if (!rate.allowed) {
+        c.header('Retry-After', String(rate.retryAfterSeconds));
+        return c.json(
+          { error: 'Too many failed sign-in attempts. Try again later.' },
+          429,
+        );
+      }
+      let token: string | undefined;
+      try {
+        const body: unknown = await c.req.json();
+        if (body && typeof body === 'object' && !Array.isArray(body)) {
+          const candidate = (body as Record<string, unknown>).token;
+          if (typeof candidate === 'string') token = candidate;
+        }
+      } catch {
+        // Invalid JSON fails token verification.
+      }
+      if (!connection.token || !verifyApiToken(token, connection.token)) {
+        rateLimiter.recordFailure();
+        return c.json({ error: 'Invalid API token.' }, 401);
+      }
+      rateLimiter.recordSuccess();
+      const id = sessions.create();
+      c.header(
+        'Set-Cookie',
+        sessions.formatSetCookie(id, { secure: isSecureCookie() }),
+      );
+      return c.json({ signedIn: true });
+    });
+    app.post('/auth/sign-out', (c) => {
+      c.header('Cache-Control', 'no-store');
+      const origin = c.req.header('origin');
+      if (!origin || !isAllowedOrigin(origin))
+        return c.json({ error: 'Missing or untrusted origin' }, 403);
+      sessions.revoke(sessions.parseCookie(c.req.header('cookie')));
+      c.header(
+        'Set-Cookie',
+        sessions.formatClearCookie({ secure: isSecureCookie() }),
+      );
+      return c.json({ signedIn: false });
+    });
+  }
   app.use('/mcp', requireApiToken(connection));
   app.use('/mcp/*', requireApiToken(connection));
-  app.use('/trpc/*', requireApiToken(connection));
+  app.use(
+    '/trpc/*',
+    requireApiToken(connection, {
+      sessions,
+      allowCookie: true,
+      isAllowedOrigin,
+    }),
+  );
   app.use('/api', requireApiToken(connection));
   app.use('/api/*', requireApiToken(connection));
-  // EventSource cannot send headers, so the stream also accepts ?token=.
-  app.use('/events', requireApiToken(connection, { query: true }));
+  // EventSource cannot send headers, so local mode accepts ?token= and hosted mode uses cookies.
+  app.use(
+    '/events',
+    requireApiToken(connection, {
+      query: true,
+      sessions,
+      allowCookie: true,
+      isAllowedOrigin,
+    }),
+  );
   app.all('/mcp/:profile?', async (c) => {
     // There are no server-initiated messages or transport sessions to retain.
     if (c.req.method !== 'POST') {

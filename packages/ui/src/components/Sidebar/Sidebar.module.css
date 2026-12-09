@@ -40,7 +40,8 @@
   flex-direction: column;
   gap: 5px;
 }
-.sidebar nav a {
+.sidebar nav a,
+.signOut {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -51,7 +52,9 @@
   padding: 11px 12px;
   color: var(--muted);
   font-size: 14px;
+  font-family: inherit;
   min-height: 44px;
+  width: 100%;
   cursor: pointer;
   text-decoration: none;
 }
@@ -124,14 +127,16 @@
   .utilities {
     display: flex;
     flex-direction: row-reverse;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 8px;
+    gap: 4px 12px;
     padding-inline: 4px;
   }
   .connect {
     margin: 0;
     padding: 8px 0;
+    white-space: nowrap;
   }
   .sidebar footer {
     border: 0;
@@ -180,28 +185,37 @@
 
 @media (max-width: 600px) {
   .sidebar .utilityNavigation {
-    display: block;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
     margin: 0;
   }
-  .sidebar .utilityNavigation a {
+  .sidebar .utilityNavigation a,
+  .sidebar .utilityNavigation .signOut {
     flex-direction: row;
     min-height: 36px;
+    width: auto;
     gap: 5px;
     padding: 4px;
     font-size: 10px;
+    white-space: nowrap;
   }
 }
 
-.sidebar nav a:hover {
+.sidebar nav a:hover,
+.signOut:hover {
   color: var(--text);
   background-color: var(--surface-hover);
 }
 .sidebar nav a:focus-visible,
+.signOut:focus-visible,
 .connect:focus-visible {
   outline: 2px solid var(--field-focus);
   outline-offset: 2px;
 }
-.sidebar nav a > svg {
+.sidebar nav a > svg,
+.signOut > svg {
   flex-shrink: 0;
 }
 @media (601px <= width <= 1100px) {
@@ -219,7 +233,8 @@
   .sidebar[data-compact] :is(.version, .navLabel, .connect, footer div) {
     display: none;
   }
-  .sidebar[data-compact] nav a {
+  .sidebar[data-compact] nav a,
+  .sidebar[data-compact] .signOut {
     justify-content: center;
     position: relative;
     padding-inline: 4px;

@@ -64,9 +64,9 @@ Next, [connect an agent](https://dgca.github.io/interlock/docs/agents/) or impor
 
 Interlock is a trusted local tool for one person. Workflows run Scripts, Fetch requests and agents with your user account's access, so treat a workflow like code you run.
 
-- The server listens on `127.0.0.1` by default. The [operator config](https://github.com/dgca/interlock/blob/main/docs/cli.md#operator-config-file) can set the listen address and advertised URL. Hosted use remains unsupported until sign-in lands.
+- The server listens on `127.0.0.1` by default. The [operator config](https://github.com/dgca/interlock/blob/main/docs/cli.md#operator-config-file) can set the listen address and advertised URL. Hosted mode requires the API token and browser sign-in with session cookies; hosted hardening and container packaging are still in progress.
 - Scripts are not sandboxed. Imported Scripts need one-time approval before their first run.
-- A per-install API token is sent automatically by the UI, CLI and MCP bridge. Require it with `requireToken` in the [operator config](https://github.com/dgca/interlock/blob/main/docs/cli.md#operator-config-file) or `INTERLOCK_REQUIRE_TOKEN=1`.
+- A per-install API token is read automatically by local CLI and MCP bridge commands, or passed via `INTERLOCK_API_TOKEN` for remote connections. Require it in local mode with `requireToken` in the [operator config](https://github.com/dgca/interlock/blob/main/docs/cli.md#operator-config-file) or `INTERLOCK_REQUIRE_TOKEN=1`.
 
 Read the [full security notes](https://github.com/dgca/interlock/blob/main/docs/security.md) for Script environments and the token.
 

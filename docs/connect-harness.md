@@ -19,19 +19,21 @@ An embedded host can hide these connection controls through [UI configuration](e
 
 Use Streamable HTTP at `http://127.0.0.1:4310/mcp`. The UI, engine, and MCP tools run in the same process and package version. After upgrading, restart Interlock at the same address and reconnect your client if needed. Keep the existing URL configuration; no separate bridge installation is needed.
 
-For a custom address or port, copy the URL from the connection dialog. HTTP snippets use the configured `publicUrl` when set. Legacy stdio uses the internal URL. Hosted use remains unsupported until sign-in lands.
+For a custom address or port, copy the URL from the connection dialog. HTTP snippets use the configured `publicUrl` when set; in hosted mode, **Connect with MCP** displays a token placeholder instead of embedding the secret in the page. Legacy stdio uses the internal URL. Browser sign-in and remote client authentication (`INTERLOCK_API_TOKEN`) are implemented; hosted hardening (safety defaults and hiding local-only UI) and container packaging remain before hosted use is fully supported.
 
 ## API token
 
 Interlock creates a per-install API token on startup with mode `0600`. With `INTERLOCK_DATA_DIR` set, the token lives at `<data-dir>/keys/api-token`, even if you override the encryption key path. Otherwise the token lives in `~/Library/Application Support/Interlock/keys/` on macOS or `$XDG_CONFIG_HOME/interlock/keys/` on Linux. The Linux fallback is `~/.config/interlock/keys/`. If you set `INTERLOCK_SECRET_KEY_FILE` without a data directory, the token lives beside that key. Run `interlock doctor` to see the path used by the running engine.
 
-First-party clients send the token as `Authorization: Bearer <token>`. The UI receives it with the page. The `interlock` CLI and the stdio bridge read the file, so stdio configuration carries no token. Custom harness launchers inherit the server environment, so an `interlock mcp` bridge they start reads the same file. HTTP configuration copied from **Connect with MCP** includes the header.
+First-party clients send the token as `Authorization: Bearer <token>`. In local mode, the UI receives it with the page, and HTTP configuration copied from **Connect with MCP** includes the header. In hosted mode, the browser signs in at `/auth/sign-in` using an `HttpOnly` session cookie (never embedding the token in HTML, URLs, `localStorage`, or startup links), and **Connect with MCP** renders HTTP snippets with `publicUrl` and a `<token>` placeholder that you replace with your API token.
+
+The `interlock` CLI and `interlock mcp` stdio bridge read `INTERLOCK_API_TOKEN` when set—pair it with `INTERLOCK_URL` to connect to a remote engine without a local `api-token` file (empty values are rejected rather than falling back). When `INTERLOCK_API_TOKEN` is unset, they read the local `api-token` file, so local stdio configuration carries no token. Custom harness launchers inherit the server environment, so an `interlock mcp` bridge they start reads the same file.
 
 The token is optional by default for a loopback listener with no non-loopback public hostname. Set `requireToken` in the [operator config](cli.md#operator-config-file) or start with `INTERLOCK_REQUIRE_TOKEN=1` to reject requests without it on `/api`, `/trpc`, `/mcp` and `/events` with HTTP 401. A non-loopback listener or public hostname always requires the token. When the token is required:
 
-- Startup prints a UI link that carries the token. Open it once per browser; the page keeps the token for later visits at that address.
-- Copy HTTP configuration again from **Connect with MCP** for clients configured without the header.
-- Give the CLI and stdio bridge the engine's `INTERLOCK_DATA_DIR`. If the engine uses a legacy location, give them the same `INTERLOCK_SECRET_KEY_FILE` or `XDG_CONFIG_HOME` where applicable. **Connect with MCP** includes the configured location in copied stdio snippets.
+- In local mode, startup prints a UI link that carries the token. Open it once per browser; the page keeps the token for later visits at that address. In hosted mode, open the advertised URL and sign in with the token from `api-token`.
+- Copy HTTP configuration again from **Connect with MCP** for clients configured without the header (and fill in your token when using a hosted engine's placeholder snippet).
+- For local CLI and stdio bridge use, give them the engine's `INTERLOCK_DATA_DIR` (or `INTERLOCK_SECRET_KEY_FILE` / `XDG_CONFIG_HOME` for legacy locations; **Connect with MCP** includes the configured location in copied stdio snippets). For remote CLI and stdio bridge use, set `INTERLOCK_URL` and `INTERLOCK_API_TOKEN`.
 
 To replace the token, stop Interlock, delete `api-token`, start Interlock again, and copy client configuration again.
 
@@ -140,7 +142,7 @@ For Claude Desktop, merge this into its MCP configuration:
 
 If your client cannot find the global command, select **Use absolute paths** in the dialog. For a server launched through npx, this fallback points to its cached installation. Regenerate stdio configuration when those paths change. Prefer HTTP for clients that support it.
 
-Add `--profile` and a [profile name](#choose-a-tool-profile) to the arguments, such as `["mcp", "--profile", "execute"]`, to serve fewer tools. Set the bridge environment variable `INTERLOCK_URL` when using another port. This value is the engine address, such as `http://127.0.0.1:4400`, without `/mcp`. The connection dialog includes the correct environment settings. The bridge reads the [API token](#api-token) from disk.
+Add `--profile` and a [profile name](#choose-a-tool-profile) to the arguments, such as `["mcp", "--profile", "execute"]`, to serve fewer tools. Set the bridge environment variable `INTERLOCK_URL` when using another port or remote engine. This value is the engine address, such as `http://127.0.0.1:4400`, without `/mcp`. The connection dialog includes the correct environment settings. The bridge reads `INTERLOCK_API_TOKEN` when set (for remote engines without a local token file) and otherwise reads the [API token](#api-token) from disk.
 
 ## Development configuration
 

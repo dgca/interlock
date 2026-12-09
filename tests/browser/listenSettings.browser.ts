@@ -40,7 +40,11 @@ async function fixture(options: {
   const internalUrl = handle.connection.env?.INTERLOCK_URL;
   if (!internalUrl) throw new Error('Missing fixture connection URL');
   const landing = new URL(internalUrl);
-  if (handle.connection.requireToken && handle.connection.token)
+  if (
+    !handle.connection.hosted &&
+    handle.connection.requireToken &&
+    handle.connection.token
+  )
     landing.searchParams.set('token', handle.connection.token);
   const { engine } = handle;
   const workflow = engine.create('Agent handoff', '', blankDefinition());
@@ -52,11 +56,23 @@ async function fixture(options: {
     landing: landing.href,
     internalUrl,
     runId: run.runId,
+    hosted: Boolean(handle.connection.hosted),
+    token: handle.connection.token,
     async close() {
       await handle.stop();
       await rm(directory, { recursive: true, force: true });
     },
   };
+}
+
+async function signInIfHosted(
+  page: Page,
+  app: { hosted: boolean; token?: string },
+) {
+  if (!app.hosted) return;
+  if (!app.token) throw new Error('Missing hosted fixture API token');
+  await page.getByLabel('API token').fill(app.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
 const clipboard = (page: Page) =>
@@ -74,6 +90,7 @@ it.each([1440, 820, 390])(
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
       await page.goto(app.landing);
+      await signInIfHosted(page, app);
       await page.getByRole('link', { name: 'Diagnostics' }).click();
       const runChecks = page.getByRole('button', { name: 'Run checks' });
       await page.getByText('Operator config', { exact: true }).waitFor();
@@ -121,19 +138,22 @@ it.each([1440, 820, 390])(
       await dialog.getByRole('button', { name: 'Copy endpoint URL' }).click();
       await dialog.getByRole('button', { name: 'Copied' }).waitFor();
       expect(await clipboard(page)).toBe(`${publicUrl}/mcp`);
+      await dialog
+        .getByText('Authorization: Bearer <YOUR_INTERLOCK_API_TOKEN>', {
+          exact: true,
+        })
+        .waitFor();
+      if (app.token) {
+        expect(await dialog.textContent()).not.toContain(app.token);
+      }
+      expect(
+        await dialog.getByText('Legacy stdio', { exact: true }).count(),
+      ).toBe(0);
       if (evidence && width !== 820)
         await page.screenshot({
           path: join(evidence, `connect-${width}.png`),
           animations: 'disabled',
-          mask: [dialog.getByText(/^Authorization: Bearer /)],
-          maskColor: '#292929',
         });
-      await dialog.getByText('Legacy stdio', { exact: true }).click();
-      await dialog.getByRole('button', { name: 'Copy configuration' }).click();
-      await dialog.getByRole('button', { name: 'Copied' }).waitFor();
-      expect(JSON.parse(await clipboard(page))).toMatchObject({
-        env: { INTERLOCK_URL: app.internalUrl },
-      });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       await expect
@@ -179,6 +199,7 @@ it.each([{}, { hostname: '0.0.0.0' }, { publicUrl }])(
         );
       }
       await page.goto(app.landing);
+      await signInIfHosted(page, app);
       if (!options.publicUrl) {
         await page.getByRole('link', { name: 'Diagnostics' }).click();
         await page
@@ -241,6 +262,7 @@ it.each([1440, 390])(
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
       await page.goto(app.landing);
+      await signInIfHosted(page, app);
       await page.getByRole('link', { name: 'Diagnostics' }).click();
       await page.getByText('hosted (public URL)').waitFor();
       await page.getByText('Insecure public URL', { exact: true }).waitFor();

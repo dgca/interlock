@@ -1,6 +1,11 @@
 import { createClient } from '@interlock/client';
 import { apiToken } from './apiToken';
-export const api = createClient(window.location.origin, { token: apiToken });
+import { notifyUnauthorized } from './auth';
+
+export const api = createClient(window.location.origin, {
+  token: apiToken,
+  onUnauthorized: notifyUnauthorized,
+});
 export const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 export function download(name: string, value: unknown) {

@@ -10,6 +10,7 @@ import { routes } from './routes';
 import { resolveUiFeatures, UiFeaturesContext } from './lib/uiFeatures';
 import { removeLegacyManualClaims } from './features/runs/manualClaims';
 import { QueryProvider } from './lib/query';
+import { AuthGate } from './features/auth/AuthGate';
 
 removeLegacyManualClaims();
 
@@ -24,7 +25,9 @@ createRoot(document.getElementById('root')!).render(
     <QueryProvider>
       <DesignSystemProvider>
         <UiFeaturesContext.Provider value={features}>
-          <RouterProvider router={router} />
+          <AuthGate>
+            <RouterProvider router={router} />
+          </AuthGate>
         </UiFeaturesContext.Provider>
       </DesignSystemProvider>
     </QueryProvider>
