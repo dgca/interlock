@@ -48,6 +48,7 @@ const docs = [
       { type: 'doc', id: 'run-budgets', label: 'Run budgets' },
       { type: 'doc', id: 'reports', label: 'Reports' },
       { type: 'doc', id: 'opentelemetry', label: 'OpenTelemetry traces' },
+      { type: 'doc', id: 'hosting', label: 'Self-hosting' },
     ],
   },
   {

@@ -1,0 +1,17 @@
+.git
+.github
+.interlock
+.site-build
+.tasks
+.DS_Store
+*.log
+dist
+interlock.pen
+node_modules
+packages/*/dist
+packages/desktop/release
+test-results
+tests
+website/build
+website/.docusaurus
+website/node_modules
