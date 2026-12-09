@@ -371,6 +371,7 @@ export function App() {
           connected={Boolean(connectionQuery.data && !connectionQuery.error)}
           connectionError={Boolean(connectionQuery.error)}
           engineHost={engineHost}
+          hosted={isHostedMode}
         />
         <main className="main">
           {feedback && (

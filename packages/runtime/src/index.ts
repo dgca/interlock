@@ -1,20 +1,11 @@
 import { EventTriggers } from './eventTriggers.js';
 import { RunVersions } from './runVersions.js';
-import {
-  modelReferences,
-  agentAliasReference,
-  selectsPreset,
-} from '@interlock/core';
 import { runDoctor } from './doctor.js';
-import { configuredAllowedRoots } from './startupSettings.js';
+import {
+  agentScriptApprovalPolicy,
+  configuredAllowedRoots,
+} from './startupSettings.js';
 import { generateWorkflowReport } from './report.js';
-import type {
-  DoctorOptions,
-  DoctorReport,
-  StartupSettings,
-  ReportFilter,
-  WorkflowReport,
-} from '@interlock/core';
 import {
   sourceQuiescence,
   uncertainClaimCollection,
@@ -26,7 +17,6 @@ import { Stalls } from './stalls.js';
 import { WorkflowTriggers } from './workflowTriggers.js';
 import { PauseHolds } from './pauseHolds.js';
 import { BackgroundScripts } from './backgroundScripts.js';
-import type { ScriptOperation } from '@interlock/core';
 import { runAttention } from './runAttention.js';
 import { Requests } from './requests.js';
 import { WorkflowBoards } from './workflowBoards.js';
@@ -44,45 +34,54 @@ export type {
   HarnessRun,
   HarnessResult,
 } from './executors/contracts.js';
-import {
-  resourceNamesSchema,
-  workResourceRequestSchema,
-  type WorkResourceRequest,
-} from '@interlock/core';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { Store } from '@interlock/storage';
-import type { WorkflowPositions } from '@interlock/core';
 import { readBranchValue } from './nodeData.js';
 export * from './nodeData.js';
 import {
+  agentAliasReference,
   assertContract,
   assertOwnPropertyContract,
-  resolveBindingFields,
-  type ToolCallInput,
-  workHoldRequestSchema,
-  HoldDeadlineError,
-  type WorkHoldRequest,
-  ResultRejection,
-  type ResultCheck,
-  isPollWait,
-  hasFailureRoute,
   blankDefinition,
+  continuationLimitSchema,
+  hasFailureRoute,
+  HoldDeadlineError,
   InterlockError,
+  isPollWait,
+  modelReferences,
   readPath,
+  resolveBindingFields,
   resolveFetch,
+  resourceNamesSchema,
+  ResultRejection,
+  selectsPreset,
+  workHoldRequestSchema,
+  workResourceRequestSchema,
+  type BudgetPolicy,
+  type CancelRunTree,
+  type ContextHandoffInput,
+  type DoctorOptions,
+  type DoctorReport,
+  type DraftLayout,
   type Json,
   type NodeExecution,
+  type ReportFilter,
+  type ResultCheck,
   type Run,
+  type RunCancellationPreview,
+  type RunStartOptions,
+  type ScriptOperation,
+  type StartupSettings,
+  type ToolCallInput,
   type Workflow,
   type WorkflowDefinition,
   type WorkflowNode,
+  type WorkflowPositions,
+  type WorkflowReport,
+  type WorkHoldRequest,
   type WorkRequest,
-  continuationLimitSchema,
-  type RunStartOptions,
-  type BudgetPolicy,
-  type ContextHandoffInput,
-  type DraftLayout,
+  type WorkResourceRequest,
 } from '@interlock/core';
 import { ScriptApprovals } from './scriptApprovals.js';
 import { RunStarts } from './runStarts.js';
@@ -91,10 +90,6 @@ import { automatedStarts } from './automatedStarts.js';
 import { RunAdmission } from './runAdmission.js';
 import { HistoryRetention } from './historyRetention.js';
 import { RunHistory } from './runHistory.js';
-import {
-  type RunCancellationPreview,
-  type CancelRunTree,
-} from '@interlock/core';
 import { TrialEnvironments } from './trialEnvironments.js';
 import { ManagedWorkspaces } from './workspaces.js';
 import { Continuation } from './continuation.js';
@@ -212,10 +207,14 @@ export class Engine {
       ),
     );
     this.backgroundScripts = new BackgroundScripts(store);
-    this.scriptApprovals = new ScriptApprovals(store, {
-      save: (run) => this.save(run),
-      event: (run, message) => this.event(run, 'node.waiting', message),
-    });
+    this.scriptApprovals = new ScriptApprovals(
+      store,
+      {
+        save: (run) => this.save(run),
+        event: (run, message) => this.event(run, 'node.waiting', message),
+      },
+      agentScriptApprovalPolicy(options.startupSettings),
+    );
     this.executors = new ExecutorManager(this, cwd);
     this.simulations = new Simulations(store, cwd);
     this.chains = new RunChains(store);
@@ -465,6 +464,7 @@ export class Engine {
       this.backgroundScripts,
       () => this.stopped,
       () => this.executors,
+      options.startupSettings,
     );
     this.scriptControl = new BackgroundScriptControl(
       store,

@@ -59,6 +59,9 @@ export interface StartupSettings {
   allowedRoots: StartupSetting<string[]> & { controlledByConfig: boolean };
   logLevel: StartupSetting<'debug' | 'info' | 'warn' | 'error'>;
   syncDir: StartupSetting<string | null>;
+  enforceMinimalScriptEnv: StartupSetting<boolean>;
+  requireAgentScriptApproval: StartupSetting<boolean>;
+  blockPrivateFetch: StartupSetting<boolean>;
 }
 
 export const doctorOptionsSchema = z

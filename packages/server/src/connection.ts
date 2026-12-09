@@ -48,5 +48,16 @@ export function connectionResponse(
     ...(hosted || token === undefined ? {} : { token }),
     hosted,
     mcpUrl: new URL('/mcp', config.engineUrl).href,
+    ...(startupSettings
+      ? {
+          safety: {
+            enforceMinimalScriptEnv:
+              startupSettings.enforceMinimalScriptEnv.value,
+            requireAgentScriptApproval:
+              startupSettings.requireAgentScriptApproval.value,
+            blockPrivateFetch: startupSettings.blockPrivateFetch.value,
+          },
+        }
+      : {}),
   };
 }

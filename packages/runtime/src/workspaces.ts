@@ -8,6 +8,7 @@ import {
   type ManagedWorkspace,
   type PathBinding,
   type Run,
+  type StartupSettings,
   type WorkflowDefinition,
   type WorkflowNode,
 } from '@interlock/core';
@@ -45,6 +46,7 @@ type Host = {
   readonly store: Store;
   readonly contextGroups: ContextContinuityGroups;
   readonly scriptApprovals: ScriptApprovals;
+  readonly startupSettings?: StartupSettings;
   getAllowedRoots(): string[];
   pump(): void;
 };
@@ -289,6 +291,9 @@ export class ManagedWorkspaces {
       INTERLOCK_WORKSPACE_REPOSITORY: workspace.repository,
       INTERLOCK_WORKSPACE_BASE_COMMIT: workspace.baseCommit ?? '',
     };
+    const enforceMinimal = Boolean(
+      this.host.startupSettings?.enforceMinimalScriptEnv.value,
+    );
     await executeScript(
       hook.command,
       context,
@@ -296,16 +301,24 @@ export class ManagedWorkspaces {
       workspace.path,
       signal,
       hook.language,
-      { ...baseEnvironment(hook), ...context },
+      { ...baseEnvironment(hook, undefined, enforceMinimal), ...context },
     ).catch((error: Error) => {
       if (error.message === 'Script stdout must contain one JSON value') return;
       const withheld = withheldEnvironmentNames(
         hook,
         [hook.command, error.message],
         [],
+        undefined,
+        enforceMinimal,
       );
+      const target = withheld.length > 1 ? 'these names' : 'it';
+      const hint = withheld.length
+        ? enforceMinimal
+          ? ` Minimal environment mode is enforced by operator config and did not pass ${withheld.join(', ')}; add ${target} to the hook's passthrough names.`
+          : ` Minimal environment mode did not pass ${withheld.join(', ')}; add ${target} to the hook's passthrough names or use inherit.`
+        : '';
       throw new InterlockError(
-        `The ${name} hook failed: ${error.message}${withheld.length ? ` Minimal environment mode did not pass ${withheld.join(', ')}; add ${withheld.length > 1 ? 'these names' : 'it'} to the hook's passthrough names or use inherit.` : ''}`,
+        `The ${name} hook failed: ${error.message}${hint}`,
       );
     });
   }

@@ -46,9 +46,11 @@ const minimalName = /^(?:PATH|HOME|LANG|LANGUAGE|LC_\w+|INTERLOCK_\w*)$/;
 export function baseEnvironment(
   policy: EnvironmentPolicy,
   supplied?: NodeJS.ProcessEnv,
+  enforceMinimal = false,
 ): NodeJS.ProcessEnv {
   if (supplied) return { ...supplied };
-  if (policy.environmentMode !== 'minimal') return { ...process.env };
+  if (!enforceMinimal && policy.environmentMode !== 'minimal')
+    return { ...process.env };
   const passthrough = new Set(policy.environmentPassthrough);
   return Object.fromEntries(
     Object.entries(process.env).filter(
@@ -66,9 +68,11 @@ export function withheldEnvironmentNames(
   texts: string[],
   explicit: string[],
   supplied?: NodeJS.ProcessEnv,
+  enforceMinimal = false,
 ) {
-  if (policy.environmentMode !== 'minimal' || supplied) return [];
-  const delivered = baseEnvironment(policy);
+  if ((!enforceMinimal && policy.environmentMode !== 'minimal') || supplied)
+    return [];
+  const delivered = baseEnvironment(policy, undefined, enforceMinimal);
   const text = texts.join('\n');
   return Object.keys(process.env)
     .filter(
@@ -90,6 +94,7 @@ export function scriptFailure(
   },
   error: string,
   supplied?: NodeJS.ProcessEnv,
+  enforceMinimal = false,
 ) {
   if (operation.kind !== 'script') return error;
   const names = withheldEnvironmentNames(
@@ -97,10 +102,13 @@ export function scriptFailure(
     [operation.command ?? '', error],
     (operation.environment ?? []).map((entry) => entry.name),
     supplied,
+    enforceMinimal,
   );
-  return names.length
-    ? `${error} Minimal environment mode did not pass ${names.join(', ')} from the server environment. Add ${names.length > 1 ? 'these names' : 'it'} to the Script's environmentPassthrough list, bind a saved variable, or set environmentMode to inherit.`
-    : error;
+  if (!names.length) return error;
+  const target = names.length > 1 ? 'these names' : 'it';
+  return enforceMinimal
+    ? `${error} Minimal environment mode is enforced by operator config and did not pass ${names.join(', ')} from the server environment. Add ${target} to the Script's environmentPassthrough list or bind a saved variable.`
+    : `${error} Minimal environment mode did not pass ${names.join(', ')} from the server environment. Add ${target} to the Script's environmentPassthrough list, bind a saved variable, or set environmentMode to inherit.`;
 }
 
 /**

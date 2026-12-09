@@ -1,6 +1,13 @@
 import type { DiagnosticCheck, StartupSettings } from '@interlock/core';
 import type { Store } from '@interlock/storage';
 
+export function agentScriptApprovalPolicy(settings?: StartupSettings) {
+  return {
+    requireAgentApproval: Boolean(settings?.requireAgentScriptApproval.value),
+    source: settings?.requireAgentScriptApproval.source ?? 'default',
+  };
+}
+
 export function configuredAllowedRoots(
   store: Store,
   options: { startupSettings?: StartupSettings; allowedRoots?: string[] },
@@ -32,6 +39,9 @@ export function operatorConfigChecks(
     allowedRoots,
     logLevel,
     syncDir,
+    enforceMinimalScriptEnv,
+    requireAgentScriptApproval,
+    blockPrivateFetch,
   } = settings;
   const { warning: insecureWarning, ...allowInsecureDetails } =
     allowInsecurePublicUrl;
@@ -59,6 +69,23 @@ export function operatorConfigChecks(
       ? [`logLevel ${logLevel.value} (${logLevel.source})`]
       : []),
     ...(syncDir.value ? [`syncDir ${syncDir.value} (${syncDir.source})`] : []),
+    ...(enforceMinimalScriptEnv.value ||
+    enforceMinimalScriptEnv.source !== 'default'
+      ? [
+          `enforceMinimalScriptEnv ${enforceMinimalScriptEnv.value} (${enforceMinimalScriptEnv.source})`,
+        ]
+      : []),
+    ...(requireAgentScriptApproval.value ||
+    requireAgentScriptApproval.source !== 'default'
+      ? [
+          `requireAgentScriptApproval ${requireAgentScriptApproval.value} (${requireAgentScriptApproval.source})`,
+        ]
+      : []),
+    ...(blockPrivateFetch.value || blockPrivateFetch.source !== 'default'
+      ? [
+          `blockPrivateFetch ${blockPrivateFetch.value} (${blockPrivateFetch.source})`,
+        ]
+      : []),
     `config ${configFile.found ? 'found' : 'not found'} (${configFile.path})`,
   ];
   const checks: DiagnosticCheck[] = [
@@ -81,6 +108,9 @@ export function operatorConfigChecks(
         },
         logLevel: { ...logLevel },
         syncDir: { ...syncDir },
+        enforceMinimalScriptEnv: { ...enforceMinimalScriptEnv },
+        requireAgentScriptApproval: { ...requireAgentScriptApproval },
+        blockPrivateFetch: { ...blockPrivateFetch },
       },
     },
   ];

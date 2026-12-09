@@ -21,6 +21,7 @@ import {
 } from '@interlock/core';
 
 import { api, errorMessage } from '../../lib/api';
+import { isHostedMode } from '../../lib/apiToken';
 import { isConfirmedWriteRejection } from '../../lib/isConfirmedWriteRejection';
 import { trpc, useQuery, useQueryClient } from '../../lib/query';
 import { paths } from '../../routes/paths';
@@ -29,7 +30,12 @@ import { useEditorDraft } from '../../lib/useEditorDraft';
 import { KeyValueEditor } from './KeyValueEditor';
 import { integrationReturnFocusId } from './harnessProfiles';
 import { defaultOptionLabel, permissionOptions } from './permissions';
-import { preservedFields, profileDraft } from './integrationDraft';
+import {
+  preservedFields,
+  profileDraft,
+  transportOptions,
+  withExecutionMode,
+} from './integrationDraft';
 import styles from './IntegrationEditor.module.css';
 
 type ProfileDraft = ReturnType<typeof profileDraft>;
@@ -38,7 +44,11 @@ const savedProfileKey = (id: string) => ['savedCustomProfile', id];
 const harnessList = `${paths.harnesses}?tab=harnesses`;
 const revisionConflict = 'Harness configuration changed. Reload before saving.';
 
-export function IntegrationEditorRoute() {
+export function IntegrationEditorRoute({
+  hosted = isHostedMode,
+}: {
+  hosted?: boolean;
+}) {
   const { integrationId } = useParams();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -58,6 +68,7 @@ export function IntegrationEditorRoute() {
       <IntegrationEditor
         key={integrationId ?? 'new'}
         initial={profile}
+        hosted={hosted}
         readError={profiles.error ? errorMessage(profiles.error) : ''}
         onRetry={() => void profiles.refetch({ cancelRefetch: false })}
       />
@@ -89,10 +100,12 @@ export function IntegrationEditorRoute() {
 
 function IntegrationEditor({
   initial,
+  hosted = isHostedMode,
   readError: refreshError,
   onRetry,
 }: {
   initial?: ExecutorProfile;
+  hosted?: boolean;
   readError: string;
   onRetry: () => void;
 }) {
@@ -106,7 +119,7 @@ function IntegrationEditor({
   const [profile, setProfile] = useState(initial);
   const shared = useQuery(trpc.executors.settings.queryOptions()).data;
   const isNew = !profile;
-  const baseline = profileDraft(profile ?? null);
+  const baseline = profileDraft(profile ?? null, hosted);
   const [draft, setDraft] = useState(baseline);
   const update = <K extends keyof ProfileDraft>(
     key: K,
@@ -520,9 +533,12 @@ function IntegrationEditor({
                   }
                   inputWrapperOrder={[...descriptionOrder]}
                   value={mode}
-                  onChange={(e) =>
-                    update('mode', e.currentTarget.value as typeof mode)
-                  }
+                  onChange={(e) => {
+                    const nextMode = e.currentTarget.value as typeof mode;
+                    setDraft((current) =>
+                      withExecutionMode(current, nextMode, hosted),
+                    );
+                  }}
                   data={[
                     { label: 'Direct turn', value: 'direct' },
                     { label: 'Delegated launcher', value: 'launcher' },
@@ -537,11 +553,7 @@ function IntegrationEditor({
                       e.currentTarget.value as typeof transport,
                     )
                   }
-                  data={[
-                    { label: 'Subprocess', value: 'subprocess' },
-                    { label: 'HTTP', value: 'http' },
-                    ...(direct ? [] : [{ label: 'Pull', value: 'pull' }]),
-                  ]}
+                  data={transportOptions({ direct, hosted, isNew, transport })}
                 />
               </div>
               {pull ? (

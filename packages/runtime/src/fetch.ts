@@ -95,23 +95,35 @@ export async function privateNetworkTarget(
     (await lookup(host, { all: true, verbatim: true })).map(
       (entry) => entry.address,
     ),
+  options?: { failClosedOnTimeout?: boolean; timeoutMs?: number },
 ): Promise<PrivateNetworkTarget | undefined> {
   const literal = literalPrivateNetworkTarget(url);
   const host = urlHost(url);
   if (literal || !host || isIP(host.replace(/^\[|\]$/g, ''))) return literal;
+  const failClosed = Boolean(options?.failClosedOnTimeout);
+  const timeoutMs = options?.timeoutMs ?? (failClosed ? 5000 : 1000);
   let timer: NodeJS.Timeout | undefined;
+  let timedOut = false;
   try {
     const addresses = await Promise.race([
       resolve(host),
       new Promise<string[]>((done) => {
-        timer = setTimeout(() => done([]), 1000);
+        timer = setTimeout(() => {
+          timedOut = true;
+          done([]);
+        }, timeoutMs);
       }),
     ]);
+    if (timedOut && failClosed)
+      throw new InterlockError(
+        `Fetch could not verify address for ${host} (DNS lookup timed out) while blockPrivateFetch is enabled.`,
+      );
     for (const address of addresses) {
       const range = privateAddressRange(address);
       if (range) return { host, address, range };
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof InterlockError) throw error;
     // Leave resolution failures to the request itself.
   } finally {
     clearTimeout(timer);
@@ -149,33 +161,49 @@ export function privateFetchCheck(
   };
 }
 
-/** Report a Fetch step's private target, and refuse it when the step opts in. */
+/** Report a Fetch step's private target, and refuse it when the step or operator config opts in. */
 export async function checkPrivateNetwork(
   node: FetchNode | PollCheck,
   url: string,
   record: (target: PrivateNetworkTarget, message: string) => void,
+  options?: { enforce?: boolean; label?: string },
 ) {
-  // Polling checks repeat; only Fetch steps record their target.
-  if (!('id' in node)) return;
-  const target = await privateNetworkTarget(url);
+  const enforced = Boolean(options?.enforce);
+  // Polling checks repeat; only Fetch steps record their target unless enforced.
+  if (!enforced && !('id' in node)) return;
+  const target = await privateNetworkTarget(
+    url,
+    undefined,
+    enforced ? { failClosedOnTimeout: true } : undefined,
+  );
   if (!target) return;
   const { range, address, host } = target;
-  const blocked = !!node.blockPrivateNetwork;
+  const stepLabel =
+    options?.label ?? ('label' in node ? node.label : 'Polling check');
+  const nodeBlocked =
+    'blockPrivateNetwork' in node && Boolean(node.blockPrivateNetwork);
+  const blocked = enforced || nodeBlocked;
   record(
     target,
-    `${node.label}: ${blocked ? 'blocked a request to' : 'requested'} ${range} address ${address} (${host})`,
+    `${stepLabel}: ${blocked ? 'blocked a request to' : 'requested'} ${range} address ${address} (${host})`,
   );
-  if (blocked)
+  if (enforced)
     throw new InterlockError(
-      `${node.label}: Fetch blocks ${range} address ${address} (${host}). Use a public address or turn off blockPrivateNetwork for this step.`,
+      `${stepLabel}: Fetch blocks ${range} address ${address} (${host}) because blockPrivateFetch is enabled in operator config. Use a public address or relax blockPrivateFetch in the config file.`,
+    );
+  if (nodeBlocked)
+    throw new InterlockError(
+      `${stepLabel}: Fetch blocks ${range} address ${address} (${host}). Use a public address or turn off blockPrivateNetwork for this step.`,
     );
 }
 
-/** Secret headers and blockPrivateNetwork both refuse unchecked redirects. */
+/** Secret headers and blockPrivateNetwork/blockPrivateFetch refuse unchecked redirects. */
 export function redirectPolicy(
   operation: FetchNode | PollCheck,
   hasSecrets: boolean,
+  enforceBlockPrivateFetch = false,
 ) {
+  if (enforceBlockPrivateFetch) return { allowRedirects: 'blockPrivateFetch' };
   return {
     allowRedirects:
       'blockPrivateNetwork' in operation && operation.blockPrivateNetwork

@@ -34,6 +34,7 @@ import { executorProfileSchema, type ExecutorProfile } from '@interlock/core';
 import { useDraftDismissal } from '../../lib/useDraftDismissal';
 import { useEditorDraft } from '../../lib/useEditorDraft';
 import { api, errorMessage } from '../../lib/api';
+import { isHostedMode } from '../../lib/apiToken';
 import { trpc, useQuery, useQueryClient } from '../../lib/query';
 
 import { ListTable, ListTableRow } from '../../components/ListTable/ListTable';
@@ -73,7 +74,13 @@ type Settings = Awaited<ReturnType<typeof api.executors.settings.query>>;
 
 type DirtySetting = (id: string, dirty: boolean) => void;
 
-export function Harnesses({ onDirty }: { onDirty?: (dirty: boolean) => void }) {
+export function Harnesses({
+  onDirty,
+  hosted = isHostedMode,
+}: {
+  onDirty?: (dirty: boolean) => void;
+  hosted?: boolean;
+}) {
   const location = useLocation();
   const restoredFocus = useRef<string>(undefined);
   const activeTab = aiSettingsTab(location);
@@ -108,15 +115,21 @@ export function Harnesses({ onDirty }: { onDirty?: (dirty: boolean) => void }) {
   const profiles = profilesQuery.data;
   const settingsQuery = useQuery(trpc.executors.settings.queryOptions());
   const settings = settingsQuery.data;
-  const harnesses = profiles?.filter(isPrimaryHarness).sort(
-    (a, b) =>
-      Number(b.detection.status === 'detected') -
-        Number(a.detection.status === 'detected') ||
-      harnessLabel(a).localeCompare(harnessLabel(b), undefined, {
-        sensitivity: 'base',
-      }) ||
-      a.id.localeCompare(b.id),
-  );
+  const harnesses = profiles
+    ?.filter(
+      (profile) =>
+        isPrimaryHarness(profile) &&
+        (!hosted || profile.harness === 'custom' || profile.enabled),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.detection.status === 'detected') -
+          Number(a.detection.status === 'detected') ||
+        harnessLabel(a).localeCompare(harnessLabel(b), undefined, {
+          sensitivity: 'base',
+        }) ||
+        a.id.localeCompare(b.id),
+    );
   const [checkError, setCheckError] = useState('');
   const read = workspaceRead('harnesses', profilesQuery);
   // Enabling needs the shared default to know whether to ask first.
@@ -209,15 +222,17 @@ export function Harnesses({ onDirty }: { onDirty?: (dirty: boolean) => void }) {
               <h2 id="harnesses-title">Harnesses</h2>
               <div className={styles.sectionActions}>
                 <>
-                  <Button
-                    aria-label="Check installations"
-                    title="Check installations"
-                    disabled={checking}
-                    onClick={() => void refresh(true)}
-                  >
-                    <RefreshCw size={14} />
-                    Check installations
-                  </Button>
+                  {!hosted && (
+                    <Button
+                      aria-label="Check installations"
+                      title="Check installations"
+                      disabled={checking}
+                      onClick={() => void refresh(true)}
+                    >
+                      <RefreshCw size={14} />
+                      Check installations
+                    </Button>
+                  )}
                   <Button
                     id={integrationReturnFocusId()}
                     component={Link}
@@ -252,7 +267,16 @@ export function Harnesses({ onDirty }: { onDirty?: (dirty: boolean) => void }) {
                 ))}
               </ListTable>
             ) : (
-              <EmptyState title="No harnesses yet">
+              <EmptyState
+                title={
+                  hosted ? 'No integrations configured' : 'No harnesses yet'
+                }
+                description={
+                  hosted
+                    ? 'Hosted instances run agents through MCP connections or custom pull and HTTP integrations.'
+                    : undefined
+                }
+              >
                 <Button
                   component={Link}
                   to={paths.integrationNew}
@@ -262,12 +286,14 @@ export function Harnesses({ onDirty }: { onDirty?: (dirty: boolean) => void }) {
                 </Button>
               </EmptyState>
             )}
-            <div className={styles.bottom}>
-              <p>
-                Installation checks make no model calls. Authentication is
-                checked when the harness runs.
-              </p>
-            </div>
+            {!hosted && (
+              <div className={styles.bottom}>
+                <p>
+                  Installation checks make no model calls. Authentication is
+                  checked when the harness runs.
+                </p>
+              </div>
+            )}
           </section>
         )}
         {activeTab === 'model-aliases' && <AgentPresets profiles={profiles} />}

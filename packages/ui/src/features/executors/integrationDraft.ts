@@ -1,11 +1,11 @@
 import type { ExecutorProfile } from '@interlock/core';
 
 /** The editable fields of a custom integration. */
-export function profileDraft(profile: ExecutorProfile | null) {
+export function profileDraft(profile: ExecutorProfile | null, hosted = false) {
   return {
     name: profile?.name ?? '',
-    mode: profile?.mode ?? 'direct',
-    transport: profile?.transport ?? 'subprocess',
+    mode: profile?.mode ?? (hosted ? 'launcher' : 'direct'),
+    transport: profile?.transport ?? (hosted ? 'pull' : 'subprocess'),
     concurrency: profile?.concurrency ?? ('' as const),
     timeoutSeconds: profile?.timeoutSeconds ?? ('' as const),
     clientTimeoutSeconds: profile?.clientTimeoutSeconds ?? ('' as const),
@@ -46,4 +46,44 @@ export function preservedFields(profile: ExecutorProfile | undefined) {
   return Object.fromEntries(
     Object.entries(profile ?? {}).filter(([key]) => !owned.has(key)),
   );
+}
+
+type ProfileDraft = ReturnType<typeof profileDraft>;
+
+/** Transport options available for the current integration form state. */
+export function transportOptions({
+  direct,
+  hosted,
+  isNew,
+  transport,
+}: {
+  direct: boolean;
+  hosted: boolean;
+  isNew: boolean;
+  transport: ProfileDraft['transport'];
+}) {
+  return [
+    ...(hosted && isNew && transport !== 'subprocess'
+      ? []
+      : [{ label: 'Subprocess', value: 'subprocess' }]),
+    { label: 'HTTP', value: 'http' },
+    ...(direct ? [] : [{ label: 'Pull', value: 'pull' }]),
+  ];
+}
+
+/** Update execution mode, adjusting pull transport when switching to direct turn. */
+export function withExecutionMode(
+  draft: ProfileDraft,
+  mode: ProfileDraft['mode'],
+  hosted: boolean,
+): ProfileDraft {
+  return {
+    ...draft,
+    mode,
+    ...(mode === 'direct' && draft.transport === 'pull'
+      ? {
+          transport: hosted ? 'http' : 'subprocess',
+        }
+      : {}),
+  };
 }

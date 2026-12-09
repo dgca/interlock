@@ -49,6 +49,9 @@ const configSchema = z
       .optional(),
     logLevel: z.enum(logLevels).optional(),
     syncDir: absolutePath.optional(),
+    enforceMinimalScriptEnv: z.boolean().optional(),
+    requireAgentScriptApproval: z.boolean().optional(),
+    blockPrivateFetch: z.boolean().optional(),
   })
   .strict();
 
@@ -189,6 +192,9 @@ export interface StartupOptions {
   logLevel?: StartupSettings['logLevel']['value'];
   requireToken?: boolean;
   syncDir?: string;
+  enforceMinimalScriptEnv?: boolean;
+  requireAgentScriptApproval?: boolean;
+  blockPrivateFetch?: boolean;
 }
 
 function setting<T>(
@@ -333,6 +339,40 @@ export function loadOperatorConfig(
     file?.syncDir,
     null,
   );
+  const safetySetting = (
+    key:
+      | 'enforceMinimalScriptEnv'
+      | 'requireAgentScriptApproval'
+      | 'blockPrivateFetch',
+    envName: string,
+  ) => {
+    const resolved = setting(
+      options[key],
+      envName,
+      () =>
+        env[envName] === undefined
+          ? undefined
+          : parseStrictBoolean(env[envName], envName, key),
+      file?.[key],
+      hostedReason !== undefined,
+    );
+    if (resolved.source === 'flag') resolved.source = 'startup option';
+    else if (resolved.source === 'default' && hostedReason !== undefined)
+      resolved.source = 'hosted default';
+    return resolved;
+  };
+  const enforceMinimalScriptEnv = safetySetting(
+    'enforceMinimalScriptEnv',
+    'INTERLOCK_ENFORCE_MINIMAL_SCRIPT_ENV',
+  );
+  const requireAgentScriptApproval = safetySetting(
+    'requireAgentScriptApproval',
+    'INTERLOCK_REQUIRE_AGENT_SCRIPT_APPROVAL',
+  );
+  const blockPrivateFetch = safetySetting(
+    'blockPrivateFetch',
+    'INTERLOCK_BLOCK_PRIVATE_FETCH',
+  );
   const configPath = isAbsolute(selected.path)
     ? selected.path
     : resolve(selected.path);
@@ -373,5 +413,8 @@ export function loadOperatorConfig(
       ...syncDir,
       value: syncDir.value ? resolve(syncDir.value) : null,
     },
+    enforceMinimalScriptEnv,
+    requireAgentScriptApproval,
+    blockPrivateFetch,
   };
 }
