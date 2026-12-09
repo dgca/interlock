@@ -253,15 +253,14 @@ it.each([
       expect(resolved.mode).toEqual(mode);
       expect(resolved.allowInsecurePublicUrl.warning).toBeUndefined();
       const checks = operatorConfigChecks(resolved);
-      expect(checks.find(({ name }) => name === 'mode')).toMatchObject({
+      expect(checks).toHaveLength(1);
+      expect(checks[0]).toMatchObject({
+        name: 'Operator config',
         status: 'ok',
-        details: mode,
-      });
-      expect(
-        checks.find(({ name }) => name === 'allowInsecurePublicUrl'),
-      ).toMatchObject({
-        status: 'ok',
-        details: { value: false, source: 'default' },
+        details: {
+          mode,
+          allowInsecurePublicUrl: { value: false, source: 'default' },
+        },
       });
     } else {
       expect(() => loadOperatorConfig(paths, {})).toThrow(
@@ -279,7 +278,7 @@ it.each([
       expect(allowed.allowInsecurePublicUrl.warning).toBe(true);
       const checks = operatorConfigChecks(allowed);
       const insecureRow = checks.find(
-        ({ name }) => name === 'allowInsecurePublicUrl',
+        ({ name }) => name === 'Insecure public URL',
       );
       expect(insecureRow).toMatchObject({
         status: 'warn',

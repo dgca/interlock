@@ -97,23 +97,25 @@ it('returns cached diagnostics immediately and retains them on a background fail
 it('renders startup rows while a refresh is pending and after retry', async () => {
   const checks = [
     {
-      name: 'Config file',
+      name: 'Storage paths',
       status: 'ok',
-      message: 'Not found · /engine/config.json',
+      message:
+        'Data directory /engine (INTERLOCK_DATA_DIR) · database /engine/interlock.db (INTERLOCK_DATA_DIR)',
     },
-    { name: 'mode', status: 'ok', message: 'hosted (public URL)' },
-    { name: 'requireToken', status: 'ok', message: 'true (public URL)' },
     {
-      name: 'allowInsecurePublicUrl',
+      name: 'Operator config',
+      status: 'ok',
+      message:
+        'hosted (public URL) · host 127.0.0.1 (default) · publicUrl http://interlock.example.test (config file) · requireToken true (public URL) · logLevel warn (INTERLOCK_LOG_LEVEL) · config not found (/engine/config.json)',
+    },
+    {
+      name: 'Insecure public URL',
       status: 'warn',
       message:
-        'true (config file). The advertised URL is not HTTPS; the API token crosses the network unencrypted.',
+        'allowInsecurePublicUrl is true (config file). The advertised URL is not HTTPS; the API token crosses the network unencrypted.',
       remediation:
         'Set an https publicUrl behind a TLS-terminating reverse proxy, or ensure the network provides transport encryption (such as a VPN).',
     },
-    { name: 'allowedRoots', status: 'ok', message: '[] (default)' },
-    { name: 'logLevel', status: 'ok', message: 'warn (INTERLOCK_LOG_LEVEL)' },
-    { name: 'syncDir', status: 'ok', message: 'Off (default)' },
   ].map((check) => ({ ...check, category: 'system' }));
   const result = {
     ...report,

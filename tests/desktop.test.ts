@@ -259,7 +259,7 @@ describe('lifecycle', () => {
     expect(state.mode).toBe('owned');
     expect(startServerFn).toHaveBeenCalledTimes(1);
     expect(startServerFn).toHaveBeenCalledWith(
-      expect.objectContaining({ hostname: '127.0.0.1' }),
+      expect.objectContaining({ hostname: '127.0.0.1', publicUrl: null }),
     );
     expect(lifecycle.activeRunCount()).toBe(1);
 
