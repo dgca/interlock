@@ -7,6 +7,7 @@ import {
   type PollCheck,
   resolveFetch,
   type Run,
+  type StartupSettings,
   type WorkflowDefinition,
   type WorkflowNode,
 } from '@interlock/core';
@@ -78,6 +79,7 @@ export class LocalOperations {
       mcpUrl?: string;
       apiToken?: string;
     } = () => ({}),
+    private readonly startupSettings?: StartupSettings,
   ) {}
   private get stopped() {
     return this.isStopped();
@@ -172,20 +174,34 @@ export class LocalOperations {
         if (deliveredSecrets.size)
           redact = secretRedaction([...resolved.secrets, ...deliveredSecrets]);
         const request = resolveFetch(operation, input, resolved.value);
-        await checkPrivateNetwork(operation, request.url, (target, text) => {
-          if (this.stopped) return;
-          const latest = this.run(run.id);
-          const step = latest.executions.find((e) => e.id === execution.id);
-          if (latest.status !== 'running' || !step) return;
-          step.privateNetwork = target;
-          this.save(latest);
-          this.event(latest, 'node.private_network', text);
-        });
+        const enforceBlockPrivateFetch = Boolean(
+          this.startupSettings?.blockPrivateFetch.value,
+        );
+        await checkPrivateNetwork(
+          operation,
+          request.url,
+          (target, text) => {
+            if (this.stopped) return;
+            const latest = this.run(run.id);
+            const step = latest.executions.find((e) => e.id === execution.id);
+            const activeStatus =
+              execution.kind === 'wait' ? 'waiting' : 'running';
+            if (latest.status !== activeStatus || !step) return;
+            step.privateNetwork = target;
+            this.save(latest);
+            this.event(latest, 'node.private_network', text);
+          },
+          { enforce: enforceBlockPrivateFetch, label },
+        );
         const response = await executeFetch(
           request,
           operation.timeoutMs,
           signal,
-          redirectPolicy(operation, resolved.secrets.length > 0),
+          redirectPolicy(
+            operation,
+            resolved.secrets.length > 0,
+            enforceBlockPrivateFetch,
+          ),
         );
         const error = operation.failOnHttpError
           ? fetchHttpError(response.status)
@@ -201,7 +217,11 @@ export class LocalOperations {
             `${label}: environment ${entry.name} cannot use variable ${variableName(entry.variableId)}. Replace its value with text that contains no NUL bytes.`,
           );
       }
-      const inherited = baseEnvironment(operation, environment?.env);
+      const inherited = baseEnvironment(
+        operation,
+        environment?.env,
+        Boolean(this.startupSettings?.enforceMinimalScriptEnv.value),
+      );
       const bindings = Object.fromEntries(
         (operation.environment ?? []).map((entry) => [
           entry.name,
@@ -345,7 +365,12 @@ export class LocalOperations {
       if (error instanceof UncertainFetch)
         throw new UncertainFetch(redact.text(message(error)));
       const outcome = scriptOutcomeOf(error);
-      const text = scriptFailure(operation, message(error), environment?.env);
+      const text = scriptFailure(
+        operation,
+        message(error),
+        environment?.env,
+        Boolean(this.startupSettings?.enforceMinimalScriptEnv.value),
+      );
       const failure = new InterlockError(redact.text(text));
       throw outcome
         ? withScriptOutcome(failure, redactScriptOutcome(outcome, redact.text))

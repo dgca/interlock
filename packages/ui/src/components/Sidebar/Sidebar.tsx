@@ -31,6 +31,7 @@ export function Sidebar({
   connected,
   connectionError,
   engineHost,
+  hosted,
   onConnect,
   onSignOut,
   compactAt960,
@@ -50,6 +51,7 @@ export function Sidebar({
   connected: boolean;
   connectionError: boolean;
   engineHost?: string;
+  hosted?: boolean;
   onConnect?: () => void;
   onSignOut?: () => void;
   compactAt960?: boolean;
@@ -201,7 +203,9 @@ export function Sidebar({
           <i className={connected ? styles.online : styles.offline} />
           <div>
             {connected
-              ? 'Local engine connected'
+              ? hosted
+                ? 'Engine connected'
+                : 'Local engine connected'
               : connectionError
                 ? 'Engine unavailable'
                 : 'Connecting to engine'}

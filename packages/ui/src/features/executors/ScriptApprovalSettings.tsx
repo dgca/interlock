@@ -28,6 +28,19 @@ const choices: { value: ScriptApprovalMode; label: string; help: string }[] = [
   },
 ];
 
+type ScriptApprovalPolicyData = {
+  mode: ScriptApprovalMode;
+  controlledByConfig?: boolean;
+  source?: string;
+};
+
+function readApprovalPolicy(data: ScriptApprovalPolicyData | undefined) {
+  return {
+    controlledByConfig: data?.controlledByConfig === true,
+    source: data?.source,
+  };
+}
+
 /** Library setting for which Script content needs a person's approval. */
 export function ScriptApprovalSettings({
   onDirty,
@@ -40,13 +53,14 @@ export function ScriptApprovalSettings({
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
+  const { controlledByConfig, source } = readApprovalPolicy(query.data);
   const current = query.data?.mode;
-  const selected = mode ?? current;
-  const dirty = !!mode && mode !== current;
+  const selected = controlledByConfig ? current : (mode ?? current);
+  const dirty = !controlledByConfig && !!mode && mode !== current;
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
   useEffect(() => () => onDirty?.(false), [onDirty]);
   const save = async () => {
-    if (!dirty || busy) return;
+    if (controlledByConfig || !dirty || busy) return;
     setBusy(true);
     setError('');
     try {
@@ -79,6 +93,13 @@ export function ScriptApprovalSettings({
       <div className={styles.sharedCopy}>
         <h3 className={styles.sharedLabel}>Script approval</h3>
         <p>{choices.find((choice) => choice.value === selected)?.help}</p>
+        {controlledByConfig && (
+          <p>
+            Enforced by operator config{source ? ` (${source})` : ''}. Set
+            requireAgentScriptApproval to false in the config file and restart
+            to relax it.
+          </p>
+        )}
         {error && (
           <p role="alert" className={styles.error}>
             {error}
@@ -89,14 +110,18 @@ export function ScriptApprovalSettings({
         <NativeSelect
           aria-label="Scripts that need approval"
           value={selected}
-          disabled={busy}
+          disabled={busy || controlledByConfig}
           onChange={(event) => {
             setMode(event.currentTarget.value as ScriptApprovalMode);
             setSaved(false);
           }}
           data={choices.map(({ value, label }) => ({ value, label }))}
         />
-        <Button type="submit" variant="primary" disabled={!dirty || busy}>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={!dirty || busy || controlledByConfig}
+        >
           {busy ? 'Saving…' : saved && !dirty ? 'Saved' : 'Save'}
         </Button>
         <VisuallyHidden role="status">

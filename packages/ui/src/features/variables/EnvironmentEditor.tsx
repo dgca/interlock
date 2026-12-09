@@ -17,7 +17,12 @@ import { Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { EnvironmentMode, ScriptEnvironment } from '@interlock/core';
 
 import { paths } from '../../routes/paths';
-import { refreshQueries, trpc, useQueryClient } from '../../lib/query';
+import {
+  refreshQueries,
+  trpc,
+  useQuery,
+  useQueryClient,
+} from '../../lib/query';
 import { VariablePicker, type VariableSummary } from './VariablePicker';
 import styles from './EnvironmentEditor.module.css';
 
@@ -137,16 +142,36 @@ export type ScriptEnvironmentSettings = {
   environmentPassthrough?: string[];
 };
 
+type ConnectionSafetyData = {
+  engineUrl: string;
+  safety?: {
+    enforceMinimalScriptEnv?: boolean;
+  };
+};
+
+function isMinimalEnvEnforced(data: ConnectionSafetyData | undefined) {
+  return data?.safety?.enforceMinimalScriptEnv === true;
+}
+
 export function EnvironmentModeField({
   value,
   onChange,
   title,
+  enforcedMinimal,
 }: {
   value: ScriptEnvironmentSettings;
   onChange: (value: ScriptEnvironmentSettings) => void;
   /** Names the field when a form holds more than one, as in workspace hooks. */
   title?: string;
+  enforcedMinimal?: boolean;
 }) {
+  const connectionQuery = useQuery({
+    ...trpc.connection.queryOptions(),
+    enabled: false,
+    meta: { engineRefresh: false },
+  });
+  const enforced =
+    enforcedMinimal ?? isMinimalEnvEnforced(connectionQuery.data);
   const label = title ? `${title} server environment` : 'Server environment';
   const passthrough = value.environmentPassthrough ?? [];
   const invalid = passthrough.filter((name) => !environmentName.test(name));
@@ -171,8 +196,14 @@ export function EnvironmentModeField({
           ]}
           onChange={(mode) => onChange({ environmentMode: mode })}
         />
+        {enforced && (
+          <Text size="xs" c="dimmed">
+            Minimal environment is enforced by this server&apos;s operator
+            config. Inherit all is overridden to Minimal at runtime.
+          </Text>
+        )}
       </Stack>
-      {value.environmentMode === 'minimal' && (
+      {(value.environmentMode === 'minimal' || enforced) && (
         <TagsInput
           label="Pass through from server"
           description="Enter a name and press Enter."

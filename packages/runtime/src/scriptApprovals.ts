@@ -72,13 +72,34 @@ export class ScriptApprovals {
   constructor(
     private store: Store,
     private effects?: Effects,
+    private readonly enforced?: {
+      requireAgentApproval: boolean;
+      source: string;
+    },
   ) {}
 
-  settings(): { mode: ScriptApprovalMode } {
+  settings(): {
+    mode: ScriptApprovalMode;
+    controlledByConfig?: boolean;
+    source?: string;
+  } {
+    if (this.enforced?.requireAgentApproval)
+      return {
+        mode: 'imports_and_agents' as const,
+        controlledByConfig: true as const,
+        source: this.enforced.source,
+      };
     const saved = this.store.get<Settings>('scriptApprovalSettings', 'library');
     return { mode: saved?.mode ?? 'imports' };
   }
   saveSettings(mode: ScriptApprovalMode) {
+    if (this.enforced?.requireAgentApproval) {
+      if (mode !== 'imports_and_agents')
+        throw new InterlockError(
+          'Script approval mode is enforced as imports_and_agents by the operator config (requireAgentScriptApproval). Change it in the config file and restart to relax it.',
+        );
+      return this.settings();
+    }
     this.store.put<Settings>('scriptApprovalSettings', { id: 'library', mode });
     return this.settings();
   }
