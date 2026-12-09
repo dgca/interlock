@@ -52,11 +52,11 @@ The three safety settings (`enforceMinimalScriptEnv`, `requireAgentScriptApprova
 
 The engine derives its mode at startup from the resolved settings: **hosted mode** when `host` is not a loopback address or `publicUrl` has a non-loopback hostname, and **local mode** otherwise. No setting sets the mode directly. The advertised URL is `publicUrl` when set and the internal URL otherwise. Startup fails before preparing the data directory or checking the port if the advertised URL has a non-loopback hostname and a scheme other than `https`, unless `allowInsecurePublicUrl` is `true`. Interlock does not serve TLS itself; an `https` `publicUrl` expects a TLS-terminating reverse proxy in front of the engine.
 
-The internal URL uses the listen address and port. It maps `0.0.0.0` to `127.0.0.1` and `::` to `[::1]`. With a wildcard address, startup fails if another process holds the same port on that loopback address, because local clients would reach that process. The startup link uses the internal URL, so a wildcard startup link opens on the engine machine. When the engine listens on a specific non-loopback address or a different port, set `INTERLOCK_URL` to its internal URL for CLI commands and the stdio bridge. HTTP MCP configuration uses `publicUrl` when set and the internal URL otherwise. Hosted mode enables the three safety defaults, browser sign-in, remote client authentication (`INTERLOCK_API_TOKEN`), and hosted UI gating. Backup (`interlock backup`) and container packaging (container image and Compose setup) remain before hosted deployment is fully packaged.
+The internal URL uses the listen address and port. It maps `0.0.0.0` to `127.0.0.1` and `::` to `[::1]`. With a wildcard address, startup fails if another process holds the same port on that loopback address, because local clients would reach that process. The startup link uses the internal URL, so a wildcard startup link opens on the engine machine. When the engine listens on a specific non-loopback address or a different port, set `INTERLOCK_URL` to its internal URL for CLI commands and the stdio bridge. HTTP MCP configuration uses `publicUrl` when set and the internal URL otherwise. Hosted mode enables the three safety defaults, browser sign-in, remote client authentication (`INTERLOCK_API_TOKEN`), and hosted UI gating. Container packaging (container image and Compose setup) remains before hosted deployment is fully packaged.
 
 ## How commands work
 
-- Commands print JSON, except `doctor` and `report`, which print readable text unless you add `--json`.
+- Commands print JSON, except `doctor`, `report`, and `backup`, which print readable text unless you add `--json`.
 - A JSON argument is inline or `@filename`: `'{"request":"…"}'` or `@input.json`.
 - Commands talk to `http://127.0.0.1:4310`. Set `INTERLOCK_URL` to use another engine:
 
@@ -330,6 +330,20 @@ Above the threshold, the median recent run cost makes the UI ask before starting
 | `interlock resume HOLD_ID`             | Release one exact hold; other holds remain                                                                                                                                                                                                                                                                                |
 
 A pause holds gate boundaries and new claims without interrupting work in flight.
+
+## Back up and restore
+
+```sh
+interlock backup <destination> [--db PATH] [--json]
+```
+
+Creates a consistent snapshot of an Interlock instance into a new `0700` directory matching the `INTERLOCK_DATA_DIR` layout (`interlock.db`, `keys/`, `script-spool/` when present, and `config.json` when present). It runs directly against the local storage paths while the engine is running or stopped:
+
+- Snapshots the SQLite database online with `VACUUM INTO` (capturing committed WAL data without stopping live runs) and verifies it with `PRAGMA quick_check`.
+- Copies `keys/` (vault encryption keys and `api-token`, preserving `0600` permissions) and normalizes any `INTERLOCK_SECRET_KEY_FILE` override to `keys/<vault-id>.key` so the backup restores cleanly onto a fresh `INTERLOCK_DATA_DIR`. Fails fast if the database references a vault whose key is missing or unreadable.
+- Writes into a sibling staging directory and renames atomically into `<destination>`. Refuses to overwrite an existing path or write inside source state directories. Never prints key bytes or API tokens.
+
+To restore a backup onto a fresh `INTERLOCK_DATA_DIR` volume, see [Restore an instance backup](upgrading.md#restore-an-instance-backup).
 
 ## Diagnose and report
 
