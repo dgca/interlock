@@ -533,8 +533,8 @@ it('keeps the startup snapshot and restores saved shared roots after restart wit
   expect(first.engine.getAllowedRoots()).toEqual(savedRoots);
   expect(
     (await first.engine.doctor()).checks.find(
-      (row) => row.name === 'Config file',
-    )?.details,
+      (row) => row.name === 'Operator config',
+    )?.details?.configFile,
   ).toMatchObject({ found: false });
   await stop();
 
@@ -567,8 +567,9 @@ it('keeps the startup snapshot and restores saved shared roots after restart wit
   rmSync(join(dataDir, 'config.json'));
   expect(second.engine.getAllowedRoots()).toEqual(fileRoots);
   expect(
-    (await second.engine.doctor()).checks.find((row) => row.name === 'logLevel')
-      ?.details,
+    (await second.engine.doctor()).checks.find(
+      (row) => row.name === 'Operator config',
+    )?.details?.logLevel,
   ).toEqual({ value: 'debug', source: 'config file' });
   await stop();
 
@@ -588,23 +589,24 @@ it('reports the shared roots in effect, including saved ones', async () => {
   const { engine } = await start();
   const row = async () =>
     (await engine.doctor()).checks.find(
-      (check) => check.name === 'allowedRoots',
+      (check) => check.name === 'Operator config',
     );
-  expect((await row())?.message).toBe(
-    `${JSON.stringify([startupRoot])} (INTERLOCK_ALLOWED_ROOTS)`,
+  expect((await row())?.message).toContain(
+    `allowedRoots ${JSON.stringify([startupRoot])} (INTERLOCK_ALLOWED_ROOTS)`,
   );
   engine.executors.saveSettings({
     expectedRevision: 0,
     concurrency: 3,
     allowedRoots: [savedRoot],
   });
-  expect(await row()).toMatchObject({
-    message: `${JSON.stringify([startupRoot, savedRoot])} (INTERLOCK_ALLOWED_ROOTS and saved shared roots)`,
-    details: {
-      value: [startupRoot],
-      effective: [startupRoot, savedRoot],
-      controlledByConfig: false,
-    },
+  const updated = await row();
+  expect(updated?.message).toContain(
+    `allowedRoots ${JSON.stringify([startupRoot, savedRoot])} (INTERLOCK_ALLOWED_ROOTS and saved shared roots)`,
+  );
+  expect(updated?.details?.allowedRoots).toMatchObject({
+    value: [startupRoot],
+    effective: [startupRoot, savedRoot],
+    controlledByConfig: false,
   });
 });
 

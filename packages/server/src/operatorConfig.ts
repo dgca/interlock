@@ -183,7 +183,7 @@ function parseStrictBoolean(value: string, source: string, key: string) {
 
 export interface StartupOptions {
   hostname?: string;
-  publicUrl?: string;
+  publicUrl?: string | null;
   allowInsecurePublicUrl?: boolean;
   allowedRoots?: string[];
   logLevel?: StartupSettings['logLevel']['value'];
@@ -362,7 +362,6 @@ export function loadOperatorConfig(
       value: requireToken.value || hostedReason !== undefined,
       ...(hostedReason && !requireToken.value ? { source: hostedReason } : {}),
       forced: hostedReason !== undefined,
-      forcedBy: hostedReason,
     },
     allowedRoots: {
       ...allowedRoots,

@@ -29,56 +29,55 @@ function storagePathChecks(engine: Engine): DiagnosticCheck[] {
   const { paths, protectedValues } = engine.store;
   const key = protectedValues.info().keyFile;
   const workspaceRoot = engine.workspaces.root;
-  const items: [string, { path: string | null; source: string }][] = [
-    [
-      'Data directory',
-      {
-        path: paths.dataDir ?? null,
-        source: paths.dataDir ? 'INTERLOCK_DATA_DIR' : 'legacy defaults',
-      },
-    ],
-    [
-      'Database path',
-      {
-        ...paths.database,
-        path:
-          paths.database.path === ':memory:'
-            ? ':memory:'
-            : resolve(paths.database.path),
-      },
-    ],
-    [
-      'Protected-value key path',
-      {
-        path:
-          key ??
-          paths.keyFile?.path ??
-          (engine.store.path === ':memory:'
-            ? null
-            : join(paths.keysDir.path, '<vault-id>.key')),
-        source: paths.keyFile?.source ?? paths.keysDir.source,
-      },
-    ],
-    ['API token path', paths.token],
-    ['Background Script spool', paths.spool],
-    [
-      'Managed worktrees',
-      {
-        path: workspaceRoot,
-        source:
-          workspaceRoot === paths.workspaces.path
-            ? paths.workspaces.source
-            : 'explicit engine option',
-      },
-    ],
+  const details = {
+    dataDir: {
+      path: paths.dataDir ?? null,
+      source: paths.dataDir ? 'INTERLOCK_DATA_DIR' : 'legacy defaults',
+    },
+    database: {
+      ...paths.database,
+      path:
+        paths.database.path === ':memory:'
+          ? ':memory:'
+          : resolve(paths.database.path),
+    },
+    keyFile: {
+      path:
+        key ??
+        paths.keyFile?.path ??
+        (engine.store.path === ':memory:'
+          ? null
+          : join(paths.keysDir.path, '<vault-id>.key')),
+      source: paths.keyFile?.source ?? paths.keysDir.source,
+    },
+    token: paths.token,
+    spool: paths.spool,
+    workspaces: {
+      path: workspaceRoot,
+      source:
+        workspaceRoot === paths.workspaces.path
+          ? paths.workspaces.source
+          : 'explicit engine option',
+    },
+  };
+  const summary = [
+    paths.dataDir
+      ? `Data directory ${paths.dataDir} (INTERLOCK_DATA_DIR)`
+      : 'Legacy defaults',
+    `database ${details.database.path} (${details.database.source})`,
+    ...(details.keyFile.source !== details.token.source && details.keyFile.path
+      ? [`key ${details.keyFile.path} (${details.keyFile.source})`]
+      : []),
   ];
-  return items.map(([name, details]) => ({
-    category: 'system',
-    name,
-    status: 'ok',
-    message: `${details.path ?? 'Unset'} (${details.source})`,
-    details,
-  }));
+  return [
+    {
+      category: 'system',
+      name: 'Storage paths',
+      status: 'ok',
+      message: summary.join(' · '),
+      details,
+    },
+  ];
 }
 
 /**

@@ -55,7 +55,6 @@ export interface StartupSettings {
   };
   requireToken: StartupSetting<boolean> & {
     forced: boolean;
-    forcedBy?: HostedModeReason;
   };
   allowedRoots: StartupSetting<string[]> & { controlledByConfig: boolean };
   logLevel: StartupSetting<'debug' | 'info' | 'warn' | 'error'>;

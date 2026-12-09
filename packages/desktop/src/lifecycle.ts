@@ -54,6 +54,7 @@ export type StartServerFunction = (options: {
   allowedRoots?: string[];
   syncDir?: string;
   hostname?: string;
+  publicUrl?: string | null;
   handleSignals?: boolean;
 }) => Promise<ServerHandle>;
 
@@ -280,6 +281,7 @@ export class DesktopEngineLifecycle {
     return this.startServerFn({
       port: this.port,
       hostname: '127.0.0.1',
+      publicUrl: null,
       paths: this.paths,
       workdir: this.options.workdir,
       ui: this.options.ui,

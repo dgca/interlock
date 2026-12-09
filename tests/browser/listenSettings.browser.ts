@@ -76,29 +76,26 @@ it.each([1440, 820, 390])(
       await page.goto(app.landing);
       await page.getByRole('link', { name: 'Diagnostics' }).click();
       const runChecks = page.getByRole('button', { name: 'Run checks' });
-      await page.getByText('hosted (public URL)', { exact: true }).waitFor();
-      await page.getByText('127.0.0.1 (default)', { exact: true }).waitFor();
+      await page.getByText('Operator config', { exact: true }).waitFor();
       await page
-        .getByText(`${publicUrl} (startup option)`, { exact: true })
+        .getByText(
+          `hosted (public URL) · host 127.0.0.1 (default) · publicUrl ${publicUrl} (startup option)`,
+        )
         .waitFor();
-      await page.getByText('allowInsecurePublicUrl', { exact: true }).waitFor();
-      await page.getByText('false (default)', { exact: true }).waitFor();
       await page.route(
         (url) => url.pathname === '/trpc/system.doctor',
         (route) => route.abort(),
       );
       await runChecks.click();
       await page.getByText('Showing the last successful report.').waitFor();
-      await page
-        .getByText(`${publicUrl} (startup option)`, { exact: true })
-        .waitFor();
+      await page.getByText(`publicUrl ${publicUrl} (startup option)`).waitFor();
       await page.unrouteAll();
       await runChecks.click();
       await page.getByText('Diagnostics failed').waitFor({ state: 'hidden' });
       const evidence = process.env.INTERLOCK_UI_EVIDENCE_DIR;
       if (evidence && width !== 820) {
         await page
-          .getByText('requireToken', { exact: true })
+          .getByText('Operator config', { exact: true })
           .evaluate((row) => row.scrollIntoView({ block: 'center' }));
         await page.screenshot({
           path: join(evidence, `diagnostics-${width}.png`),
@@ -186,11 +183,11 @@ it.each([{}, { hostname: '0.0.0.0' }, { publicUrl }])(
         await page.getByRole('link', { name: 'Diagnostics' }).click();
         await page
           .getByText(
-            options.hostname ? 'hosted (non-loopback listener)' : 'local',
-            { exact: true },
+            options.hostname
+              ? 'hosted (non-loopback listener) · host 0.0.0.0 (startup option)'
+              : 'local · host 127.0.0.1 (default)',
           )
           .waitFor();
-        await page.getByText('Not set (default)', { exact: true }).waitFor();
       }
       await page.goto(app.internalUrl + paths.run(app.runId));
       await page
@@ -245,10 +242,11 @@ it.each([1440, 390])(
       page.setDefaultTimeout(5000);
       await page.goto(app.landing);
       await page.getByRole('link', { name: 'Diagnostics' }).click();
-      await page.getByText('hosted (public URL)', { exact: true }).waitFor();
+      await page.getByText('hosted (public URL)').waitFor();
+      await page.getByText('Insecure public URL', { exact: true }).waitFor();
       await page
         .getByText(
-          'true (startup option). The advertised URL is not HTTPS; the API token crosses the network unencrypted.',
+          'allowInsecurePublicUrl is true (startup option). The advertised URL is not HTTPS; the API token crosses the network unencrypted.',
           { exact: true },
         )
         .waitFor();
@@ -256,7 +254,7 @@ it.each([1440, 390])(
       const evidence = process.env.INTERLOCK_UI_EVIDENCE_DIR;
       if (evidence) {
         await page
-          .getByText('allowInsecurePublicUrl', { exact: true })
+          .getByText('Insecure public URL', { exact: true })
           .evaluate((row) => row.scrollIntoView({ block: 'center' }));
         await page.screenshot({
           path: join(evidence, `diagnostics-warn-${width}.png`),

@@ -183,8 +183,8 @@ it('keeps engine state together and leaves its worktrees alone when a second dat
   expect(existsSync(join(dataDir, 'script-spool'))).toBe(false);
   expect(
     (await engine.doctor()).checks.find(
-      (check) => check.name === 'Protected-value key path',
-    )?.details,
+      (check) => check.name === 'Storage paths',
+    )?.details?.keyFile,
   ).toEqual({
     path: join(dataDir, 'keys/<vault-id>.key'),
     source: 'INTERLOCK_DATA_DIR',
@@ -201,9 +201,9 @@ it('keeps engine state together and leaves its worktrees alone when a second dat
   expect(statSync(key).mode & 0o777).toBe(0o600);
   expect(statSync(join(dataDir, 'keys/api-token')).mode & 0o777).toBe(0o600);
   const provisionedKey = (await engine.doctor()).checks.find(
-    (check) => check.name === 'Protected-value key path',
+    (check) => check.name === 'Storage paths',
   );
-  expect(provisionedKey?.details).toEqual({
+  expect(provisionedKey?.details?.keyFile).toEqual({
     path: key,
     source: 'INTERLOCK_DATA_DIR',
   });
@@ -272,8 +272,8 @@ it('leaves a legacy install intact and reads its data after a stopped copy', asy
   const { keysDir, database } = store.paths;
   expect(
     (await engine.doctor()).checks.find(
-      (check) => check.name === 'Data directory',
-    )?.details,
+      (check) => check.name === 'Storage paths',
+    )?.details?.dataDir,
   ).toEqual({ path: null, source: 'legacy defaults' });
   await handle!.stop();
 
@@ -428,54 +428,62 @@ it('authenticates CLI and checkout stdio clients and reports the running engine 
     expect(text.stdout).toContain(`${database} (--db)`);
     const json = (await runCli(['doctor', '--json'], clientEnv)).stdout;
     const report = JSON.parse(json) as DoctorReport;
-    const paths = report.checks.filter(
-      (check) =>
-        check.details && 'source' in check.details && 'path' in check.details,
+    const storageRow = report.checks.find(
+      (check) => check.name === 'Storage paths',
     );
-    expect(paths.map((check) => check.details)).toEqual([
-      { path: dataDir, source: 'INTERLOCK_DATA_DIR' },
-      { path: database, source: '--db' },
-      {
+    expect(storageRow?.details).toEqual({
+      dataDir: { path: dataDir, source: 'INTERLOCK_DATA_DIR' },
+      database: { path: database, source: '--db' },
+      keyFile: {
         path: join(dataDir, 'keys/<vault-id>.key'),
         source: 'INTERLOCK_DATA_DIR',
       },
-      { path: join(dataDir, 'keys/api-token'), source: 'INTERLOCK_DATA_DIR' },
-      { path: join(dataDir, 'script-spool'), source: 'INTERLOCK_DATA_DIR' },
-      { path: join(dataDir, 'workspaces'), source: 'INTERLOCK_DATA_DIR' },
-    ]);
-    const settings = new Map<string, object>([
-      ['Config file', { path: configPath, found: true }],
-      ['mode', { value: 'hosted', reason: 'public URL' }],
-      ['host', { value: '127.0.0.1', source: 'config file' }],
-      [
-        'publicUrl',
-        { value: 'https://interlock.example.test', source: 'config file' },
-      ],
-      ['allowInsecurePublicUrl', { value: false, source: 'default' }],
-      ['requireToken', { value: true, source: 'INTERLOCK_REQUIRE_TOKEN' }],
-      [
-        'allowedRoots',
-        { value: [root], source: 'config file', controlledByConfig: true },
-      ],
-      ['logLevel', { value: 'warn', source: 'config file' }],
-      ['syncDir', { value: null, source: 'default' }],
-    ]);
-    const configRows = report.checks.filter((check) =>
-      settings.has(check.name),
+      token: {
+        path: join(dataDir, 'keys/api-token'),
+        source: 'INTERLOCK_DATA_DIR',
+      },
+      spool: {
+        path: join(dataDir, 'script-spool'),
+        source: 'INTERLOCK_DATA_DIR',
+      },
+      workspaces: {
+        path: join(dataDir, 'workspaces'),
+        source: 'INTERLOCK_DATA_DIR',
+      },
+    });
+    const configRow = report.checks.find(
+      (check) => check.name === 'Operator config',
     );
-    expect(configRows).toHaveLength(settings.size);
-    for (const row of configRows) {
-      expect(row.details).toMatchObject(settings.get(row.name)!);
-      expect(text.stdout).toContain(`${row.name}: ${row.message}`);
-    }
+    expect(configRow?.details).toMatchObject({
+      configFile: { path: configPath, found: true },
+      mode: { value: 'hosted', reason: 'public URL' },
+      host: { value: '127.0.0.1', source: 'config file' },
+      publicUrl: {
+        value: 'https://interlock.example.test',
+        source: 'config file',
+      },
+      allowInsecurePublicUrl: { value: false, source: 'default' },
+      requireToken: { value: true, source: 'INTERLOCK_REQUIRE_TOKEN' },
+      allowedRoots: {
+        value: [root],
+        source: 'config file',
+        controlledByConfig: true,
+      },
+      logLevel: { value: 'warn', source: 'config file' },
+      syncDir: { value: null, source: 'default' },
+    });
+    expect(text.stdout).toContain(`Operator config: ${configRow?.message}`);
+    const configRows = [storageRow, configRow];
     const live = doctorReportSchema.parse(
       JSON.parse(
         (await runCli(['doctor', '--live', '--json'], clientEnv)).stdout,
       ),
     );
-    expect(live.checks.filter((check) => settings.has(check.name))).toEqual(
-      configRows,
-    );
+    expect(
+      live.checks.filter((check) =>
+        ['Storage paths', 'Operator config'].includes(check.name),
+      ),
+    ).toEqual(configRows);
     expect(text.stdout).not.toContain(token);
     expect(json).not.toContain(token);
     const update = {
@@ -528,7 +536,9 @@ it('authenticates CLI and checkout stdio clients and reports the running engine 
       expect(diagnostic.isError).not.toBe(true);
       const mcpReport = doctorReportSchema.parse(diagnostic.structuredContent);
       expect(
-        mcpReport.checks.filter((check) => settings.has(check.name)),
+        mcpReport.checks.filter((check) =>
+          ['Storage paths', 'Operator config'].includes(check.name),
+        ),
       ).toEqual(configRows);
       expect(JSON.stringify(diagnostic)).toContain(database);
       expect(JSON.stringify(diagnostic)).not.toContain(token);

@@ -43,7 +43,7 @@ Each key is optional. For each setting, explicit startup options take precedence
 
 Edit the file on the engine host and restart the engine to apply changes. Keep it at a separate path from engine files such as the database and logs. Interlock never writes it. Client commands and the stdio bridge use the running engine and do not read the file.
 
-Empty or blank values for `host`, `publicUrl`, or `allowInsecurePublicUrl` fail validation, including when supplied through `--host` or the selected environment variable. Omit a setting to use its fallback. The desktop app pins its listener to `127.0.0.1` and uses the same precedence for `publicUrl` and `allowInsecurePublicUrl`.
+Empty or blank values for `host`, `publicUrl`, or `allowInsecurePublicUrl` fail validation, including when supplied through `--host` or the selected environment variable. Omit a setting to use its fallback. The desktop app always runs in local mode: it pins its listener to `127.0.0.1` and ignores `publicUrl`.
 
 The engine derives its mode at startup from the resolved settings: **hosted mode** when `host` is not a loopback address or `publicUrl` has a non-loopback hostname, and **local mode** otherwise. No setting sets the mode directly. The advertised URL is `publicUrl` when set and the internal URL otherwise. Startup fails before preparing the data directory or checking the port if the advertised URL has a non-loopback hostname and a scheme other than `https`, unless `allowInsecurePublicUrl` is `true`. Interlock does not serve TLS itself; an `https` `publicUrl` expects a TLS-terminating reverse proxy in front of the engine.
 
@@ -337,8 +337,7 @@ A pause holds gate boundaries and new claims without interrupting work in flight
 | `interlock report --json`                 | Machine-readable report                            |
 
 - `doctor` exits with code `1` for a failure, and `0` for passing checks or warnings. `--live` makes model requests, so use it only when you want them.
-- `doctor` reports the running engine's data directory, database, protected-value key, API token, spool, and managed worktree paths. Each path includes the setting or default that selected it.
-- It also reports the operator config path, whether the file was found at startup, the derived `mode` (`local`, or `hosted` with its reason), and the effective values and sources of the startup settings, including `host`, `publicUrl`, and `allowInsecurePublicUrl`. When a non-loopback advertised URL uses plain HTTP with `allowInsecurePublicUrl`, the `allowInsecurePublicUrl` row is a warning. The `allowedRoots` row shows the startup list plus saved shared roots when the file omits `allowedRoots`. The report omits the API token itself.
+- `doctor` summarizes the running engine's `Storage paths` (data directory, database, protected-value key, API token, spool, and managed worktrees) and `Operator config` (mode, listener, `publicUrl`, active overrides, and config file status), with every effective path, value, and source in `doctor --json`. When a non-loopback advertised URL uses plain HTTP with `allowInsecurePublicUrl`, `doctor` adds an `Insecure public URL` warning row. The report omits the API token itself.
 - `report` also takes `--since` and `--until` (ISO datetimes), `--limit N` and `--tag KEY=VALUE`. Dates must stay within years 0000–9999 once rounded to UTC. See [Reports](reports.md) and [Troubleshooting](troubleshooting.md).
 
 ## Environment variables

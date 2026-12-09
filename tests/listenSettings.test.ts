@@ -161,25 +161,21 @@ it("keeps today's address, checks and URLs when neither setting is supplied", as
     status: 403,
   });
   const rows = (await engine.doctor()).checks;
-  expect(rows.find(({ name }) => name === 'mode')).toMatchObject({
+  const configRow = rows.find(({ name }) => name === 'Operator config');
+  expect(configRow).toMatchObject({
     status: 'ok',
-    message: 'local',
-    details: { value: 'local' },
+    details: {
+      mode: { value: 'local' },
+      host: { value: '127.0.0.1', source: 'default' },
+      publicUrl: { value: null, source: 'default' },
+      allowInsecurePublicUrl: { value: false, source: 'default' },
+      requireToken: { value: false },
+    },
   });
-  expect(rows.find(({ name }) => name === 'host')?.details).toEqual({
-    value: '127.0.0.1',
-    source: 'default',
-  });
+  expect(configRow?.message).toContain('local · host 127.0.0.1 (default)');
   expect(
-    rows.find(({ name }) => name === 'allowInsecurePublicUrl'),
-  ).toMatchObject({
-    status: 'ok',
-    message: 'false (default)',
-    details: { value: false, source: 'default' },
-  });
-  expect(
-    rows.find(({ name }) => name === 'requireToken')?.details,
-  ).toMatchObject({ value: false });
+    rows.find(({ name }) => name === 'Insecure public URL'),
+  ).toBeUndefined();
 });
 
 it('refuses a wildcard listener when another process holds the loopback port', async () => {
@@ -240,25 +236,26 @@ it('forces authentication off loopback and reports the reason', async () => {
     await allowed.body?.cancel();
   }
   const report = await engine.doctor();
-  expect(report.checks.find((row) => row.name === 'mode')).toMatchObject({
+  const configRow = report.checks.find((row) => row.name === 'Operator config');
+  expect(configRow).toMatchObject({
     status: 'ok',
-    message: 'hosted (non-loopback listener)',
-    details: { value: 'hosted', reason: 'non-loopback listener' },
+    details: {
+      mode: { value: 'hosted', reason: 'non-loopback listener' },
+      allowInsecurePublicUrl: { value: false, source: 'default' },
+      requireToken: {
+        value: true,
+        source: 'non-loopback listener',
+        forced: true,
+      },
+    },
   });
+  expect(configRow?.message).toContain('hosted (non-loopback listener)');
+  expect(configRow?.message).toContain(
+    'requireToken true (non-loopback listener)',
+  );
   expect(
-    report.checks.find((row) => row.name === 'allowInsecurePublicUrl'),
-  ).toMatchObject({
-    status: 'ok',
-    message: 'false (default)',
-    details: { value: false, source: 'default' },
-  });
-  const auth = report.checks.find((row) => row.name === 'requireToken');
-  expect(auth?.details).toEqual({
-    value: true,
-    source: 'non-loopback listener',
-    forced: true,
-  });
-  expect(auth?.message).toContain('Required on non-loopback');
+    report.checks.find((row) => row.name === 'Insecure public URL'),
+  ).toBeUndefined();
   expect(JSON.stringify(report)).not.toContain(connection.token);
   await stop();
   rmSync(join(dataDir, 'keys', 'api-token'));
@@ -405,20 +402,18 @@ it('accepts both origins on a custom port and forces a token for a public hostna
     expect.stringContaining('\nRunning in hosted mode (public URL).\n'),
   );
   const doctorReport = await engine.doctor();
-  expect(doctorReport.checks.find(({ name }) => name === 'mode')).toMatchObject(
-    {
-      status: 'ok',
-      message: 'hosted (public URL)',
-      details: { value: 'hosted', reason: 'public URL' },
-    },
+  const configRow = doctorReport.checks.find(
+    ({ name }) => name === 'Operator config',
   );
-  expect(
-    doctorReport.checks.find(({ name }) => name === 'requireToken'),
-  ).toMatchObject({
-    details: { value: true, source: 'public URL', forced: true },
-    message:
-      'true (public URL). Required when the public URL has a non-loopback hostname.',
+  expect(configRow).toMatchObject({
+    status: 'ok',
+    details: {
+      mode: { value: 'hosted', reason: 'public URL' },
+      requireToken: { value: true, source: 'public URL', forced: true },
+    },
   });
+  expect(configRow?.message).toContain('hosted (public URL)');
+  expect(configRow?.message).toContain('requireToken true (public URL)');
   await stop();
   rmSync(join(dataDir, 'keys', 'api-token'));
   mkdirSync(join(dataDir, 'keys', 'api-token'));
@@ -523,43 +518,30 @@ for (const [family, host] of interfaces)
         INTERLOCK_URL: cliUrl,
       });
       const report = doctorReportSchema.parse(JSON.parse(result.stdout));
-      expect(
-        report.checks.find(({ name }) => name === 'host')?.details,
-      ).toEqual({
-        value: host,
-        source: 'config file',
-      });
-      expect(report.checks.find(({ name }) => name === 'mode')).toMatchObject(
-        family === 'IPv4'
-          ? {
-              status: 'ok',
-              message: 'hosted (non-loopback listener)',
-              details: { value: 'hosted', reason: 'non-loopback listener' },
-            }
-          : {
-              status: 'ok',
-              message: 'local',
-              details: { value: 'local' },
-            },
+      const configRow = report.checks.find(
+        ({ name }) => name === 'Operator config',
       );
-      const allowInsecure = report.checks.find(
-        ({ name }) => name === 'allowInsecurePublicUrl',
+      expect(configRow?.details).toMatchObject({
+        host: { value: host, source: 'config file' },
+        mode:
+          family === 'IPv4'
+            ? { value: 'hosted', reason: 'non-loopback listener' }
+            : { value: 'local' },
+      });
+      const insecureWarning = report.checks.find(
+        ({ name }) => name === 'Insecure public URL',
       );
       if (family === 'IPv4') {
-        expect(allowInsecure).toMatchObject({
+        expect(insecureWarning).toMatchObject({
           status: 'warn',
           details: { value: true, source: 'config file' },
         });
-        expect(allowInsecure?.message).toContain(
+        expect(insecureWarning?.message).toContain(
           'API token crosses the network unencrypted',
         );
-        expect(allowInsecure?.remediation).toContain('https publicUrl');
+        expect(insecureWarning?.remediation).toContain('https publicUrl');
       } else {
-        expect(allowInsecure).toMatchObject({
-          status: 'ok',
-          message: 'false (default)',
-          details: { value: false, source: 'default' },
-        });
+        expect(insecureWarning).toBeUndefined();
       }
     },
   );
@@ -575,18 +557,18 @@ it('stays in local mode without an HTTPS check for a loopback http publicUrl', a
     hosted: false,
   });
   const report = await engine.doctor();
-  expect(report.checks.find(({ name }) => name === 'mode')).toMatchObject({
-    status: 'ok',
-    message: 'local',
-    details: { value: 'local' },
-  });
   expect(
-    report.checks.find(({ name }) => name === 'allowInsecurePublicUrl'),
+    report.checks.find(({ name }) => name === 'Operator config'),
   ).toMatchObject({
     status: 'ok',
-    message: 'false (default)',
-    details: { value: false, source: 'default' },
+    details: {
+      mode: { value: 'local' },
+      allowInsecurePublicUrl: { value: false, source: 'default' },
+    },
   });
+  expect(
+    report.checks.find(({ name }) => name === 'Insecure public URL'),
+  ).toBeUndefined();
 });
 
 it('allows an insecure http publicUrl only when allowInsecurePublicUrl is true, keeping token auth and doctor warning', async () => {
@@ -624,18 +606,22 @@ it('allows an insecure http publicUrl only when allowInsecurePublicUrl is true, 
   });
   const report = await engine.doctor();
   expect(report.status).toBe('warn');
-  expect(report.checks.find(({ name }) => name === 'mode')).toMatchObject({
+  expect(
+    report.checks.find(({ name }) => name === 'Operator config'),
+  ).toMatchObject({
     status: 'ok',
-    message: 'hosted (public URL)',
-    details: { value: 'hosted', reason: 'public URL' },
+    details: {
+      mode: { value: 'hosted', reason: 'public URL' },
+      allowInsecurePublicUrl: { value: true, source: 'config file' },
+    },
   });
   const insecureRow = report.checks.find(
-    ({ name }) => name === 'allowInsecurePublicUrl',
+    ({ name }) => name === 'Insecure public URL',
   );
   expect(insecureRow).toMatchObject({
     status: 'warn',
     message:
-      'true (config file). The advertised URL is not HTTPS; the API token crosses the network unencrypted.',
+      'allowInsecurePublicUrl is true (config file). The advertised URL is not HTTPS; the API token crosses the network unencrypted.',
     details: { value: true, source: 'config file' },
   });
   expect(insecureRow?.remediation).toContain('https publicUrl');
@@ -647,21 +633,25 @@ it('allows an insecure http publicUrl only when allowInsecurePublicUrl is true, 
     allowInsecurePublicUrl: true,
   });
   const secure = await start();
+  const secureChecks = (await secure.engine.doctor()).checks;
   expect(
-    (await secure.engine.doctor()).checks.find(
-      ({ name }) => name === 'allowInsecurePublicUrl',
-    ),
+    secureChecks.find(({ name }) => name === 'Insecure public URL'),
+  ).toBeUndefined();
+  expect(
+    secureChecks.find(({ name }) => name === 'Operator config')?.details,
   ).toMatchObject({
-    status: 'ok',
-    message: 'true (config file)',
-    details: { value: true, source: 'config file' },
+    allowInsecurePublicUrl: { value: true, source: 'config file' },
   });
 });
 
-it('pins the desktop listener while applying the configured public URL and HTTPS check', async () => {
-  const publicUrl = 'https://desktop.example.test';
-  setConfig({ host: '192.0.2.1', publicUrl, requireToken: false });
+it('keeps a desktop-owned engine strictly in local mode even when config or env sets host and publicUrl', async () => {
+  setConfig({
+    host: '192.0.2.1',
+    publicUrl: 'http://desktop.example.test',
+    requireToken: false,
+  });
   vi.stubEnv('INTERLOCK_HOST', '0.0.0.0');
+  vi.stubEnv('INTERLOCK_PUBLIC_URL', 'http://env.example.test');
   const socket = createServer().listen(0, '127.0.0.1');
   await once(socket, 'listening');
   const address = socket.address();
@@ -676,57 +666,25 @@ it('pins the desktop listener while applying the configured public URL and HTTPS
   });
   try {
     const state = await desktop.start();
+    const localOrigin = `http://127.0.0.1:${address.port}`;
     expect(server?.server.address()).toMatchObject({ address: '127.0.0.1' });
-    expect(new URL(state.uiUrl).origin).toBe(
-      `http://127.0.0.1:${address.port}`,
-    );
-    expect(new URL(state.uiUrl).searchParams.has('token')).toBe(true);
-    const client = createClient(state.engineUrl, {
-      token: server?.connection.token,
-    });
+    expect(state.uiUrl).toBe(localOrigin);
+    const client = createClient(state.engineUrl);
     expect(await client.connection.query()).toMatchObject({
-      engineUrl: publicUrl,
-      hosted: true,
-      mcpUrl: `${publicUrl}/mcp`,
+      engineUrl: localOrigin,
+      hosted: false,
+      mcpUrl: `${localOrigin}/mcp`,
     });
-    const doctorChecks = (await client.system.doctor.query({})).checks;
-    expect(doctorChecks).toContainEqual(
-      expect.objectContaining({
-        name: 'host',
-        details: { value: '127.0.0.1', source: 'startup option' },
-      }),
+    const configRow = (await client.system.doctor.query({})).checks.find(
+      ({ name }) => name === 'Operator config',
     );
-    expect(doctorChecks).toContainEqual(
-      expect.objectContaining({
-        name: 'mode',
-        status: 'ok',
-        message: 'hosted (public URL)',
-        details: { value: 'hosted', reason: 'public URL' },
-      }),
-    );
+    expect(configRow?.details).toMatchObject({
+      mode: { value: 'local' },
+      host: { value: '127.0.0.1', source: 'startup option' },
+      publicUrl: { value: null, source: 'startup option' },
+    });
   } finally {
     await desktop.stop();
-    server = undefined;
-  }
-
-  // A shared http publicUrl still fails the HTTPS check on a desktop-owned engine.
-  const freshDataDir = join(root, 'desktop-insecure');
-  vi.stubEnv('INTERLOCK_DATA_DIR', freshDataDir);
-  setConfig({ publicUrl: 'http://desktop.example.test' });
-  const rejected = new DesktopEngineLifecycle({
-    port: address.port,
-    workdir: root,
-    ui: root,
-    probeHealth: () => Promise.resolve(false),
-    startServer: async (options) => (server = await startServer(options)),
-  });
-  try {
-    await expect(rejected.start()).rejects.toThrow(
-      /publicUrl \(config file\).*without HTTPS.*allowInsecurePublicUrl/,
-    );
-    expect(existsSync(freshDataDir)).toBe(false);
-  } finally {
-    await rejected.stop();
     server = undefined;
   }
 });

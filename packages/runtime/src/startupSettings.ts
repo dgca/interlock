@@ -33,91 +33,67 @@ export function operatorConfigChecks(
     logLevel,
     syncDir,
   } = settings;
-  const { forcedBy, ...tokenDetails } = requireToken;
   const { warning: insecureWarning, ...allowInsecureDetails } =
     allowInsecurePublicUrl;
-  const suffix =
-    forcedBy === 'public URL'
-      ? '. Required when the public URL has a non-loopback hostname.'
-      : forcedBy === 'non-loopback listener'
-        ? '. Required on non-loopback listeners.'
-        : '';
   // Saved shared roots add to the startup list unless the config file declares the key.
   const effective = effectiveRoots ?? allowedRoots.value;
   const saved = effective.length > allowedRoots.value.length;
-  const roots = JSON.stringify(effective);
-  const rows: Omit<DiagnosticCheck, 'category'>[] = [
+  const summary = [
+    mode.value === 'hosted' ? `hosted (${mode.reason})` : 'local',
+    `host ${host.value} (${host.source})`,
+    ...(publicUrl.value
+      ? [`publicUrl ${publicUrl.value} (${publicUrl.source})`]
+      : []),
+    ...(requireToken.value
+      ? [`requireToken true (${requireToken.source})`]
+      : []),
+    ...(allowInsecurePublicUrl.value
+      ? [`allowInsecurePublicUrl true (${allowInsecurePublicUrl.source})`]
+      : []),
+    ...(effective.length > 0 || allowedRoots.controlledByConfig
+      ? [
+          `allowedRoots ${JSON.stringify(effective)} (${allowedRoots.source}${saved ? ' and saved shared roots' : ''})`,
+        ]
+      : []),
+    ...(logLevel.value !== 'info' || logLevel.source !== 'default'
+      ? [`logLevel ${logLevel.value} (${logLevel.source})`]
+      : []),
+    ...(syncDir.value ? [`syncDir ${syncDir.value} (${syncDir.source})`] : []),
+    `config ${configFile.found ? 'found' : 'not found'} (${configFile.path})`,
+  ];
+  const checks: DiagnosticCheck[] = [
     {
-      name: 'Config file',
+      category: 'system',
+      name: 'Operator config',
       status: 'ok',
-      message: `${configFile.found ? 'Found' : 'Not found'} · ${configFile.path}`,
-      details: configFile,
-    },
-    {
-      name: 'mode',
-      status: 'ok',
-      message:
-        mode.value === 'hosted' ? `${mode.value} (${mode.reason})` : mode.value,
-      details: { ...mode },
-    },
-    {
-      name: 'requireToken',
-      status: 'ok',
-      message: `${requireToken.value} (${requireToken.source})${suffix}`,
-      details: tokenDetails,
-    },
-    {
-      name: 'host',
-      status: 'ok',
-      message: `${host.value} (${host.source})`,
-      details: { ...host },
-    },
-    {
-      name: 'publicUrl',
-      status: 'ok',
-      message: `${publicUrl.value ?? 'Not set'} (${publicUrl.source})`,
-      details: { ...publicUrl },
-    },
-    {
-      name: 'allowInsecurePublicUrl',
-      status: insecureWarning ? 'warn' : 'ok',
-      message: insecureWarning
-        ? `${allowInsecurePublicUrl.value} (${allowInsecurePublicUrl.source}). The advertised URL is not HTTPS; the API token crosses the network unencrypted.`
-        : `${allowInsecurePublicUrl.value} (${allowInsecurePublicUrl.source})`,
-      details: allowInsecureDetails,
-      ...(insecureWarning
-        ? {
-            remediation:
-              'Set an https publicUrl behind a TLS-terminating reverse proxy, or ensure the network provides transport encryption (such as a VPN).',
-          }
-        : {}),
-    },
-    {
-      name: 'allowedRoots',
-      status: 'ok',
-      message: `${roots} (${allowedRoots.source}${saved ? ' and saved shared roots' : ''})${
-        allowedRoots.controlledByConfig
-          ? '. Saved shared roots are ignored while the config file declares allowedRoots.'
-          : ''
-      }`,
+      message: summary.join(' · '),
       details: {
-        ...allowedRoots,
-        value: [...allowedRoots.value],
-        effective: [...effective],
+        configFile,
+        mode: { ...mode },
+        host: { ...host },
+        publicUrl: { ...publicUrl },
+        allowInsecurePublicUrl: allowInsecureDetails,
+        requireToken: { ...requireToken },
+        allowedRoots: {
+          ...allowedRoots,
+          value: [...allowedRoots.value],
+          effective: [...effective],
+        },
+        logLevel: { ...logLevel },
+        syncDir: { ...syncDir },
       },
     },
-    {
-      name: 'logLevel',
-      status: 'ok',
-      message: `${logLevel.value} (${logLevel.source})`,
-      details: { ...logLevel },
-    },
-    {
-      name: 'syncDir',
-      status: 'ok',
-      message: `${syncDir.value ?? 'Off'} (${syncDir.source})`,
-      details: { ...syncDir },
-    },
   ];
-  return rows.map((row) => ({ ...row, category: 'system' }));
+  if (insecureWarning) {
+    checks.push({
+      category: 'system',
+      name: 'Insecure public URL',
+      status: 'warn',
+      message: `allowInsecurePublicUrl is true (${allowInsecurePublicUrl.source}). The advertised URL is not HTTPS; the API token crosses the network unencrypted.`,
+      details: allowInsecureDetails,
+      remediation:
+        'Set an https publicUrl behind a TLS-terminating reverse proxy, or ensure the network provides transport encryption (such as a VPN).',
+    });
+  }
+  return checks;
 }
