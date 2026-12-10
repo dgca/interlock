@@ -10,6 +10,7 @@ import type { ConnectionConfig } from './connection.js';
 import { largeQueryProcedures } from './transport.js';
 import {
   getRequestPrincipal,
+  getRequestSignal,
   pageWithApiToken,
   requireApiToken,
   setRequestSignal,
@@ -189,8 +190,16 @@ export function createApp(
       return c.json({ signedIn: false });
     });
   }
-  app.use('/mcp', requireApiToken(connection, { verifyNamedToken }));
-  app.use('/mcp/*', requireApiToken(connection, { verifyNamedToken }));
+  app.use(
+    '/mcp',
+    requireApiToken(connection, { verifyNamedToken }),
+    trackTokenRequest,
+  );
+  app.use(
+    '/mcp/*',
+    requireApiToken(connection, { verifyNamedToken }),
+    trackTokenRequest,
+  );
   app.use(
     '/trpc/*',
     requireApiToken(connection, {
@@ -199,6 +208,7 @@ export function createApp(
       isAllowedOrigin,
       verifyNamedToken,
     }),
+    trackTokenRequest,
   );
   app.use(
     '/api',
@@ -235,79 +245,67 @@ export function createApp(
       );
     }
     const principal = getRequestPrincipal(c.req.raw);
-    const tracked = principal
-      ? engine.tokens.trackRequest(principal.tokenId, c.req.raw.signal)
-      : undefined;
+    const signal = getRequestSignal(c.req.raw) ?? c.req.raw.signal;
+    const path = c.req.param('profile');
+    const header = c.req.header('x-interlock-mcp-profile');
+    let mcp: ReturnType<typeof createMcpServer>;
     try {
-      const path = c.req.param('profile');
-      const header = c.req.header('x-interlock-mcp-profile');
-      let mcp: ReturnType<typeof createMcpServer>;
-      try {
-        if (path && header && path !== header)
-          throw new Error('The MCP profile path and header disagree.');
-        mcp = createMcpServer(
-          appRouter.createCaller({
-            engine,
-            connection,
-            signal: tracked?.signal ?? c.req.raw.signal,
-            ...(principal ? { principal } : {}),
-            author: 'agent',
-          }),
-          path ?? header,
-        );
-      } catch (error) {
-        return c.json(
-          {
-            jsonrpc: '2.0',
-            error: { code: -32000, message: (error as Error).message },
-            id: null,
-          },
-          path && !header ? 404 : 400,
-        );
-      }
-      const transport = new WebStandardStreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
-      try {
-        await mcp.connect(transport);
-        return await transport.handleRequest(c.req.raw);
-      } finally {
-        // JSON mode completes the response before handleRequest resolves.
-        await mcp.close();
-      }
+      if (path && header && path !== header)
+        throw new Error('The MCP profile path and header disagree.');
+      mcp = createMcpServer(
+        appRouter.createCaller({
+          engine,
+          connection,
+          signal,
+          ...(principal ? { principal } : {}),
+          author: 'agent',
+        }),
+        path ?? header,
+      );
+    } catch (error) {
+      return c.json(
+        {
+          jsonrpc: '2.0',
+          error: { code: -32000, message: (error as Error).message },
+          id: null,
+        },
+        path && !header ? 404 : 400,
+      );
+    }
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+    try {
+      await mcp.connect(transport);
+      return await transport.handleRequest(c.req.raw);
     } finally {
-      tracked?.release();
+      // JSON mode completes the response before handleRequest resolves.
+      await mcp.close();
     }
   });
   app.get('/health', (c) => c.json({ ok: true }));
   app.route('/api', createHttpApi(engine, connection));
   app.all('/trpc/*', async (c) => {
     const principal = getRequestPrincipal(c.req.raw);
-    const tracked = principal
-      ? engine.tokens.trackRequest(principal.tokenId, c.req.raw.signal)
-      : undefined;
-    try {
-      return await fetchRequestHandler({
-        endpoint: '/trpc',
-        req: c.req.raw,
-        router: appRouter,
-        // Keep the query contract and legacy GET callers while accepting large bodies.
-        allowMethodOverride: largeQueryPaths.includes(c.req.path),
-        createContext: () => ({
-          engine,
-          connection,
-          signal: tracked?.signal ?? c.req.raw.signal,
-          ...(principal ? { principal } : {}),
-          // The stdio MCP bridge identifies itself; other callers are people.
-          ...(c.req.header('x-interlock-author') === 'agent'
-            ? { author: 'agent' as const }
-            : {}),
-        }),
-      });
-    } finally {
-      tracked?.release();
-    }
+    const signal = getRequestSignal(c.req.raw) ?? c.req.raw.signal;
+    return await fetchRequestHandler({
+      endpoint: '/trpc',
+      req: c.req.raw,
+      router: appRouter,
+      // Keep the query contract and legacy GET callers while accepting large bodies.
+      allowMethodOverride: largeQueryPaths.includes(c.req.path),
+      createContext: () => ({
+        engine,
+        connection,
+        signal,
+        ...(principal ? { principal } : {}),
+        // The stdio MCP bridge identifies itself; other callers are people.
+        ...(c.req.header('x-interlock-author') === 'agent'
+          ? { author: 'agent' as const }
+          : {}),
+      }),
+    });
   });
   app.get('/events', (c) => {
     const principal = getRequestPrincipal(c.req.raw);

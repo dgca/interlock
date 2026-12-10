@@ -5,6 +5,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import {
+  AccessTokenRevokedError,
   InterlockError,
   accessTokenCreateSchema,
   type AccessTokenScope,
@@ -131,7 +132,7 @@ export class AccessTokens {
     const controllers = this.activeRequests.get(id);
     if (controllers) {
       this.activeRequests.delete(id);
-      const reason = new Error('Access token revoked');
+      const reason = new AccessTokenRevokedError();
       for (const controller of controllers) {
         controller.abort(reason);
       }
@@ -153,6 +154,19 @@ export class AccessTokens {
     tokenId: string,
     requestSignal?: AbortSignal,
   ): { signal: AbortSignal; release: () => void } {
+    if (tokenId === 'bootstrap') {
+      return {
+        signal: requestSignal ?? new AbortController().signal,
+        release: () => {},
+      };
+    }
+    const record = this.store.get<AccessTokenRecord>(COLLECTION, tokenId);
+    if (!record || record.revokedAt !== null) {
+      return {
+        signal: AbortSignal.abort(new AccessTokenRevokedError()),
+        release: () => {},
+      };
+    }
     const controller = new AbortController();
     let set = this.activeRequests.get(tokenId);
     if (!set) {

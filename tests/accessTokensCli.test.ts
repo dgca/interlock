@@ -82,4 +82,87 @@ describe('CLI interlock tokens command', () => {
       store.close();
     }
   });
+
+  it('aborts an active pull launcher poll with 401 on token revocation without leasing work', async () => {
+    const store = new Store(':memory:');
+    const engine = new Engine(store, process.cwd());
+    const connection: ConnectionConfig = {
+      ...developmentConnection(),
+      engineUrl: 'https://interlock.example.test',
+      publicUrlConfigured: true,
+      hosted: true,
+      requireToken: true,
+      token: BOOTSTRAP_TOKEN,
+    };
+    const app = createApp(engine, connection, {
+      host: '127.0.0.1',
+      internalOrigin: 'http://127.0.0.1:4310',
+      publicUrl: connection.engineUrl,
+    });
+    try {
+      engine.executors.saveProfile({
+        id: 'plugin',
+        harness: 'custom',
+        name: 'Remote worker',
+        enabled: true,
+        expectedRevision: 0,
+        mode: 'launcher',
+        transport: 'pull',
+        clientTimeoutSeconds: 10,
+      });
+      const { credential } = engine.executors.pull.rotateCredential({
+        profileId: 'plugin',
+      });
+      const execToken = engine.tokens.create({
+        name: 'pull-worker',
+        scope: 'execute',
+      });
+      const pollPromise = app.request(
+        `${connection.engineUrl}/api/launchers/plugin/poll`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${execToken.secret}`,
+            'content-type': 'application/json',
+            'x-interlock-launcher-credential': credential,
+          },
+          body: JSON.stringify({ clientId: 'runner-1', waitMs: 25_000 }),
+        },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const startedAt = Date.now();
+      engine.tokens.revoke(execToken.token.id);
+      const pollRes = await pollPromise;
+      expect(Date.now() - startedAt).toBeLessThan(2000);
+      expect(pollRes.status).toBe(401);
+      expect(await pollRes.json()).toMatchObject({ code: 'unauthorized' });
+    } finally {
+      await engine.executors.stop();
+      engine.stop();
+      store.close();
+    }
+  });
+
+  it('keeps loopback mode without requireToken unchanged without credentials', async () => {
+    const store = new Store(':memory:');
+    const engine = new Engine(store, process.cwd());
+    const app = createApp(engine, {
+      ...developmentConnection(),
+      requireToken: false,
+    });
+    const origin = 'http://127.0.0.1:4310';
+    try {
+      expect((await app.request(`${origin}/trpc/connection`)).status).toBe(200);
+      expect((await app.request(`${origin}/trpc/tokens.list`)).status).toBe(
+        200,
+      );
+      expect((await app.request(`${origin}/api/workflows`)).status).toBe(200);
+      const eventsRes = await app.request(`${origin}/events`);
+      expect(eventsRes.status).toBe(200);
+      await eventsRes.body?.cancel();
+    } finally {
+      engine.stop();
+      store.close();
+    }
+  });
 });

@@ -132,12 +132,10 @@ export function requireApiToken(
     allowCookie?: boolean;
     isAllowedOrigin?: (origin: string) => boolean;
     verifyNamedToken?: (candidate: string) => AuthPrincipal | undefined;
-    onPrincipal?: (c: Context, principal: AuthPrincipal) => void;
   } = {},
 ): MiddlewareHandler {
   const recordPrincipal = (c: Context, principal: AuthPrincipal) => {
     setRequestPrincipal(c.req.raw, principal);
-    options.onPrincipal?.(c, principal);
   };
   return async (c, next) => {
     if (connection?.hosted) {

@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { TRPCError } from '@trpc/server';
 import { ZodError, z } from 'zod';
 import {
+  AccessTokenRevokedError,
   InterlockError,
   RunStartConflict,
   boardFieldPathsSchema,
@@ -64,9 +65,13 @@ const issues = (error: ZodError) =>
 
 /** Maps shared-operation errors onto HTTP statuses; anything else is a 500. */
 function rejection(c: Context, error: unknown) {
+  if (error instanceof TRPCError && error.code === 'UNAUTHORIZED')
+    return failure(c, 401, 'unauthorized', error.message);
   if (error instanceof TRPCError && error.code === 'FORBIDDEN')
     return failure(c, 403, 'forbidden', error.message);
   const cause = error instanceof TRPCError ? error.cause : error;
+  if (cause instanceof AccessTokenRevokedError)
+    return failure(c, 401, 'unauthorized', cause.message);
   if (cause instanceof ZodError)
     return failure(c, 400, 'invalid_request', 'Invalid request', {
       issues: issues(cause),
@@ -195,6 +200,8 @@ export function createHttpApi(
   });
 
   api.post('/boards', async (c) => {
+    const denied = denyScope(c, 'boards.save');
+    if (denied) return denied;
     let body: unknown;
     try {
       body = await c.req.json();

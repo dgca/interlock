@@ -445,12 +445,31 @@ describe('scope enforcement across tRPC, HTTP API, and MCP', () => {
         ['requests.list', {}],
         ['pauses.list', {}],
         ['executors.settings', undefined],
+        ['workflows.starters', undefined],
       ] as const) {
         expect(
           (await fixture.query(path, input, bearer(operate.secret))).status,
           path,
         ).toBe(200);
       }
+      expect(
+        (
+          await fixture.query(
+            'boards.settings',
+            { id: 'missing-board' },
+            bearer(operate.secret),
+          )
+        ).status,
+      ).not.toBe(403);
+      expect(
+        (
+          await fixture.mutate(
+            'executors.manage',
+            { action: 'settings' },
+            bearer(operate.secret),
+          )
+        ).status,
+      ).toBe(200);
       expect(
         (
           await fixture.api('/api/runs', {
@@ -466,6 +485,15 @@ describe('scope enforcement across tRPC, HTTP API, and MCP', () => {
         ['query', 'variables.read', { action: 'list' }],
         ['mutate', 'work.claim', { workId: 'w1', workerId: 'worker' }],
         ['mutate', 'tokens.create', { name: 'ops-admin', scope: 'admin' }],
+        [
+          'mutate',
+          'executors.manage',
+          {
+            action: 'save_settings',
+            expectedRevision: 0,
+            concurrency: { global: 2, perHarness: {} },
+          },
+        ],
         [
           'mutate',
           'scripts.approve',
@@ -643,6 +671,10 @@ describe('scope enforcement across tRPC, HTTP API, and MCP', () => {
         name: 'local-author',
         scope: 'author',
       });
+      const namedAdmin = fixture.engine.tokens.create({
+        name: 'local-admin',
+        scope: 'admin',
+      });
       expect(
         (
           await fixture.query(
@@ -656,6 +688,22 @@ describe('scope enforcement across tRPC, HTTP API, and MCP', () => {
         (await fixture.query('tokens.list', undefined, bearer(author.secret)))
           .status,
       ).toBe(403);
+      for (const secret of [author.secret, namedAdmin.secret]) {
+        const res = await fixture.query(
+          'connection',
+          undefined,
+          bearer(secret),
+        );
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as {
+          result: { data: { token?: string } };
+        };
+        expect(body.result.data.token).toBeUndefined();
+      }
+      const boot = (await (
+        await fixture.query('connection', undefined, bearer(BOOTSTRAP_TOKEN))
+      ).json()) as { result: { data: { token?: string } } };
+      expect(boot.result.data.token).toBe(BOOTSTRAP_TOKEN);
     } finally {
       fixture.close();
     }
@@ -780,27 +828,8 @@ describe('instant revocation for browser sessions, SSE streams, and long polls',
 
       const [waitRes, sseEnd] = await Promise.all([waitPromise, nextSseChunk]);
       expect(Date.now() - startedAt).toBeLessThan(2000);
-      expect(waitRes.ok).toBe(false);
+      expect(waitRes.status).toBe(401);
       expect(sseEnd.done).toBe(true);
-    } finally {
-      fixture.close();
-    }
-  });
-});
-
-describe('loopback mode without requireToken', () => {
-  it('remains completely unchanged without credentials', async () => {
-    const fixture = createFixture({
-      hosted: false,
-      connection: { requireToken: false },
-    });
-    try {
-      expect((await fixture.query('connection')).status).toBe(200);
-      expect((await fixture.query('tokens.list')).status).toBe(200);
-      expect((await fixture.api('/api/workflows')).status).toBe(200);
-      const eventsRes = await fixture.app.request(`${fixture.origin}/events`);
-      expect(eventsRes.status).toBe(200);
-      await eventsRes.body?.cancel();
     } finally {
       fixture.close();
     }

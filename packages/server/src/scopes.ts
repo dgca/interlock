@@ -1,4 +1,5 @@
-import type { AccessTokenScope } from '@interlock/core';
+import { TRPCError } from '@trpc/server';
+import type { AccessTokenScope, AuthPrincipal } from '@interlock/core';
 
 const ALL = ['execute', 'author', 'operate', 'admin'] as const;
 const EXECUTE = ['execute', 'admin'] as const;
@@ -109,7 +110,7 @@ export const procedureScopes: Readonly<
   'boards.view': AUTHOR_OPERATE,
   'boards.save': AUTHOR,
   'boards.assign': AUTHOR,
-  'boards.settings': AUTHOR,
+  'boards.settings': AUTHOR_OPERATE,
   'boards.hold': OPERATE,
   'boards.release': OPERATE,
   'boardTypes.list': AUTHOR,
@@ -152,7 +153,7 @@ export const procedureScopes: Readonly<
   'workflows.publishSummary': AUTHOR,
   'workflows.saveLayout': AUTHOR,
   'workflows.setOwner': AUTHOR,
-  'workflows.starters': AUTHOR,
+  'workflows.starters': AUTHOR_OPERATE,
   'workflows.update': AUTHOR,
   'workflows.updateSummary': AUTHOR,
   'workflows.useChildVersion': AUTHOR,
@@ -232,4 +233,22 @@ export function scopeAllowsProcedure(
   path: string,
 ): boolean {
   return scope === 'admin' || allowedScopesForProcedure(path).includes(scope);
+}
+
+/** Instance-wide executor profile/settings writes require admin scope. */
+export function assertExecutorManageScope(
+  principal: AuthPrincipal | undefined,
+  rawInput: unknown,
+): void {
+  if (!principal || principal.scope === 'admin') return;
+  const action =
+    rawInput && typeof rawInput === 'object' && 'action' in rawInput
+      ? (rawInput as { action?: unknown }).action
+      : undefined;
+  if (action === 'save' || action === 'save_settings') {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message: `Access token scope "${principal.scope}" cannot perform executors.manage action "${action}".`,
+    });
+  }
 }

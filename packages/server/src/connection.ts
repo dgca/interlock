@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import type { StartupSettings } from '@interlock/core';
+import type { AuthPrincipal, StartupSettings } from '@interlock/core';
 
 export type ConnectionConfig = {
   command: string;
@@ -36,6 +36,7 @@ export function developmentConnection(): ConnectionConfig {
 export function connectionResponse(
   connection: ConnectionConfig | undefined,
   startupSettings: StartupSettings | undefined,
+  principal?: AuthPrincipal,
 ) {
   const config = connection ?? developmentConnection();
   const hosted =
@@ -43,9 +44,13 @@ export function connectionResponse(
       ? startupSettings.mode.value === 'hosted'
       : Boolean(config.hosted);
   const { token, ...rest } = config;
+  const hideToken =
+    hosted ||
+    token === undefined ||
+    (principal !== undefined && principal.tokenId !== 'bootstrap');
   return {
     ...rest,
-    ...(hosted || token === undefined ? {} : { token }),
+    ...(hideToken ? {} : { token }),
     hosted,
     mcpUrl: new URL('/mcp', config.engineUrl).href,
     ...(startupSettings

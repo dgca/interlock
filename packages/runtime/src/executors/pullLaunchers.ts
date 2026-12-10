@@ -5,6 +5,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import {
+  AccessTokenRevokedError,
   InterlockError,
   type ExecutorProfile,
   type ManagedExecution,
@@ -270,6 +271,11 @@ export class PullLaunchers {
       );
     const deadline = Date.now() + q.waitMs;
     for (;;) {
+      if (signal?.aborted) {
+        if (signal.reason instanceof AccessTokenRevokedError)
+          throw signal.reason;
+        return { operations: [], leaseMs };
+      }
       // A rotation during the wait revokes this poll before it leases work.
       if (this.client(profile.id)?.credentialHash !== client.credentialHash)
         throw new LauncherClientError(

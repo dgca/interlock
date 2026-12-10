@@ -255,7 +255,11 @@ export const appRouter = t.router({
       .mutation(({ ctx, input }) => ctx.engine.executors.manage(input)),
   }),
   connection: p.query(({ ctx }) =>
-    connectionResponse(ctx.connection, ctx.engine.startupSettings),
+    connectionResponse(
+      ctx.connection,
+      ctx.engine.startupSettings,
+      ctx.principal,
+    ),
   ),
   testbench: t.router({
     simulation: p

@@ -45,3 +45,11 @@ export const accessTokenListSchema = z
   })
   .strict()
   .optional();
+
+/** Thrown or used as an AbortSignal reason when a request's access token is revoked. */
+export class AccessTokenRevokedError extends Error {
+  constructor(message = 'Access token revoked') {
+    super(message);
+    this.name = 'AccessTokenRevokedError';
+  }
+}

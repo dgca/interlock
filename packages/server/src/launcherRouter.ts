@@ -8,11 +8,13 @@ import { p, t } from './trpc.js';
 
 /** Pull launcher clients lease and complete operations; operators rotate the credential. */
 export const launcherRouter = t.router({
-  poll: p
-    .input(launcherPollSchema)
-    .mutation(({ ctx, input }) =>
-      ctx.engine.executors.pull.poll(input, ctx.signal),
-    ),
+  poll: p.input(launcherPollSchema).mutation(({ ctx, input, signal }) => {
+    const abort =
+      ctx.signal && signal
+        ? AbortSignal.any([ctx.signal, signal])
+        : (ctx.signal ?? signal);
+    return ctx.engine.executors.pull.poll(input, abort);
+  }),
   complete: p
     .input(launcherCompleteSchema)
     .mutation(({ ctx, input }) => ctx.engine.executors.pull.complete(input)),

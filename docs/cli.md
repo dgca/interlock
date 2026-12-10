@@ -344,12 +344,12 @@ Manage named scoped access tokens with `interlock tokens`. Token management requ
 
 Scopes are enforced on shared server procedures across `/trpc`, `/api`, and `/mcp`:
 
-| Scope     | Access                                                                                                                                                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `execute` | Inspect runs, list/claim/renew/preflight/submit/fail Agent work, call work tools, manage work holds/resources/memory, report usage, and propose edits         |
-| `author`  | Author and validate workflows, prompts, variables, model aliases, triggers, boards, test suites, simulations, comparisons, proposals, and read reports        |
-| `operate` | Start, inspect, retry, cancel, and manage runs, versions, history, budgets, external inputs, pauses, work holds/resources, stalls, scripts, and executors     |
-| `admin`   | Full access across all scopes, plus `interlock tokens` management, instance settings, and administrative configuration (the bootstrap `api-token` is `admin`) |
+| Scope     | Access                                                                                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `execute` | Inspect runs, list/claim/renew/preflight/submit/fail Agent work, call work tools, poll/complete pull launcher operations, manage work holds/resources/memory, and propose edits                   |
+| `author`  | Author and validate workflows, prompts, variables, model aliases, triggers, boards, test suites, simulations, comparisons, create/read proposals, and read reports                                |
+| `operate` | Start, inspect, retry, cancel, and manage runs, versions, history, budgets, external inputs, pauses, work holds/resources, stalls, background scripts, and per-run executor controls              |
+| `admin`   | Full access across all scopes, plus `interlock tokens`, script approvals, proposal decisions, executor profiles/settings, and administrative configuration (the bootstrap `api-token` is `admin`) |
 
 Tokens are stored only as SHA-256 digests and can be passed in `INTERLOCK_API_TOKEN`, `Authorization: Bearer`, or browser sign-in. See [Scoped access tokens](hosting.md#scoped-access-tokens) and [Security](https://github.com/dgca/interlock/blob/main/docs/security.md#access-tokens-and-scopes).
 
