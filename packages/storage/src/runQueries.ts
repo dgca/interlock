@@ -82,6 +82,7 @@ export function findRuns(
     | 'startRequestId'
     | 'externalTask'
     | 'tags'
+    | 'startedBy'
   > &
     RunAncestry)[] = [];
   for (const row of rows) {
@@ -138,6 +139,7 @@ export function findRuns(
       ...(run.externalTask ? { externalTask: run.externalTask } : {}),
       ...(run.tags !== undefined ? { tags: run.tags } : {}),
       ...(run.chain ? { chain: run.chain } : {}),
+      ...(run.startedBy ? { startedBy: run.startedBy } : {}),
     });
     if (result.length === query.limit) break;
   }

@@ -234,6 +234,39 @@ it('opens local mode directly without Tokens link or principal badge', async () 
     expect(await page.getByRole('button', { name: 'Sign out' }).count()).toBe(
       0,
     );
+    await page.goto(`${app.internalUrl}/settings/tokens`);
+    await page.getByText('Token auth is off').waitFor();
+  } finally {
+    await context.close();
+    await app.close();
+  }
+});
+
+it('hosted author token opens workflow editor with zero 403 errors', async () => {
+  const app = await startFixture({ publicUrl });
+  const { secret } = app.engine.tokens.create({
+    name: 'bob-author',
+    scope: 'author',
+  });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 950 },
+  });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const forbidden: string[] = [];
+    page.on('response', (response) => {
+      if (response.status() === 403) forbidden.push(response.url());
+    });
+    await page.goto(app.internalUrl);
+    await page.getByLabel('API token').fill(secret);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByText('Tokens E2E workflow', { exact: true }).click();
+    await page.getByRole('button', { name: /Publish/i }).waitFor();
+    expect(
+      await page.getByRole('button', { name: /Pause workflow/i }).count(),
+    ).toBe(0);
+    expect(forbidden).toEqual([]);
   } finally {
     await context.close();
     await app.close();

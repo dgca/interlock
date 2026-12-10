@@ -309,6 +309,9 @@ describe('access token mutation attribution', () => {
       const listed = await fixture.query<
         Array<{ id: string; startedBy?: string }>
       >('runs.list', {}, bearer(operate.secret));
+      const found = await fixture.query<
+        Array<{ id: string; startedBy?: string }>
+      >('runs.find', { workflowId: wf.id }, bearer(operate.secret));
 
       for (const runId of runIds) {
         const inspected = await fixture.query<{
@@ -322,12 +325,47 @@ describe('access token mutation attribution', () => {
         expect(listed.find((item) => item.id === runId)?.startedBy).toBe(
           'ops-bot',
         );
+        expect(found.find((item) => item.id === runId)?.startedBy).toBe(
+          'ops-bot',
+        );
 
         const briefing = await fixture.query<{
           run: { id: string; startedBy?: string };
         }>('runs.briefing', { id: runId }, bearer(operate.secret));
         expect(briefing.run.startedBy).toBe('ops-bot');
       }
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it('records publishedBy when workflows.import publishes a bundle', async () => {
+    const fixture = createFixture();
+    try {
+      const wf = fixture.engine.create('Import WF', '', blankDefinition());
+      fixture.engine.publish(wf.id);
+      const author = fixture.engine.tokens.create({
+        name: 'import-author',
+        scope: 'author',
+      });
+      const bundle = await fixture.query<unknown>(
+        'workflows.export',
+        { id: wf.id },
+        bearer(author.secret),
+      );
+      await fixture.mutate(
+        'workflows.import',
+        { bundle, force: true, publish: true },
+        bearer(author.secret),
+      );
+      const versions = await fixture.query<
+        Array<{ version: number; publishedBy?: string }>
+      >('workflows.versions', { id: wf.id }, bearer(author.secret));
+      expect(versions.at(-1)?.publishedBy).toBe('import-author');
+      const catalog = await fixture.query<
+        Array<{ id: string; latestPublishedBy?: string }>
+      >('workflows.catalog', { id: wf.id }, bearer(author.secret));
+      expect(catalog[0]?.latestPublishedBy).toBe('import-author');
     } finally {
       fixture.close();
     }

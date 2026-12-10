@@ -120,19 +120,43 @@ function TokenRowsSkeleton() {
 
 export function Tokens() {
   const principal = useHostedPrincipal();
+  const connectionQuery = useQuery({
+    ...trpc.connection.queryOptions(),
+    enabled: false,
+  });
+  const localUnauthenticated = Boolean(
+    connectionQuery.data &&
+    !connectionQuery.data.hosted &&
+    !connectionQuery.data.requireToken,
+  );
   const isNonAdmin = Boolean(principal && principal.scope !== 'admin');
   const [includeRevoked, setIncludeRevoked] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState('');
+  const revokingRef = useRef(false);
   const createTrigger = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
 
   const query = useQuery({
     ...trpc.tokens.list.queryOptions({ includeRevoked }),
-    enabled: !isNonAdmin,
+    enabled: !isNonAdmin && !localUnauthenticated,
   });
+
+  if (localUnauthenticated) {
+    return (
+      <section className={workspacePage.page}>
+        <PageHeader title="Access tokens" />
+        <div className={workspacePage.content}>
+          <Alert icon={<ShieldAlert size={16} />} title="Token auth is off">
+            Access tokens apply only in hosted mode or when
+            INTERLOCK_REQUIRE_TOKEN=1 is enabled.
+          </Alert>
+        </div>
+      </section>
+    );
+  }
 
   if (isNonAdmin && principal) {
     return (
@@ -157,7 +181,8 @@ export function Tokens() {
   const loading = !tokens && !error;
 
   const handleRevoke = async (id: string) => {
-    if (revokingId) return;
+    if (revokingRef.current) return;
+    revokingRef.current = true;
     setRevokingId(id);
     setRevokeError('');
     try {
@@ -167,6 +192,7 @@ export function Tokens() {
     } catch (err) {
       setRevokeError(errorMessage(err));
     } finally {
+      revokingRef.current = false;
       setRevokingId(null);
     }
   };
@@ -360,7 +386,12 @@ function TokenRow({
           >
             Revoke
           </Button>
-          <Button variant="ghost" disabled={busy} onClick={onCancelRevoke}>
+          <Button
+            variant="ghost"
+            autoFocus
+            disabled={busy}
+            onClick={onCancelRevoke}
+          >
             Cancel
           </Button>
         </Group>
@@ -455,6 +486,8 @@ function CreateTokenModal({
               <input
                 type="text"
                 readOnly
+                spellCheck={false}
+                autoComplete="off"
                 aria-label="Generated token secret"
                 className={styles.secretInput}
                 value={created.secret}

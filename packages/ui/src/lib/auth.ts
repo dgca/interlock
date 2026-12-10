@@ -42,12 +42,13 @@ export async function fetchAuthSession(): Promise<AuthSession> {
   if (!response.ok) {
     throw new Error(`Session check failed (${response.status}).`);
   }
-  const data = (await response.json()) as {
-    signedIn?: unknown;
-    principal?: unknown;
-  };
-  const signedIn = Boolean(data.signedIn);
-  const principal = signedIn ? parsePrincipal(data.principal) : undefined;
+  const raw: unknown = await response.json();
+  const data =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : undefined;
+  const signedIn = Boolean(data?.signedIn);
+  const principal = signedIn ? parsePrincipal(data?.principal) : undefined;
   return principal ? { signedIn, principal } : { signedIn };
 }
 

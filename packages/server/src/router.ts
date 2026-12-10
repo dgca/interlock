@@ -362,7 +362,9 @@ export const appRouter = t.router({
     starters: startersQuery,
     importStarter: p
       .input(starterImportSchema)
-      .mutation(({ ctx, input }) => importStarter(ctx.engine, input)),
+      .mutation(({ ctx, input }) =>
+        importStarter(ctx.engine, input, ctx.principal?.name),
+      ),
     previewImport: p
       .input(z.object({ document: authoringJsonSchema }))
       .query(({ ctx, input }) => {
@@ -475,6 +477,7 @@ export const appRouter = t.router({
         importWorkflows(ctx.engine.store, input.bundle, {
           ...input,
           engine: ctx.engine,
+          publishedBy: ctx.principal?.name,
         }),
       ),
     list: p
