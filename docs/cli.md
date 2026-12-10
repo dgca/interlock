@@ -331,6 +331,28 @@ Above the threshold, the median recent run cost makes the UI ask before starting
 
 A pause holds gate boundaries and new claims without interrupting work in flight.
 
+## Access tokens
+
+Manage named scoped access tokens with `interlock tokens`. Token management requires an `admin` token (or unauthenticated local mode).
+
+| Command                                      | Purpose                                                                                        |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `interlock tokens` / `interlock tokens list` | List active tokens (`id`, `name`, `scope`, `createdAt`, `lastUsedAt`, `revokedAt`)             |
+| `interlock tokens list --all`                | Include revoked tokens in the listing                                                          |
+| `interlock tokens create NAME SCOPE`         | Create a token with scope `execute`, `author`, `operate`, or `admin`. Returns the secret once. |
+| `interlock tokens revoke TOKEN_ID`           | Revoke a token immediately, closing its browser sessions, active wait polls, and event streams |
+
+Scopes are enforced on shared server procedures across `/trpc`, `/api`, and `/mcp`:
+
+| Scope     | Access                                                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `execute` | Inspect runs, list/claim/renew/preflight/submit/fail Agent work, call work tools, manage work holds/resources/memory, report usage, and propose edits         |
+| `author`  | Author and validate workflows, prompts, variables, model aliases, triggers, boards, test suites, simulations, comparisons, proposals, and read reports        |
+| `operate` | Start, inspect, retry, cancel, and manage runs, versions, history, budgets, external inputs, pauses, work holds/resources, stalls, scripts, and executors     |
+| `admin`   | Full access across all scopes, plus `interlock tokens` management, instance settings, and administrative configuration (the bootstrap `api-token` is `admin`) |
+
+Tokens are stored only as SHA-256 digests and can be passed in `INTERLOCK_API_TOKEN`, `Authorization: Bearer`, or browser sign-in. See [Scoped access tokens](hosting.md#scoped-access-tokens) and [Security](https://github.com/dgca/interlock/blob/main/docs/security.md#access-tokens-and-scopes).
+
 ## Back up and restore
 
 ```sh

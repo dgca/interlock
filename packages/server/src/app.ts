@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { createMcpServer } from '@interlock/mcp';
 import { streamSSE } from 'hono/streaming';
@@ -9,9 +9,11 @@ import { appRouter } from './router.js';
 import type { ConnectionConfig } from './connection.js';
 import { largeQueryProcedures } from './transport.js';
 import {
+  getRequestPrincipal,
   pageWithApiToken,
   requireApiToken,
-  verifyApiToken,
+  setRequestSignal,
+  verifyBearerCredential,
 } from './apiToken.js';
 import { SessionStore, SignInRateLimiter } from './sessions.js';
 import { createHttpApi } from './httpApi.js';
@@ -91,7 +93,27 @@ export function createApp(
       return c.json({ error: 'Untrusted origin' }, 403);
     await next();
   });
+  const verifyNamedToken = (candidate: string) =>
+    engine.tokens.verify(candidate);
+  const trackTokenRequest: MiddlewareHandler = async (c, next) => {
+    const principal = getRequestPrincipal(c.req.raw);
+    if (!principal) {
+      await next();
+      return;
+    }
+    const tracked = engine.tokens.trackRequest(
+      principal.tokenId,
+      c.req.raw.signal,
+    );
+    setRequestSignal(c.req.raw, tracked.signal);
+    try {
+      await next();
+    } finally {
+      tracked.release();
+    }
+  };
   if (connection?.hosted && sessions && rateLimiter) {
+    engine.tokens.onRevoke((tokenId) => sessions.revokeByTokenId(tokenId));
     const isSecureCookie = () => {
       try {
         return new URL(connection.engineUrl).protocol === 'https:';
@@ -101,10 +123,15 @@ export function createApp(
     };
     app.get('/auth/session', (c) => {
       c.header('Cache-Control', 'no-store');
-      const signedIn = sessions.verify(
+      const principal = sessions.verify(
         sessions.parseCookie(c.req.header('cookie')),
       );
-      return c.json({ signedIn });
+      return c.json({
+        signedIn: Boolean(principal),
+        ...(principal
+          ? { principal: { name: principal.name, scope: principal.scope } }
+          : {}),
+      });
     });
     app.post('/auth/sign-in', async (c) => {
       c.header('Cache-Control', 'no-store');
@@ -129,17 +156,25 @@ export function createApp(
       } catch {
         // Invalid JSON fails token verification.
       }
-      if (!connection.token || !verifyApiToken(token, connection.token)) {
+      const principal = verifyBearerCredential(
+        token,
+        connection,
+        verifyNamedToken,
+      );
+      if (!principal) {
         rateLimiter.recordFailure();
         return c.json({ error: 'Invalid API token.' }, 401);
       }
       rateLimiter.recordSuccess();
-      const id = sessions.create();
+      const id = sessions.create(principal);
       c.header(
         'Set-Cookie',
         sessions.formatSetCookie(id, { secure: isSecureCookie() }),
       );
-      return c.json({ signedIn: true });
+      return c.json({
+        signedIn: true,
+        principal: { name: principal.name, scope: principal.scope },
+      });
     });
     app.post('/auth/sign-out', (c) => {
       c.header('Cache-Control', 'no-store');
@@ -154,18 +189,27 @@ export function createApp(
       return c.json({ signedIn: false });
     });
   }
-  app.use('/mcp', requireApiToken(connection));
-  app.use('/mcp/*', requireApiToken(connection));
+  app.use('/mcp', requireApiToken(connection, { verifyNamedToken }));
+  app.use('/mcp/*', requireApiToken(connection, { verifyNamedToken }));
   app.use(
     '/trpc/*',
     requireApiToken(connection, {
       sessions,
       allowCookie: true,
       isAllowedOrigin,
+      verifyNamedToken,
     }),
   );
-  app.use('/api', requireApiToken(connection));
-  app.use('/api/*', requireApiToken(connection));
+  app.use(
+    '/api',
+    requireApiToken(connection, { verifyNamedToken }),
+    trackTokenRequest,
+  );
+  app.use(
+    '/api/*',
+    requireApiToken(connection, { verifyNamedToken }),
+    trackTokenRequest,
+  );
   // EventSource cannot send headers, so local mode accepts ?token= and hosted mode uses cookies.
   app.use(
     '/events',
@@ -174,6 +218,7 @@ export function createApp(
       sessions,
       allowCookie: true,
       isAllowedOrigin,
+      verifyNamedToken,
     }),
   );
   app.all('/mcp/:profile?', async (c) => {
@@ -189,82 +234,130 @@ export function createApp(
         405,
       );
     }
-    const path = c.req.param('profile');
-    const header = c.req.header('x-interlock-mcp-profile');
-    let mcp: ReturnType<typeof createMcpServer>;
+    const principal = getRequestPrincipal(c.req.raw);
+    const tracked = principal
+      ? engine.tokens.trackRequest(principal.tokenId, c.req.raw.signal)
+      : undefined;
     try {
-      if (path && header && path !== header)
-        throw new Error('The MCP profile path and header disagree.');
-      mcp = createMcpServer(
-        appRouter.createCaller({
-          engine,
-          connection,
-          signal: c.req.raw.signal,
-          author: 'agent',
-        }),
-        path ?? header,
-      );
-    } catch (error) {
-      return c.json(
-        {
-          jsonrpc: '2.0',
-          error: { code: -32000, message: (error as Error).message },
-          id: null,
-        },
-        path && !header ? 404 : 400,
-      );
-    }
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-    try {
-      await mcp.connect(transport);
-      return await transport.handleRequest(c.req.raw);
+      const path = c.req.param('profile');
+      const header = c.req.header('x-interlock-mcp-profile');
+      let mcp: ReturnType<typeof createMcpServer>;
+      try {
+        if (path && header && path !== header)
+          throw new Error('The MCP profile path and header disagree.');
+        mcp = createMcpServer(
+          appRouter.createCaller({
+            engine,
+            connection,
+            signal: tracked?.signal ?? c.req.raw.signal,
+            ...(principal ? { principal } : {}),
+            author: 'agent',
+          }),
+          path ?? header,
+        );
+      } catch (error) {
+        return c.json(
+          {
+            jsonrpc: '2.0',
+            error: { code: -32000, message: (error as Error).message },
+            id: null,
+          },
+          path && !header ? 404 : 400,
+        );
+      }
+      const transport = new WebStandardStreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+      });
+      try {
+        await mcp.connect(transport);
+        return await transport.handleRequest(c.req.raw);
+      } finally {
+        // JSON mode completes the response before handleRequest resolves.
+        await mcp.close();
+      }
     } finally {
-      // JSON mode completes the response before handleRequest resolves.
-      await mcp.close();
+      tracked?.release();
     }
   });
   app.get('/health', (c) => c.json({ ok: true }));
   app.route('/api', createHttpApi(engine, connection));
-  app.all('/trpc/*', (c) =>
-    fetchRequestHandler({
-      endpoint: '/trpc',
-      req: c.req.raw,
-      router: appRouter,
-      // Keep the query contract and legacy GET callers while accepting large bodies.
-      allowMethodOverride: largeQueryPaths.includes(c.req.path),
-      createContext: () => ({
-        engine,
-        connection,
-        signal: c.req.raw.signal,
-        // The stdio MCP bridge identifies itself; other callers are people.
-        ...(c.req.header('x-interlock-author') === 'agent'
-          ? { author: 'agent' as const }
-          : {}),
-      }),
-    }),
-  );
-  app.get('/events', (c) =>
-    streamSSE(c, async (stream) => {
+  app.all('/trpc/*', async (c) => {
+    const principal = getRequestPrincipal(c.req.raw);
+    const tracked = principal
+      ? engine.tokens.trackRequest(principal.tokenId, c.req.raw.signal)
+      : undefined;
+    try {
+      return await fetchRequestHandler({
+        endpoint: '/trpc',
+        req: c.req.raw,
+        router: appRouter,
+        // Keep the query contract and legacy GET callers while accepting large bodies.
+        allowMethodOverride: largeQueryPaths.includes(c.req.path),
+        createContext: () => ({
+          engine,
+          connection,
+          signal: tracked?.signal ?? c.req.raw.signal,
+          ...(principal ? { principal } : {}),
+          // The stdio MCP bridge identifies itself; other callers are people.
+          ...(c.req.header('x-interlock-author') === 'agent'
+            ? { author: 'agent' as const }
+            : {}),
+        }),
+      });
+    } finally {
+      tracked?.release();
+    }
+  });
+  app.get('/events', (c) => {
+    const principal = getRequestPrincipal(c.req.raw);
+    const tracked = principal
+      ? engine.tokens.trackRequest(principal.tokenId, c.req.raw.signal)
+      : undefined;
+    const signal = tracked?.signal ?? c.req.raw.signal;
+    return streamSSE(c, async (stream) => {
       const write = () => {
         void stream.writeSSE({ event: 'change', data: '{}' }).catch(() => {});
       };
       const unsubscribe = engine.subscribe(write);
-      stream.onAbort(unsubscribe);
-      await stream.writeSSE({ event: 'connected', data: '{}' });
+      let wakeSleep: (() => void) | undefined;
+      const stop = () => {
+        unsubscribe();
+        wakeSleep?.();
+        if (!stream.aborted) stream.abort();
+      };
+      stream.onAbort(stop);
+      signal.addEventListener('abort', stop, { once: true });
+      const sleep = (ms: number) =>
+        new Promise<void>((resolve) => {
+          if (stream.aborted || signal.aborted) {
+            resolve();
+            return;
+          }
+          const done = () => {
+            clearTimeout(timer);
+            wakeSleep = undefined;
+            resolve();
+          };
+          const timer = setTimeout(done, ms);
+          wakeSleep = done;
+        });
       try {
-        while (!stream.aborted) {
-          await stream.sleep(15000);
-          if (!stream.aborted)
+        if (!stream.aborted && !signal.aborted) {
+          await stream.writeSSE({ event: 'connected', data: '{}' });
+        }
+        while (!stream.aborted && !signal.aborted) {
+          await sleep(15000);
+          if (!stream.aborted && !signal.aborted)
             await stream.writeSSE({ event: 'heartbeat', data: '{}' });
         }
       } finally {
+        signal.removeEventListener('abort', stop);
         unsubscribe();
+        tracked?.release();
       }
-    }),
-  );
+    });
+  });
   return app;
 }
 

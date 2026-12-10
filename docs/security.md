@@ -13,7 +13,7 @@ The engine derives its mode once at startup from the [operator settings](cli.md#
 ## Hosted mode
 
 - **HTTPS required:** Startup refuses a non-loopback advertised URL (`publicUrl` when set, otherwise the internal URL) whose scheme is not `https`, so credentials are not sent unencrypted. Interlock does not terminate TLS itself—run it behind a TLS-terminating reverse proxy and set an `https` `publicUrl` (see [Self-hosting](hosting.md)). On a private encrypted network (such as a VPN), `allowInsecurePublicUrl` (`INTERLOCK_ALLOW_INSECURE_PUBLIC_URL=true`) skips the HTTPS check while keeping authentication required and reporting a warning in `doctor`. Do not expose Interlock's plain HTTP port directly to the public internet.
-- **Browser sign-in and session cookies:** Hosted mode always requires the [API token](connect-harness.md#api-token) on `/api`, `/trpc`, `/mcp`, and `/events`. Browser users sign in at `/auth/sign-in`, which verifies the token in constant time and sets an `HttpOnly; SameSite=Strict` session cookie (`Secure` on `https`) accepted only on `/trpc` and `/events`. Mutating cookie-authenticated requests enforce a trusted browser `Origin` header for CSRF protection. `/auth/sign-in` enforces exponential cooldown rate limiting on failed attempts, and sessions live in server memory with a 30-day absolute lifetime and 7-day idle expiry (restarting the engine signs everyone out).
+- **Browser sign-in and session cookies:** Hosted mode always requires authentication on `/api`, `/trpc`, `/mcp`, and `/events`. Browser users sign in at `/auth/sign-in` with either the bootstrap [API token](connect-harness.md#api-token) or a named personal access token, which is verified in constant time and issues an `HttpOnly; SameSite=Strict` session cookie (`Secure` on `https`) carrying that token's scope and accepted only on `/trpc` and `/events`. Mutating cookie-authenticated requests enforce a trusted browser `Origin` header for CSRF protection. `/auth/sign-in` enforces exponential cooldown rate limiting on failed attempts, and sessions live in server memory with a 30-day absolute lifetime and 7-day idle expiry (restarting the engine signs everyone out).
 - **No token leakage in the browser:** Hosted mode never embeds the API token in page HTML, URLs, `localStorage`, `connection` responses, or startup logs, and **Connect with MCP** displays a `<YOUR_INTERLOCK_API_TOKEN>` placeholder instead of the secret.
 - **Bearer-only programmatic APIs:** `/api`, `/mcp`, and `/api/launchers` accept only bearer tokens (never browser session cookies). Remote CLI and `interlock mcp` clients authenticate with `INTERLOCK_URL` and `INTERLOCK_API_TOKEN` (empty values fail fast rather than falling back to local files).
 - **Strict safety defaults (read-only to UI, API, MCP, and CLI):** Three flat boolean settings default to `true` in hosted mode and `false` in local mode, and are reported under `Operator config` in `doctor` and Diagnostics:
@@ -22,6 +22,15 @@ The engine derives its mode once at startup from the [operator settings](cli.md#
   - `blockPrivateFetch` (`INTERLOCK_BLOCK_PRIVATE_FETCH`): blocks loopback, private, and link-local (`169.254.0.0/16`, `fe80::/10`, plus IPv4-mapped IPv6) targets and disables HTTP redirects on every Fetch step and every polling Wait Fetch check, failing closed if DNS lookup times out.
 
   Relax any of the three individually by setting its key to `false` in `config.json` (or `false`/`0` in its `INTERLOCK_*` environment variable) and restarting the engine.
+
+## Access tokens and scopes
+
+In addition to the per-install bootstrap `api-token` file (which always carries full `admin` scope), an administrator can mint named scoped access tokens with [`interlock tokens`](cli.md#access-tokens) for agents, automation scripts, or personal browser sign-in:
+
+- **Hashed at rest:** Token secrets are generated once on creation and never stored in plaintext—SQLite stores only the token's SHA-256 digest alongside its `id`, `name`, `scope`, `createdAt`, `lastUsedAt`, and `revokedAt`.
+- **Procedure-level enforcement across every surface:** Each token carries one of four scopes (`execute`, `author`, `operate`, or `admin`), enforced on the shared server procedures so `/trpc`, `/api`, `/mcp`, and browser sessions follow the exact same authorization boundary. Requests outside the token's scope are rejected even if a caller knows a procedure name or endpoint URL.
+- **Personal browser sign-in:** Signing in at `/auth/sign-in` with a named token binds the resulting `HttpOnly` session cookie to that token and its scope, so personal or limited-scope sessions do not need the bootstrap `admin` token.
+- **Immediate revocation:** Revoking a token (`interlock tokens revoke <id>`) marks it revoked in SQLite and immediately invalidates its browser sessions, active long-polls (`runs.wait`), and `/events` streams without waiting for expiry or restarting the engine.
 
 ## Scripts, Fetch, and operator config
 
