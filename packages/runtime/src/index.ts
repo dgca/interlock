@@ -1,3 +1,4 @@
+import { AccessTokens } from './accessTokens.js';
 import { EventTriggers } from './eventTriggers.js';
 import { RunVersions } from './runVersions.js';
 import { runDoctor } from './doctor.js';
@@ -125,6 +126,7 @@ import { ChildRuns } from './childRuns.js';
 import { AgentWork } from './agentWork.js';
 import { recoverInterruptedOperations } from './interruptedOperations.js';
 export class Engine {
+  readonly tokens: AccessTokens;
   readonly stalls: Stalls;
   readonly triggers: WorkflowTriggers;
   readonly history: RunHistory;
@@ -196,6 +198,7 @@ export class Engine {
       ) => Promise<Json>;
     } = {},
   ) {
+    this.tokens = new AccessTokens(store, options.clock?.now);
     this.stalls = new Stalls(store, (run, type, message) =>
       this.event(run, type, message),
     );

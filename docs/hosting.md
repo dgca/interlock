@@ -53,6 +53,28 @@ interlock workflows
 
 Use the same two variables if a harness connects through the stdio bridge (`interlock mcp`).
 
+## Scoped access tokens
+
+Rather than handing the bootstrap `api-token` (which has full `admin` scope) to every remote harness or script, mint a named token scoped to `execute`, `author`, `operate`, or `admin`:
+
+```sh
+# Mint a token for a remote agent harness that only claims and submits work
+interlock tokens create laptop-codex execute
+
+# Mint a token for authoring workflows, operating runs, or full administration
+interlock tokens create workflow-editor author
+interlock tokens create ops-scripts operate
+interlock tokens create personal-browser admin
+```
+
+`interlock tokens create` prints the token secret once; pass it in `INTERLOCK_API_TOKEN`, `Authorization: Bearer`, or browser sign-in. List active tokens with `interlock tokens list` (or `--all` to include revoked tokens) and revoke a token immediately—dropping its browser sessions, active polls, and event streams—with:
+
+```sh
+interlock tokens revoke <token-id>
+```
+
+See [Access tokens](cli.md#access-tokens) for the full scope breakdown.
+
 ## Operator configuration and safety defaults
 
 In hosted mode (any non-loopback `host` or non-loopback `publicUrl`), Interlock automatically enables three safety defaults:

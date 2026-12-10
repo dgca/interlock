@@ -1,12 +1,20 @@
 import { createHash, randomBytes } from 'node:crypto';
+import type { AuthPrincipal } from '@interlock/core';
 
 export const SESSION_COOKIE_NAME = 'interlock_session';
 export const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const SESSION_IDLE_MS = 7 * 24 * 60 * 60 * 1000;
 
+const DEFAULT_PRINCIPAL: AuthPrincipal = {
+  tokenId: 'bootstrap',
+  name: 'api-token',
+  scope: 'admin',
+};
+
 interface SessionEntry {
   createdAt: number;
   lastSeenAt: number;
+  principal: AuthPrincipal;
 }
 
 function digestSessionId(id: string): string {
@@ -22,33 +30,48 @@ export class SessionStore {
     this.now = now;
   }
 
-  create(): string {
+  create(principal: AuthPrincipal = DEFAULT_PRINCIPAL): string {
     const id = randomBytes(32).toString('base64url');
     const t = this.now();
-    this.entries.set(digestSessionId(id), { createdAt: t, lastSeenAt: t });
+    this.entries.set(digestSessionId(id), {
+      createdAt: t,
+      lastSeenAt: t,
+      principal,
+    });
     return id;
   }
 
-  verify(sessionId: string | undefined): boolean {
-    if (!sessionId) return false;
+  verify(sessionId: string | undefined): AuthPrincipal | undefined {
+    if (!sessionId) return undefined;
     const digest = digestSessionId(sessionId);
     const entry = this.entries.get(digest);
-    if (!entry) return false;
+    if (!entry) return undefined;
     const t = this.now();
     if (
       t - entry.createdAt >= SESSION_MAX_AGE_MS ||
       t - entry.lastSeenAt >= SESSION_IDLE_MS
     ) {
       this.entries.delete(digest);
-      return false;
+      return undefined;
     }
     entry.lastSeenAt = t;
-    return true;
+    return entry.principal;
   }
 
   revoke(sessionId: string | undefined): void {
     if (!sessionId) return;
     this.entries.delete(digestSessionId(sessionId));
+  }
+
+  revokeByTokenId(tokenId: string): number {
+    let removed = 0;
+    for (const [digest, entry] of this.entries) {
+      if (entry.principal.tokenId === tokenId) {
+        this.entries.delete(digest);
+        removed += 1;
+      }
+    }
+    return removed;
   }
 
   parseCookie(header: string | undefined): string | undefined {

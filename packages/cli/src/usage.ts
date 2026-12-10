@@ -1,6 +1,7 @@
 /** Command summaries printed when no command matches. */
 export const usage = [
   'backup <destination> [--db PATH] [--json] (consistent online snapshot of the database, keys, script spool, and config.json into a new directory)',
+  'tokens [list [--all] | create <name> <execute|author|operate|admin> | revoke <id>] (admin only: list, create once-shown scoped tokens, or revoke tokens and their sessions/polls immediately)',
   'report [--workflow <id>] [--since <ISO datetime>] [--until <ISO datetime>] [--limit <n>] [--tag KEY=VALUE ...] [--json] (workflow performance and cost report over time window)',
   'doctor [--live] [--json] (read-only system health and readiness check; returns non-zero on failure)',
   'triggers <read|manage> <json|@file> (schedule/event configuration; paged search/status filters and scoped counts; mutations use expectedRevision; create defaults disabled, enabled:true opts in; imports disabled; schedules alias retained)',

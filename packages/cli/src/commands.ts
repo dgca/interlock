@@ -12,6 +12,7 @@ import { runBoardCommand } from './boards.js';
 import { runProposalsCommand } from './proposals.js';
 import { runMemoryCommand } from './memory.js';
 import { runStartCommand } from './start.js';
+import { runTokensCommand } from './tokens.js';
 import { parseTags, runQuery, runsCommand } from './runsCommand.js';
 import {
   externalInputRequestSchema,
@@ -501,6 +502,8 @@ export async function runCommand(argv: string[]) {
       const { filter } = parseReportArgs(args);
       return client.report.summary.query(filter);
     }
+    case 'tokens':
+      return runTokensCommand(client, args);
     default:
       return { usage };
   }

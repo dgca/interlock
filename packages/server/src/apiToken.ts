@@ -1,9 +1,41 @@
 import { timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
+import type { AuthPrincipal } from '@interlock/core';
 import type { ConnectionConfig } from './connection.js';
 import { urlHostname } from './listenAddress.js';
 import type { SessionStore } from './sessions.js';
+
+const BOOTSTRAP_PRINCIPAL: AuthPrincipal = {
+  tokenId: 'bootstrap',
+  name: 'api-token',
+  scope: 'admin',
+};
+
+const requestPrincipals = new WeakMap<Request, AuthPrincipal>();
+const requestSignals = new WeakMap<Request, AbortSignal>();
+
+/** Records the verified principal for the current request. */
+function setRequestPrincipal(request: Request, principal: AuthPrincipal): void {
+  requestPrincipals.set(request, principal);
+}
+
+/** Reads the verified principal for the current request, if authenticated. */
+export function getRequestPrincipal(
+  request: Request,
+): AuthPrincipal | undefined {
+  return requestPrincipals.get(request);
+}
+
+/** Records a token-tracked abort signal for the current request. */
+export function setRequestSignal(request: Request, signal: AbortSignal): void {
+  requestSignals.set(request, signal);
+}
+
+/** Reads a token-tracked abort signal for the current request, if any. */
+export function getRequestSignal(request: Request): AbortSignal | undefined {
+  return requestSignals.get(request);
+}
 
 /** Parses INTERLOCK_REQUIRE_TOKEN. Unset or empty keeps the 0.2 default: not required. */
 export function parseRequireToken(value = process.env.INTERLOCK_REQUIRE_TOKEN) {
@@ -29,18 +61,54 @@ export function isLoopback(hostname: string) {
 }
 
 /** Constant-time comparison for API tokens. */
-export function verifyApiToken(
-  candidate: string | undefined,
-  token: string,
-): boolean {
+function verifyApiToken(candidate: string | undefined, token: string): boolean {
   if (!candidate) return false;
   const a = Buffer.from(candidate),
     b = Buffer.from(token);
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** Verifies either the bootstrap API token or a named access token. */
+export function verifyBearerCredential(
+  candidate: string | undefined,
+  connection: ConnectionConfig | undefined,
+  verifyNamedToken?: (candidate: string) => AuthPrincipal | undefined,
+): AuthPrincipal | undefined {
+  if (!candidate) return undefined;
+  if (connection?.token && verifyApiToken(candidate, connection.token)) {
+    return BOOTSTRAP_PRINCIPAL;
+  }
+  return verifyNamedToken?.(candidate);
+}
+
+function bearerToken(request: Request): string | undefined {
+  return /^Bearer\s+(\S+)\s*$/i.exec(
+    request.headers.get('authorization') ?? '',
+  )?.[1];
+}
+
+function authenticateRequest(
+  request: Request,
+  connection: ConnectionConfig | undefined,
+  verifyNamedToken?: (candidate: string) => AuthPrincipal | undefined,
+  { query = false } = {},
+): AuthPrincipal | undefined {
+  const fromHeader = verifyBearerCredential(
+    bearerToken(request),
+    connection,
+    verifyNamedToken,
+  );
+  if (fromHeader) return fromHeader;
+  if (!query) return undefined;
+  return verifyBearerCredential(
+    new URL(request.url).searchParams.get('token') ?? undefined,
+    connection,
+    verifyNamedToken,
+  );
+}
+
 /**
- * Whether a request presents the API token. Clients send `Authorization: Bearer`;
+ * Whether a request presents the bootstrap API token. Clients send `Authorization: Bearer`;
  * the browser event stream and the UI page link may pass `?token=` instead.
  */
 function presentsApiToken(
@@ -48,10 +116,7 @@ function presentsApiToken(
   token: string,
   { query = false } = {},
 ) {
-  const bearer = /^Bearer\s+(\S+)\s*$/i.exec(
-    request.headers.get('authorization') ?? '',
-  )?.[1];
-  if (verifyApiToken(bearer, token)) return true;
+  if (verifyApiToken(bearerToken(request), token)) return true;
   return (
     query &&
     verifyApiToken(new URL(request.url).searchParams.get('token') ?? '', token)
@@ -66,26 +131,36 @@ export function requireApiToken(
     sessions?: SessionStore;
     allowCookie?: boolean;
     isAllowedOrigin?: (origin: string) => boolean;
+    verifyNamedToken?: (candidate: string) => AuthPrincipal | undefined;
   } = {},
 ): MiddlewareHandler {
+  const recordPrincipal = (c: Context, principal: AuthPrincipal) => {
+    setRequestPrincipal(c.req.raw, principal);
+  };
   return async (c, next) => {
     if (connection?.hosted) {
-      if (
-        connection.token &&
-        presentsApiToken(c.req.raw, connection.token, { query: false })
-      ) {
+      const bearerPrincipal = authenticateRequest(
+        c.req.raw,
+        connection,
+        options.verifyNamedToken,
+        { query: false },
+      );
+      if (bearerPrincipal) {
+        recordPrincipal(c, bearerPrincipal);
         await next();
         return;
       }
       if (options.allowCookie && options.sessions) {
         const sessionId = options.sessions.parseCookie(c.req.header('cookie'));
-        if (options.sessions.verify(sessionId)) {
+        const sessionPrincipal = options.sessions.verify(sessionId);
+        if (sessionPrincipal) {
           if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
             const origin = c.req.header('origin');
             if (!origin || !options.isAllowedOrigin?.(origin)) {
               return c.json({ error: 'Missing or untrusted origin' }, 403);
             }
           }
+          recordPrincipal(c, sessionPrincipal);
           await next();
           return;
         }
@@ -99,21 +174,24 @@ export function requireApiToken(
         401,
       );
     }
-    if (
-      connection?.requireToken &&
-      !(
-        connection.token &&
-        presentsApiToken(c.req.raw, connection.token, options)
-      )
-    ) {
-      c.header('WWW-Authenticate', 'Bearer realm="interlock"');
-      return c.json(
-        {
-          error:
-            'Interlock API token required. Send Authorization: Bearer <token>. The interlock command reads the token automatically; copy HTTP client configuration from Connect with MCP, or open the UI link printed at startup.',
-        },
-        401,
+    if (connection?.requireToken) {
+      const principal = authenticateRequest(
+        c.req.raw,
+        connection,
+        options.verifyNamedToken,
+        options,
       );
+      if (!principal) {
+        c.header('WWW-Authenticate', 'Bearer realm="interlock"');
+        return c.json(
+          {
+            error:
+              'Interlock API token required. Send Authorization: Bearer <token>. The interlock command reads the token automatically; copy HTTP client configuration from Connect with MCP, or open the UI link printed at startup.',
+          },
+          401,
+        );
+      }
+      recordPrincipal(c, principal);
     }
     await next();
   };

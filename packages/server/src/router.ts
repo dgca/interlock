@@ -19,17 +19,6 @@ import {
   variableImportBindingsSchema,
   executorOperationSchema,
   executorModelsQuerySchema,
-} from '@interlock/core';
-import {
-  startersQuery,
-  importStarter,
-  starterImportSchema,
-} from './starters.js';
-import { callTool } from './toolCallProcedures.js';
-import { parseImportDocument } from '@interlock/core/importDocument';
-import { z } from 'zod';
-import { connectionResponse } from './connection.js';
-import {
   externalInputMutationSchema,
   externalInputStatusSchema,
   blankDefinition,
@@ -94,6 +83,15 @@ import {
   modelAliasReadSchema,
   modelAliasMutationSchema,
 } from '@interlock/core';
+import {
+  startersQuery,
+  importStarter,
+  starterImportSchema,
+} from './starters.js';
+import { callTool } from './toolCallProcedures.js';
+import { parseImportDocument } from '@interlock/core/importDocument';
+import { z } from 'zod';
+import { connectionResponse } from './connection.js';
 import { exportWorkflows, importWorkflows } from '@interlock/runtime/transfer';
 import { workflowSyncStatus } from '@interlock/runtime/workflowSync';
 import { workflowBundleSchema } from '@interlock/core/transfer';
@@ -111,6 +109,7 @@ import { id, inputMutation, p, t } from './trpc.js';
 import { boardTypesRouter, boardsRouter } from './boardProcedures.js';
 import { proposalsRouter } from './proposalProcedures.js';
 import { memoryRouter } from './memoryProcedures.js';
+import { tokensRouter } from './tokenProcedures.js';
 import {
   agentDraftEdit,
   createWorkflow,
@@ -134,6 +133,7 @@ const updateWorkflowInput = id.extend({
 });
 const claim = z.object({ workId: z.string(), token: z.string() });
 export const appRouter = t.router({
+  tokens: tokensRouter,
   scripts: scriptRouter,
   proposals: proposalsRouter,
   prices: pricesRouter,
@@ -255,7 +255,11 @@ export const appRouter = t.router({
       .mutation(({ ctx, input }) => ctx.engine.executors.manage(input)),
   }),
   connection: p.query(({ ctx }) =>
-    connectionResponse(ctx.connection, ctx.engine.startupSettings),
+    connectionResponse(
+      ctx.connection,
+      ctx.engine.startupSettings,
+      ctx.principal,
+    ),
   ),
   testbench: t.router({
     simulation: p

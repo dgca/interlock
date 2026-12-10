@@ -64,6 +64,7 @@ Stall monitoring: stalls
 Named pause holds: pause, pause-holds, resume
 Boards: board <view|types|save-type|save|hold|release>
 Workflow change proposals: proposals <list|get|create|approve|reject|reapply|settings>
+Access tokens: tokens [list [--all] | create <name> <execute|author|operate|admin> | revoke <id>]
 Workflow performance and cost report: report [--workflow <id>] [--since <ISO datetime>] [--until <ISO datetime>] [--limit <n>] [--tag KEY=VALUE ...] [--json]
 Report dates must be valid ISO datetimes whose rounded UTC bounds stay within years 0000 through 9999.
 System readiness check: doctor [--live] [--json]
@@ -209,6 +210,7 @@ Commands and the mcp bridge read INTERLOCK_API_TOKEN when set (useful with INTER
       'prices',
       'doctor',
       'report',
+      'tokens',
     ];
     if (!known.includes(argv[0]))
       throw new Error(`Unknown command: ${argv[0]}. Run interlock --help.`);

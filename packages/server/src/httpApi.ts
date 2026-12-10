@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { TRPCError } from '@trpc/server';
 import { ZodError, z } from 'zod';
 import {
+  AccessTokenRevokedError,
   InterlockError,
   RunStartConflict,
   boardFieldPathsSchema,
@@ -13,6 +14,8 @@ import { LauncherClientError } from '@interlock/core/launcherClient';
 import type { Engine } from '@interlock/runtime';
 import { appRouter } from './router.js';
 import type { ConnectionConfig } from './connection.js';
+import { getRequestPrincipal, getRequestSignal } from './apiToken.js';
+import { scopeAllowsProcedure } from './scopes.js';
 
 /** The supported start fields; other start options stay with MCP, tRPC and the CLI. */
 const startBody = runStartSchema
@@ -62,7 +65,13 @@ const issues = (error: ZodError) =>
 
 /** Maps shared-operation errors onto HTTP statuses; anything else is a 500. */
 function rejection(c: Context, error: unknown) {
+  if (error instanceof TRPCError && error.code === 'UNAUTHORIZED')
+    return failure(c, 401, 'unauthorized', error.message);
+  if (error instanceof TRPCError && error.code === 'FORBIDDEN')
+    return failure(c, 403, 'forbidden', error.message);
   const cause = error instanceof TRPCError ? error.cause : error;
+  if (cause instanceof AccessTokenRevokedError)
+    return failure(c, 401, 'unauthorized', cause.message);
   if (cause instanceof ZodError)
     return failure(c, 400, 'invalid_request', 'Invalid request', {
       issues: issues(cause),
@@ -86,12 +95,32 @@ export function createHttpApi(
   connection: ConnectionConfig | undefined,
 ) {
   const api = new Hono();
-  const caller = (c: Context) =>
-    appRouter.createCaller({ engine, connection, signal: c.req.raw.signal });
-  const missingRun = (c: Context) =>
-    engine.store.currentRun(c.req.param('id')!)
+  const caller = (c: Context) => {
+    const principal = getRequestPrincipal(c.req.raw);
+    const signal = getRequestSignal(c.req.raw) ?? c.req.raw.signal;
+    return appRouter.createCaller({
+      engine,
+      connection,
+      signal,
+      ...(principal ? { principal } : {}),
+    });
+  };
+  const denyScope = (c: Context, path: string) => {
+    const principal = getRequestPrincipal(c.req.raw);
+    return principal && !scopeAllowsProcedure(principal.scope, path)
+      ? failure(
+          c,
+          403,
+          'forbidden',
+          `Access token scope "${principal.scope}" cannot call ${path}.`,
+        )
+      : undefined;
+  };
+  const missingRun = (c: Context, path: string) =>
+    denyScope(c, path) ??
+    (engine.store.currentRun(c.req.param('id')!)
       ? undefined
-      : failure(c, 404, 'not_found', 'Run not found');
+      : failure(c, 404, 'not_found', 'Run not found'));
   const status = async (c: Context, id: string) => {
     const { run } = await caller(c).runs.briefing({ id, limit: 1 });
     return {
@@ -171,6 +200,8 @@ export function createHttpApi(
   });
 
   api.post('/boards', async (c) => {
+    const denied = denyScope(c, 'boards.save');
+    if (denied) return denied;
     let body: unknown;
     try {
       body = await c.req.json();
@@ -213,6 +244,8 @@ export function createHttpApi(
         'invalid_request',
         'Idempotency-Key and requestId differ; send one of them',
       );
+    const denied = denyScope(c, 'runs.startSummary');
+    if (denied) return denied;
     if (!engine.store.get('workflows', parsed.data.workflowId))
       return failure(c, 404, 'not_found', 'Workflow not found');
     try {
@@ -234,14 +267,17 @@ export function createHttpApi(
 
   api.get('/runs/:id', async (c) => {
     try {
-      return missingRun(c) ?? c.json(await status(c, c.req.param('id')));
+      return (
+        missingRun(c, 'runs.briefing') ??
+        c.json(await status(c, c.req.param('id')))
+      );
     } catch (error) {
       return rejection(c, error);
     }
   });
 
   api.get('/runs/:id/result', async (c) => {
-    const missing = missingRun(c);
+    const missing = missingRun(c, 'runs.result');
     if (missing) return missing;
     const id = c.req.param('id');
     const query = resultQuery.safeParse(c.req.query());
@@ -270,7 +306,7 @@ export function createHttpApi(
   });
 
   api.post('/runs/:id/cancel', async (c) => {
-    const missing = missingRun(c);
+    const missing = missingRun(c, 'runs.cancel');
     if (missing) return missing;
     const id = c.req.param('id');
     try {
@@ -283,14 +319,15 @@ export function createHttpApi(
 
   // The evaluation starter's Scripts: the server selects samples and records
   // a grader step's accepted output, so scripts never copy grades.
-  const missingComparison = (c: Context) =>
-    engine.store.get('comparisons', c.req.param('id')!)
+  const missingComparison = (c: Context, path: string) =>
+    denyScope(c, path) ??
+    (engine.store.get('comparisons', c.req.param('id')!)
       ? undefined
-      : failure(c, 404, 'not_found', 'Comparison not found');
+      : failure(c, 404, 'not_found', 'Comparison not found'));
   api.get('/comparisons/:id/evaluation-plan', async (c) => {
     try {
       return (
-        missingComparison(c) ??
+        missingComparison(c, 'testbench.evaluationPlan') ??
         c.json(
           await caller(c).testbench.evaluationPlan({
             id: c.req.param('id'),
@@ -303,7 +340,7 @@ export function createHttpApi(
     }
   });
   api.post('/comparisons/:id/judgments', async (c) => {
-    const missing = missingComparison(c);
+    const missing = missingComparison(c, 'testbench.recordEvaluation');
     if (missing) return missing;
     let body: unknown;
     try {

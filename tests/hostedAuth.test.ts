@@ -128,7 +128,10 @@ describe('hosted mode authentication and sessions', () => {
       );
       expect(signIn.status).toBe(200);
       expect(signIn.headers.get('cache-control')).toBe('no-store');
-      expect(await signIn.json()).toEqual({ signedIn: true });
+      expect(await signIn.json()).toEqual({
+        signedIn: true,
+        principal: { name: 'api-token', scope: 'admin' },
+      });
 
       const setCookie = signIn.headers.get('set-cookie');
       expect(setCookie).toBeTruthy();
@@ -149,8 +152,14 @@ describe('hosted mode authentication and sessions', () => {
       expect(signedIn.status).toBe(200);
       expect(signedIn.headers.get('cache-control')).toBe('no-store');
       const sessionBody = (await signedIn.json()) as Record<string, unknown>;
-      expect(sessionBody).toEqual({ signedIn: true });
-      expect(Object.keys(sessionBody)).toEqual(['signedIn']);
+      expect(sessionBody).toEqual({
+        signedIn: true,
+        principal: { name: 'api-token', scope: 'admin' },
+      });
+      expect(Object.keys(sessionBody).sort()).toEqual([
+        'principal',
+        'signedIn',
+      ]);
     } finally {
       fixture.close();
     }

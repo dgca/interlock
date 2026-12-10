@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  AccessTokenRevokedError,
   agentTools,
   assertContract,
   InterlockError,
@@ -242,6 +243,8 @@ export class ToolCalls {
         signal?.addEventListener('abort', finish, { once: true });
         if (done() || signal?.aborted) finish();
       });
+    if (signal?.aborted && signal.reason instanceof AccessTokenRevokedError)
+      throw signal.reason;
     return this.describe(runId, work);
   }
 
