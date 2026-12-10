@@ -1,0 +1,34 @@
+services:
+  interlock:
+    build: .
+    restart: unless-stopped
+    environment:
+      INTERLOCK_HOST: 0.0.0.0
+      INTERLOCK_PORT: 4310
+      INTERLOCK_DATA_DIR: /data
+      INTERLOCK_PUBLIC_URL: ${INTERLOCK_PUBLIC_URL:-https://interlock.localhost:8443}
+    volumes:
+      - interlock-data:/data
+    # Keep the engine off the host network; all external traffic enters through Caddy.
+    expose:
+      - '4310'
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      interlock:
+        condition: service_healthy
+    environment:
+      INTERLOCK_PUBLIC_URL: ${INTERLOCK_PUBLIC_URL:-https://interlock.localhost:8443}
+    ports:
+      - '${INTERLOCK_HTTPS_PORT:-8443}:${INTERLOCK_HTTPS_PORT:-8443}'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  interlock-data:
+  caddy-data:
+  caddy-config:

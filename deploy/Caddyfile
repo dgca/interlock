@@ -1,0 +1,12 @@
+{
+	auto_https disable_redirects
+}
+
+{$INTERLOCK_PUBLIC_URL:https://interlock.localhost:8443} {
+	tls internal
+
+	reverse_proxy interlock:4310 {
+		# Keep Server-Sent Events (/events) unbuffered.
+		flush_interval -1
+	}
+}

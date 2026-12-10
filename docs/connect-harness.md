@@ -19,7 +19,7 @@ An embedded host can hide these connection controls through [UI configuration](e
 
 Use Streamable HTTP at `http://127.0.0.1:4310/mcp`. The UI, engine, and MCP tools run in the same process and package version. After upgrading, restart Interlock at the same address and reconnect your client if needed. Keep the existing URL configuration; no separate bridge installation is needed.
 
-For a custom address or port, copy the URL from the connection dialog. HTTP snippets use the configured `publicUrl` when set; in hosted mode, **Connect with MCP** displays a token placeholder instead of embedding the secret in the page. Legacy stdio uses the internal URL. Browser sign-in and remote client authentication (`INTERLOCK_API_TOKEN`) are implemented; hosted hardening (safety defaults and hiding local-only UI) and container packaging remain before hosted use is fully supported.
+For a custom address or port, copy the URL from the connection dialog. HTTP snippets use the configured `publicUrl` when set; in hosted mode, **Connect with MCP** displays a token placeholder instead of embedding the secret in the page and omits local stdio configuration. Legacy stdio uses the internal URL in local mode. See [Self-hosting](hosting.md) for container and TLS reverse proxy setup.
 
 ## API token
 

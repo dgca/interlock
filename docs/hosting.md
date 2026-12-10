@@ -1,0 +1,98 @@
+---
+title: Self-hosting
+description: Run Interlock in a container behind a TLS reverse proxy, sign in from any browser, connect remote agents, and back up your volume.
+---
+
+# Self-hosting Interlock
+
+Run Interlock in a container behind a TLS-terminating reverse proxy so schedules, timers, triggers, Scripts, and Fetch steps keep running while your laptop is closed, and connect your browser, CLI, and MCP harnesses from elsewhere.
+
+Interlock is a single-user, single-engine service backed by SQLite on one persistent volume. See [Security](https://github.com/dgca/interlock/blob/main/docs/security.md) for the exact boundaries of local mode and hosted mode.
+
+## Quick start with Docker Compose
+
+The repository includes a multi-arch (`amd64` and `arm64`) `Dockerfile` and a local `compose.yaml` + `deploy/Caddyfile` stack that runs Interlock behind Caddy with HTTPS on port `8443` and keeps the engine's plain HTTP port (`4310`) off the host network.
+
+```sh
+docker compose up -d --build
+```
+
+1. **Read the generated API token** from the persistent volume (never commit or share it):
+
+   ```sh
+   docker compose exec interlock cat /data/keys/api-token
+   ```
+
+2. **Open Interlock in your browser** at `https://interlock.localhost:8443` and sign in with the API token.
+   - `compose.yaml` uses Caddy's internal CA (`tls internal`) for local testing. Accept the self-signed certificate in your browser, or export Caddy's root certificate with `docker compose exec caddy cat /data/caddy/pki/authorities/local/root.crt`.
+   - For a real server with a public domain, point your own TLS-terminating reverse proxy (Caddy with public ACME, Nginx, Traefik, or a tunnel) at `interlock:4310`, set `INTERLOCK_PUBLIC_URL=https://interlock.example.com`, and ensure your proxy does not buffer Server-Sent Events on `/events`.
+
+3. **Check instance health** inside the container:
+
+   ```sh
+   docker compose exec interlock interlock doctor
+   ```
+
+## Connect remote agents and the CLI
+
+### Remote MCP clients (Codex, Claude Code, OpenCode)
+
+After signing in, open **Connect with MCP** in the sidebar. In hosted mode, the dialog shows Streamable HTTP configuration using your `publicUrl` (for example `https://interlock.localhost:8443/mcp`) and a `<YOUR_INTERLOCK_API_TOKEN>` placeholder. Replace the placeholder with your API token.
+
+Agents connect outbound over HTTPS to `/mcp` (or `/mcp/execute`, `/mcp/author`, `/mcp/operate`) and work against repositories on your own machine—no inbound ports are needed on your laptop.
+
+### Remote CLI and `interlock mcp`
+
+Set `INTERLOCK_URL` and `INTERLOCK_API_TOKEN` on your workstation:
+
+```sh
+export INTERLOCK_URL=https://interlock.example.com
+export INTERLOCK_API_TOKEN="<your-api-token>"
+interlock workflows
+```
+
+Use the same two variables if a harness connects through the stdio bridge (`interlock mcp`).
+
+## Operator configuration and safety defaults
+
+In hosted mode (any non-loopback `host` or non-loopback `publicUrl`), Interlock automatically enables three safety defaults:
+
+| Setting                      | Env var                                   | Hosted default | Effect                                                                                                                                                                                |
+| ---------------------------- | ----------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enforceMinimalScriptEnv`    | `INTERLOCK_ENFORCE_MINIMAL_SCRIPT_ENV`    | `true`         | Forces `minimal` server environment on every Script node, polling Wait Script check, and workspace hook.                                                                              |
+| `requireAgentScriptApproval` | `INTERLOCK_REQUIRE_AGENT_SCRIPT_APPROVAL` | `true`         | Enforces `imports_and_agents` Script approval (read-only to UI, API, MCP, and CLI).                                                                                                   |
+| `blockPrivateFetch`          | `INTERLOCK_BLOCK_PRIVATE_FETCH`           | `true`         | Blocks loopback, private, and link-local (`169.254.0.0/16`, `fe80::/10`, plus IPv4-mapped IPv6) targets and disables HTTP redirects on every Fetch step and polling Wait Fetch check. |
+
+To relax one individually, add a `/data/config.json` file on the volume (or set its `INTERLOCK_*` environment variable to `false`) and restart the container:
+
+```json
+{
+  "blockPrivateFetch": false
+}
+```
+
+```sh
+docker compose restart interlock
+```
+
+No UI, API, or MCP call can change operator config settings. See [Operator config file](cli.md#operator-config-file) for every supported key.
+
+## Back up and restore
+
+Create a consistent online snapshot while the container is running (includes `interlock.db` via `VACUUM INTO`, `keys/`, `script-spool/`, and `config.json`):
+
+```sh
+docker compose exec interlock interlock backup /tmp/interlock-snapshot
+docker compose cp interlock:/tmp/interlock-snapshot ./interlock-snapshot
+docker compose exec interlock rm -rf /tmp/interlock-snapshot
+```
+
+To restore onto a fresh volume, stop `interlock`, copy the snapshot contents into the empty `/data` volume preserving `0700`/`0600` permissions, and start `interlock` again. See [Restore an instance backup](upgrading.md#restore-an-instance-backup).
+
+## Container details
+
+- **State location:** All state lives under `INTERLOCK_DATA_DIR=/data` (`interlock.db`, `keys/`, `script-spool/`, `workspaces/`, `logs/`, and optional `config.json`).
+- **Shutdown & recovery:** `SIGTERM` triggers clean shutdown; active runs resume from SQLite on restart.
+- **Health check:** `GET /health` returns `{"ok":true}` without authentication and is wired into the image's `HEALTHCHECK`.
+- **Event stream:** `/events` sends 15-second keep-alive heartbeats; configure proxies with unbuffered streaming (`flush_interval -1` in Caddy, `proxy_buffering off` in Nginx).
+- **Private networks without HTTPS:** If a VPN provides transport encryption and you intentionally use an `http://` non-loopback `publicUrl`, set `INTERLOCK_ALLOW_INSECURE_PUBLIC_URL=true` (`doctor` will show a warning; the API token remains required).
