@@ -7,6 +7,7 @@ import {
   FileText,
   Settings2,
   KeyRound,
+  Shield,
   Stethoscope,
   BarChart2,
   Zap,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { VERSION } from '@interlock/core/version';
 import { Link } from 'react-router';
+import type { SessionPrincipal } from '../../lib/auth';
 import { paths } from '../../routes/paths';
 import styles from './Sidebar.module.css';
 export type AttentionFailure = {
@@ -32,6 +34,8 @@ export function Sidebar({
   connectionError,
   engineHost,
   hosted,
+  showTokens,
+  principal,
   onConnect,
   onSignOut,
   compactAt960,
@@ -45,6 +49,7 @@ export function Sidebar({
     | 'prompts'
     | 'variables'
     | 'harnesses'
+    | 'tokens'
     | 'diagnostics';
   attentionCount?: number;
   attentionFailures: AttentionFailure[];
@@ -52,6 +57,8 @@ export function Sidebar({
   connectionError: boolean;
   engineHost?: string;
   hosted?: boolean;
+  showTokens?: boolean;
+  principal?: SessionPrincipal;
   onConnect?: () => void;
   onSignOut?: () => void;
   compactAt960?: boolean;
@@ -172,28 +179,62 @@ export function Sidebar({
       )}
       <div className={styles.utilities}>
         <nav aria-label="Utilities" className={styles.utilityNavigation}>
+          {showTokens && (
+            <Link
+              to={paths.tokens}
+              className={page === 'tokens' ? styles.active : ''}
+              title={compactAt960 ? 'Tokens' : undefined}
+              aria-current={page === 'tokens' ? 'page' : undefined}
+              aria-label="Tokens"
+            >
+              <Shield size={16} />
+              <span className={styles.navLabel}>Tokens</span>
+            </Link>
+          )}
           <Link
             to={paths.diagnostics}
             className={page === 'diagnostics' ? styles.active : ''}
+            title={compactAt960 ? 'Diagnostics' : undefined}
             aria-current={page === 'diagnostics' ? 'page' : undefined}
             aria-label="Diagnostics"
           >
             <Stethoscope size={16} />
             <span className={styles.navLabel}>Diagnostics</span>
           </Link>
-          {onSignOut && (
-            <button
-              type="button"
-              className={styles.signOut}
-              onClick={onSignOut}
-              title={compactAt960 ? 'Sign out' : undefined}
-              aria-label="Sign out"
-            >
-              <LogOut size={16} />
-              <span className={styles.navLabel}>Sign out</span>
-            </button>
-          )}
         </nav>
+        {(principal || onSignOut) && (
+          <div className={styles.session}>
+            {principal && (
+              <div
+                className={styles.principal}
+                aria-label={`Signed in as ${principal.name} (${principal.scope})`}
+                title={`${principal.name} (${principal.scope})`}
+              >
+                <span className={styles.principalName}>{principal.name}</span>
+                <Badge
+                  variant="light"
+                  color="gray"
+                  size="xs"
+                  className={styles.principalScope}
+                >
+                  {principal.scope}
+                </Badge>
+              </div>
+            )}
+            {onSignOut && (
+              <button
+                type="button"
+                className={styles.signOut}
+                onClick={onSignOut}
+                title={compactAt960 ? 'Sign out' : undefined}
+                aria-label="Sign out"
+              >
+                <LogOut size={16} />
+                <span className={styles.navLabel}>Sign out</span>
+              </button>
+            )}
+          </div>
+        )}
         {onConnect && (
           <button className={styles.connect} onClick={onConnect}>
             Connect with MCP <ArrowUpRight size={12} />

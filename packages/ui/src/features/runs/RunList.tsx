@@ -42,6 +42,7 @@ import { runDisplayStatus, runProjectionText } from './runProjectionText';
 import { useId, useRef, useState, type MouseEventHandler } from 'react';
 import { Link } from 'react-router';
 import { paths } from '../../routes/paths';
+import { useHostedPrincipal } from '../../lib/auth';
 import { trpc, useQuery } from '../../lib/query';
 import { HistoryCleanupDialog } from './HistoryCleanupDialog';
 import { RetentionSettingsDialog } from './RetentionSettings';
@@ -163,8 +164,17 @@ export function RunList({
     ),
   );
   const page = runs.data;
-  const sync = useWorkflowSyncAlerts(workflowId);
-  const memory = useMemoryReviews(workflowId);
+  const principal = useHostedPrincipal();
+  const sync = useWorkflowSyncAlerts(workflowId, {
+    enabled: !principal || principal.scope === 'admin',
+  });
+  const memory = useMemoryReviews(workflowId, {
+    enabled:
+      !principal ||
+      principal.scope === 'author' ||
+      principal.scope === 'operate' ||
+      principal.scope === 'admin',
+  });
   const read = workspaceRead('runs', runs, tagFilterTrigger);
   const counts = page?.counts;
   const filtered = Object.keys(selectedTags ?? {}).length > 0;
@@ -353,6 +363,7 @@ export function RunList({
                       timeZoneName: 'short',
                     })}
                   </small>
+                  {r.startedBy && <small>by {r.startedBy}</small>}
                 </span>
                 <span className={classes.steps}>{r.executionCount}</span>
               </ListTableRow>

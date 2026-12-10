@@ -70,6 +70,31 @@
 .utilityNavigation {
   margin-bottom: 8px;
 }
+.session {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.principal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  min-width: 0;
+}
+.principalName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.principalScope {
+  flex-shrink: 0;
+}
 .connect {
   background: none;
   border: 0;
@@ -191,8 +216,24 @@
     gap: 4px;
     margin: 0;
   }
+  .sidebar .session {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .sidebar .principal {
+    padding: 4px;
+    gap: 5px;
+    font-size: 11px;
+  }
+  .sidebar .principalName {
+    max-width: 110px;
+  }
   .sidebar .utilityNavigation a,
-  .sidebar .utilityNavigation .signOut {
+  .sidebar .signOut {
     flex-direction: row;
     min-height: 36px;
     width: auto;
@@ -230,7 +271,8 @@
     font-size: 0;
     gap: 0;
   }
-  .sidebar[data-compact] :is(.version, .navLabel, .connect, footer div) {
+  .sidebar[data-compact]
+    :is(.version, .navLabel, .principal, .connect, footer div) {
     display: none;
   }
   .sidebar[data-compact] nav a,

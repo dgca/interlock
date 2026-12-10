@@ -19,6 +19,7 @@ import { isHostedMode } from './lib/apiToken';
 import {
   fetchAuthSession,
   notifyUnauthorized,
+  useHostedPrincipal,
   useHostedSignOut,
 } from './lib/auth';
 import type { Action } from './lib/useActionFeedback';
@@ -67,6 +68,7 @@ export type AppContext = {
 export function App() {
   const features = useUiFeatures();
   const onSignOut = useHostedSignOut();
+  const principal = useHostedPrincipal();
   const navigate = useNavigate();
   const workflowMatch = useMatch('/workflows/:workflowId');
   const runMatch = useMatch('/runs/*');
@@ -76,58 +78,89 @@ export function App() {
   const promptMatch = useMatch('/prompts/*');
   const variableMatch = useMatch('/variables/*');
   const harnessMatch = useMatch({ path: paths.harnesses, end: false });
+  const tokensMatch = useMatch('/settings/tokens');
   const diagnosticsMatch = useMatch('/settings/diagnostics');
   const reportMatch = useMatch('/report');
   const page = boardMatch
     ? 'boards'
     : automationMatch
       ? 'automations'
-      : diagnosticsMatch
-        ? 'diagnostics'
-        : reportMatch
-          ? 'report'
-          : harnessMatch
-            ? 'harnesses'
-            : variableMatch
-              ? 'variables'
-              : promptMatch
-                ? 'prompts'
-                : runMatch
-                  ? 'runs'
-                  : 'workflows';
+      : tokensMatch
+        ? 'tokens'
+        : diagnosticsMatch
+          ? 'diagnostics'
+          : reportMatch
+            ? 'report'
+            : harnessMatch
+              ? 'harnesses'
+              : variableMatch
+                ? 'variables'
+                : promptMatch
+                  ? 'prompts'
+                  : runMatch
+                    ? 'runs'
+                    : 'workflows';
   const queryClient = useQueryClient();
+  const canReadRequests =
+    !principal || principal.scope === 'operate' || principal.scope === 'admin';
+  const canReadTriggers =
+    !principal ||
+    principal.scope === 'author' ||
+    principal.scope === 'operate' ||
+    principal.scope === 'admin';
+  const canReadSyncAlerts = !principal || principal.scope === 'admin';
+  const canReadMemoryReviews =
+    !principal ||
+    principal.scope === 'author' ||
+    principal.scope === 'operate' ||
+    principal.scope === 'admin';
   const attentionQuery = useQuery(
-    trpc.requests.list.queryOptions({ limit: 1 }),
+    trpc.requests.list.queryOptions({ limit: 1 }, { enabled: canReadRequests }),
   );
   const scheduleQuery = useQuery(
-    trpc.triggers.attention.queryOptions({ limit: 1 }),
+    trpc.triggers.attention.queryOptions(
+      { limit: 1 },
+      { enabled: canReadTriggers },
+    ),
   );
   const connectionQuery = useQuery({
     ...trpc.connection.queryOptions(),
     meta: { engineRefresh: false },
   });
-  const syncAlerts = useWorkflowSyncAlerts();
-  const memoryReviews = useMemoryReviews();
-  const attentionCount =
-    attentionQuery.data && scheduleQuery.data
-      ? attentionQuery.data.total +
-        scheduleQuery.data.total +
-        syncAlerts.items.length +
-        memoryReviews.total
-      : undefined;
+  const syncAlerts = useWorkflowSyncAlerts(undefined, {
+    enabled: canReadSyncAlerts,
+  });
+  const memoryReviews = useMemoryReviews(undefined, {
+    enabled: canReadMemoryReviews,
+  });
+  const hasAttentionSources = canReadRequests || canReadTriggers;
+  const attentionReady =
+    hasAttentionSources &&
+    (!canReadRequests || Boolean(attentionQuery.data)) &&
+    (!canReadTriggers || Boolean(scheduleQuery.data));
+  const attentionCount = attentionReady
+    ? (canReadRequests ? (attentionQuery.data?.total ?? 0) : 0) +
+      (canReadTriggers ? (scheduleQuery.data?.total ?? 0) : 0) +
+      syncAlerts.items.length +
+      memoryReviews.total
+    : undefined;
   const attentionFailures: AttentionFailure[] = [];
-  if (attentionQuery.error)
+  if (canReadRequests && attentionQuery.error)
     attentionFailures.push({
       source: 'requests',
       retrying: attentionQuery.isFetching,
       retry: () => void attentionQuery.refetch({ cancelRefetch: false }),
     });
-  if (scheduleQuery.error)
+  if (canReadTriggers && scheduleQuery.error)
     attentionFailures.push({
       source: 'automations',
       retrying: scheduleQuery.isFetching,
       retry: () => void scheduleQuery.refetch({ cancelRefetch: false }),
     });
+  const showTokens = Boolean(
+    (connectionQuery.data?.hosted || connectionQuery.data?.requireToken) &&
+    (!principal || principal.scope === 'admin'),
+  );
   const engineHost = connectionQuery.data
     ? new URL(connectionQuery.data.engineUrl).host
     : undefined;
@@ -233,7 +266,7 @@ export function App() {
         resetPolling();
         if (isHostedMode) {
           void fetchAuthSession()
-            .then((signedIn) => {
+            .then(({ signedIn }) => {
               if (mounted && !signedIn) notifyUnauthorized();
             })
             .catch(() => {});
@@ -372,6 +405,8 @@ export function App() {
           connectionError={Boolean(connectionQuery.error)}
           engineHost={engineHost}
           hosted={isHostedMode}
+          showTokens={showTokens}
+          principal={principal}
         />
         <main className="main">
           {feedback && (

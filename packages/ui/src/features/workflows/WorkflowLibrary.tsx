@@ -147,7 +147,9 @@ export function WorkflowLibrary({
                     childCount
                       ? `${childCount} ${childCount === 1 ? 'child' : 'children'}`
                       : '',
-                    w.latestVersion ? `v${w.latestVersion}` : 'Unpublished',
+                    w.latestVersion
+                      ? `v${w.latestVersion}${w.latestPublishedBy ? ` by ${w.latestPublishedBy}` : ''}`
+                      : 'Unpublished',
                   ]
                     .filter(Boolean)
                     .join(' · ')}

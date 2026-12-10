@@ -21,6 +21,7 @@ export type WorkflowCatalogEntry = Pick<
   | 'boardId'
   | 'ownerWorkflowId'
   | 'latestVersion'
+  | 'latestPublishedBy'
 > & {
   nodeCount: number;
   stepCount: number;
@@ -35,6 +36,7 @@ export function workflowCatalogEntry(workflow: Workflow): WorkflowCatalogEntry {
     boardId,
     ownerWorkflowId,
     latestVersion,
+    latestPublishedBy,
     draft,
   } = workflow;
   return {
@@ -45,6 +47,7 @@ export function workflowCatalogEntry(workflow: Workflow): WorkflowCatalogEntry {
     boardId,
     ownerWorkflowId: ownerWorkflowId ?? null,
     latestVersion,
+    ...(latestPublishedBy ? { latestPublishedBy } : {}),
     nodeCount: draft.nodes.length,
     stepCount: draft.nodes.filter(
       ({ kind }) => kind !== 'entry' && kind !== 'exit',

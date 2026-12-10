@@ -84,6 +84,7 @@ export function runSummaries(
       json_extract(r.value, '$.externalTask') AS externalTask,
       json_extract(r.value, '$.tags') AS tags,
       json_extract(r.value, '$.startRequestId') AS startRequestId,
+      json_extract(r.value, '$.startedBy') AS startedBy,
       r.execution_count AS executionCount,
       CASE WHEN json_extract(r.value, '$.parentMode') = 'detached' THEN
         (SELECT json_extract(parent.value, '$.workflowName') FROM run_metadata parent WHERE parent.id = r.parent_id)
@@ -128,6 +129,7 @@ export function runSummaries(
       externalTask,
       tags,
       startRequestId,
+      startedBy,
       title,
       waitReason,
       ...row
@@ -147,6 +149,7 @@ export function runSummaries(
         : { externalTask: JSON.parse(externalTask) }),
       ...(tags === null ? {} : { tags: JSON.parse(tags) }),
       ...(startRequestId === null ? {} : { startRequestId }),
+      ...(startedBy === null ? {} : { startedBy }),
       ...(title === null ? {} : { title }),
     }),
   );

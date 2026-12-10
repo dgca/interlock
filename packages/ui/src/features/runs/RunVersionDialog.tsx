@@ -39,7 +39,9 @@ export function RunVersionDialog({
   returnFocusTo?: () => HTMLElement | null;
 }) {
   const [data, setData] = useState<VersionState>();
-  const [versions, setVersions] = useState<number[]>([]);
+  const [versions, setVersions] = useState<
+    { version: number; publishedBy?: string }[]
+  >([]);
   const [policy, setPolicy] = useState<RunVersionPolicy>('pinned');
   const [version, setVersion] = useState('');
   const [recapturePrompts, setRecapturePrompts] = useState(false);
@@ -61,7 +63,12 @@ export function RunVersionDialog({
         if (!current) return;
         setData(state);
         setPolicy(state.policy);
-        setVersions(published.map((entry) => entry.version));
+        setVersions(
+          published.map((entry) => ({
+            version: entry.version,
+            publishedBy: entry.publishedBy,
+          })),
+        );
       },
       (e) => {
         if (current) setError(errorMessage(e));
@@ -85,7 +92,12 @@ export function RunVersionDialog({
       setBusy(false);
     }
   };
-  const newer = versions.filter((entry) => entry > (data?.version ?? 0));
+  const currentVersion = versions.find(
+    (entry) => entry.version === data?.version,
+  );
+  const newer = versions.filter(
+    (entry) => entry.version > (data?.version ?? 0),
+  );
   return (
     <Modal
       title="Run version"
@@ -99,7 +111,12 @@ export function RunVersionDialog({
           {data ? (
             <>
               <Stack gap="sm">
-                <Text size="sm">Bound to version {data.version}</Text>
+                <Text size="sm">
+                  Bound to version {data.version}
+                  {currentVersion?.publishedBy
+                    ? ` · published by ${currentVersion.publishedBy}`
+                    : ''}
+                </Text>
                 <NativeSelect
                   data-autofocus
                   label="Version policy"
@@ -176,8 +193,11 @@ export function RunVersionDialog({
                           : 'No newer published version'}
                       </option>
                       {[...newer].reverse().map((entry) => (
-                        <option key={entry} value={entry}>
-                          Version {entry}
+                        <option key={entry.version} value={entry.version}>
+                          Version {entry.version}
+                          {entry.publishedBy
+                            ? ` (by ${entry.publishedBy})`
+                            : ''}
                         </option>
                       ))}
                     </NativeSelect>

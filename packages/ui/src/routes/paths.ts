@@ -97,6 +97,7 @@ export const paths = {
   workflowReport: (id: string) =>
     `/workflows/${encodeURIComponent(id)}?view=report`,
   diagnostics: '/settings/diagnostics',
+  tokens: '/settings/tokens',
   harnesses: '/settings/ai',
   integrationNew: '/settings/ai/integrations/-/new',
   integration: (id: string) =>

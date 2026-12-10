@@ -470,17 +470,21 @@ export class WorkflowAuthoring {
       return copy;
     });
   }
-  publish(id: string | string[], cascade = false) {
+  publish(id: string | string[], cascade = false, publishedBy?: string) {
     const published = publishObserver(this.store)?.publishing();
-    const result = this.publishTargets(id, cascade);
+    const result = this.publishTargets(id, cascade, publishedBy);
     published?.();
     return result;
   }
-  private publishTargets(id: string | string[], cascade: boolean) {
+  private publishTargets(
+    id: string | string[],
+    cascade: boolean,
+    publishedBy?: string,
+  ) {
     const targetIds = Array.isArray(id) ? id : [id];
     return this.store.transaction(() => {
       if (!cascade && targetIds.length === 1)
-        return this.publishVersion(targetIds[0]);
+        return this.publishVersion(targetIds[0], publishedBy);
       const workflows = this.store.workflows();
       const definitions = new Map(
         workflows.map((w) => [
@@ -550,12 +554,12 @@ export class WorkflowAuthoring {
             this.store.put('workflows', w);
           }
         }
-        this.publishVersion(workflowId);
+        this.publishVersion(workflowId, publishedBy);
       }
       return this.workflow(targetIds[targetIds.length - 1]);
     });
   }
-  private publishVersion(id: string) {
+  private publishVersion(id: string, publishedBy?: string) {
     const w = this.workflow(id);
     const definition = validateDefinition(this.describeWorkflow(w).draft);
     for (const reference of variableReferences(definition))
@@ -580,12 +584,15 @@ export class WorkflowAuthoring {
         )
       : undefined;
     w.latestVersion++;
+    if (publishedBy) w.latestPublishedBy = publishedBy;
+    else delete w.latestPublishedBy;
     w.updatedAt = now();
     this.store.version({
       workflowId: id,
       version: w.latestVersion,
       definition,
       ...(pinnedPromptRevisions ? { pinnedPromptRevisions } : {}),
+      ...(publishedBy ? { publishedBy } : {}),
       createdAt: now(),
     });
     this.store.put('workflows', w);

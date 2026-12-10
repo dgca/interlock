@@ -5,11 +5,18 @@ import { trpc, useQuery } from '../../lib/query';
 import { paths } from '../../routes/paths';
 
 /** Workflow memory notes waiting for review, library-wide or for one workflow. */
-export function useMemoryReviews(workflowId?: string) {
+export function useMemoryReviews(
+  workflowId?: string,
+  options?: { enabled?: boolean },
+) {
+  const enabled = options?.enabled ?? true;
   const query = useQuery(
-    trpc.memory.read.queryOptions({ action: 'reviews', workflowId }),
+    trpc.memory.read.queryOptions(
+      { action: 'reviews', workflowId },
+      { enabled },
+    ),
   );
-  const data = query.data as MemoryReviews | undefined;
+  const data = enabled ? (query.data as MemoryReviews | undefined) : undefined;
   const total = data?.total ?? 0;
   // A tab count is shown only when notes wait for review.
   return { items: data?.items ?? [], total, count: total || undefined };

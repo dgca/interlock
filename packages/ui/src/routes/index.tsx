@@ -121,6 +121,11 @@ const Diagnostics = lazy(() =>
     default: m.Diagnostics,
   })),
 );
+const Tokens = lazy(() =>
+  import('../features/tokens/Tokens').then((m) => ({
+    default: m.Tokens,
+  })),
+);
 const WorkflowReportView = lazy(() =>
   import('../features/report/WorkflowReportView').then((m) => ({
     default: m.WorkflowReportView,
@@ -203,6 +208,14 @@ function DiagnosticsRoute() {
   return (
     <Suspense fallback={<DiagnosticsPageSkeleton />}>
       <Diagnostics />
+    </Suspense>
+  );
+}
+
+function TokensRoute() {
+  return (
+    <Suspense fallback={<RouteLoading label="Loading access tokens…" />}>
+      <Tokens />
     </Suspense>
   );
 }
@@ -725,6 +738,7 @@ export const routes: RouteObject[] = [
       },
       { path: 'settings/harnesses', Component: LegacyHarnessesRoute },
       { path: 'settings/diagnostics', Component: DiagnosticsRoute },
+      { path: 'settings/tokens', Component: TokensRoute },
       {
         path: 'diagnostics',
         Component: () => <Navigate to="/settings/diagnostics" replace />,

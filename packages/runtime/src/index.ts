@@ -802,8 +802,8 @@ export class Engine {
   clone(id: string) {
     return this.authoring.clone(id);
   }
-  publish(id: string | string[], cascade = false) {
-    return this.authoring.publish(id, cascade);
+  publish(id: string | string[], cascade = false, publishedBy?: string) {
+    return this.authoring.publish(id, cascade, publishedBy);
   }
   private newRun(...args: Parameters<RunCreation['newRun']>) {
     return this.creation.newRun(...args);
@@ -813,7 +813,7 @@ export class Engine {
     input: Json,
     version?: number,
     budget?: BudgetPolicy,
-    options?: RunStartOptions,
+    options?: RunStartOptions & { startedBy?: string },
   ) {
     return this.startCosts.attach(
       workflowId,
@@ -826,7 +826,7 @@ export class Engine {
     version?: number,
     limit = 20,
     budget?: BudgetPolicy,
-    options?: RunStartOptions,
+    options?: RunStartOptions & { startedBy?: string },
   ) {
     const bounded = continuationLimitSchema.parse(limit);
     return this.startCosts.attach(

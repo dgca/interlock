@@ -529,7 +529,7 @@ export const appRouter = t.router({
       .input(id.extend({ cascade: z.boolean().optional() }))
       .mutation(({ ctx, input }) =>
         ctx.engine.authoringSummary(
-          ctx.engine.publish(input.id, input.cascade),
+          ctx.engine.publish(input.id, input.cascade, ctx.principal?.name),
         ),
       ),
     create: p
@@ -637,7 +637,7 @@ export const appRouter = t.router({
       .input(id.extend({ cascade: z.boolean().optional() }))
       .mutation(({ ctx, input }) =>
         ctx.engine.describeWorkflow(
-          ctx.engine.publish(input.id, input.cascade),
+          ctx.engine.publish(input.id, input.cascade, ctx.principal?.name),
         ),
       ),
     versions: p.input(id).query(({ ctx, input }) => {
@@ -710,14 +710,10 @@ export const appRouter = t.router({
           ctx,
           input: { workflowId, input, version, limit, budget, ...options },
         }) =>
-          ctx.engine.startSummary(
-            workflowId,
-            input,
-            version,
-            limit,
-            budget,
-            options,
-          ),
+          ctx.engine.startSummary(workflowId, input, version, limit, budget, {
+            ...options,
+            startedBy: ctx.principal?.name,
+          }),
       ),
     briefing: p
       .input(briefingQuerySchema)
@@ -774,7 +770,10 @@ export const appRouter = t.router({
       .input(runStartSchema)
       .mutation(
         ({ ctx, input: { workflowId, input, version, budget, ...options } }) =>
-          ctx.engine.start(workflowId, input, version, budget, options),
+          ctx.engine.start(workflowId, input, version, budget, {
+            ...options,
+            startedBy: ctx.principal?.name,
+          }),
       ),
     previewCancellation: p
       .input(previewRunCancellationSchema)

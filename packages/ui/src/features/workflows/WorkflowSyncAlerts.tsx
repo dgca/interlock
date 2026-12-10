@@ -9,15 +9,20 @@ export interface WorkflowSyncAlert {
 }
 
 /** Files in the repository sync folder that changed nothing; empty when sync is off. */
-export function useWorkflowSyncAlerts(workflowId?: string) {
+export function useWorkflowSyncAlerts(
+  workflowId?: string,
+  options?: { enabled?: boolean },
+) {
+  const enabled = options?.enabled ?? true;
   const result = useQuery({
     ...trpc.system.workflowSync.queryOptions(),
+    enabled,
     // Folder changes raise no engine events, so this read polls on its own
     // while sync is on and stays out of the engine refresh cycle.
     meta: { engineRefresh: false },
-    refetchInterval: (query) => (query.state.data ? 5000 : false),
+    refetchInterval: (query) => (enabled && query.state.data ? 5000 : false),
   });
-  const status = result.data;
+  const status = enabled ? result.data : undefined;
   return {
     folder: status?.folder,
     items: (status?.items ?? []).filter(
