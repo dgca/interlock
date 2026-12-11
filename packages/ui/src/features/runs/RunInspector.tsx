@@ -600,6 +600,7 @@ export function RunInspector({
               <span>{run.workflowName}</span>
             )}
             <span>Version {run.version}</span>
+            {run.startedBy && <span>Started by {run.startedBy}</span>}
             <ExternalTaskLink task={run.externalTask} />
             <StatusBadge status={runDisplayStatus(run)} />
             <ComparisonContext comparison={run.comparison} />

@@ -1,0 +1,70 @@
+.nameCell {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.revokedName {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.date {
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.actionGroup {
+  justify-content: flex-end;
+}
+
+.revokedStatus {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.revokedDate {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.scopeList {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.secretRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.secretInput {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control, 6px);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.secretInput:focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: 2px;
+}

@@ -381,65 +381,38 @@ export type WorkflowImportResult = {
   boardSetup?: BoardImportResult;
 };
 
+type ImportWorkflowOptions = {
+  force?: boolean;
+  draftRevisions?: Record<string, number>;
+  restoreDeletedVersions?: boolean;
+  variableBindings?: VariableImportBindings;
+  boardSetup?: BoardImportSetup;
+  publish?: boolean;
+  cascade?: boolean;
+  dryRun?: boolean;
+  engine?: Engine;
+  publishedBy?: string;
+};
+
 export function importWorkflows(
   store: Store,
   data: WorkflowBundle,
-  options: {
-    force?: boolean;
-    draftRevisions?: Record<string, number>;
-    restoreDeletedVersions?: boolean;
-    variableBindings?: VariableImportBindings;
-    boardSetup?: BoardImportSetup;
-    publish?: boolean;
-    cascade?: boolean;
-    dryRun: true;
-    engine?: Engine;
-  },
+  options: ImportWorkflowOptions & { dryRun: true },
 ): BundleDryRunResult;
 export function importWorkflows(
   store: Store,
   data: WorkflowBundle,
-  options?: {
-    force?: boolean;
-    draftRevisions?: Record<string, number>;
-    restoreDeletedVersions?: boolean;
-    variableBindings?: VariableImportBindings;
-    boardSetup?: BoardImportSetup;
-    publish?: boolean;
-    cascade?: boolean;
-    dryRun?: false;
-    engine?: Engine;
-  },
+  options?: ImportWorkflowOptions & { dryRun?: false },
 ): WorkflowImportResult;
 export function importWorkflows(
   store: Store,
   data: WorkflowBundle,
-  options?: {
-    force?: boolean;
-    draftRevisions?: Record<string, number>;
-    restoreDeletedVersions?: boolean;
-    variableBindings?: VariableImportBindings;
-    boardSetup?: BoardImportSetup;
-    publish?: boolean;
-    cascade?: boolean;
-    dryRun?: boolean;
-    engine?: Engine;
-  },
+  options?: ImportWorkflowOptions,
 ): WorkflowImportResult | BundleDryRunResult;
 export function importWorkflows(
   store: Store,
   data: WorkflowBundle,
-  options: {
-    force?: boolean;
-    draftRevisions?: Record<string, number>;
-    restoreDeletedVersions?: boolean;
-    variableBindings?: VariableImportBindings;
-    boardSetup?: BoardImportSetup;
-    publish?: boolean;
-    cascade?: boolean;
-    dryRun?: boolean;
-    engine?: Engine;
-  } = {},
+  options: ImportWorkflowOptions = {},
 ): WorkflowImportResult | BundleDryRunResult {
   if (options.dryRun) {
     return diffBundleImport(store, data);
@@ -745,7 +718,11 @@ export function importWorkflows(
       const engine = options.engine ?? new Engine(store, process.cwd());
       try {
         const workflowIds = bundle.workflows.map((w) => w.id);
-        engine.publish(workflowIds, options.cascade ?? false);
+        engine.publish(
+          workflowIds,
+          options.cascade ?? false,
+          options.publishedBy,
+        );
         published = workflowIds.map((id) => ({
           id,
           version: store.get<Workflow>('workflows', id)!.latestVersion,

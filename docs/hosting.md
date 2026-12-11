@@ -55,7 +55,19 @@ Use the same two variables if a harness connects through the stdio bridge (`inte
 
 ## Scoped access tokens
 
-Rather than handing the bootstrap `api-token` (which has full `admin` scope) to every remote harness or script, mint a named token scoped to `execute`, `author`, `operate`, or `admin`:
+Rather than handing the bootstrap `api-token` (which has full `admin` scope) to every remote harness, script, or browser session, mint a named token scoped to `execute`, `author`, `operate`, or `admin`.
+
+### Manage tokens in the UI
+
+When signed in with an `admin` token in hosted mode (or when `requireToken` is enabled), open **Tokens** (`/settings/tokens`) in the sidebar:
+
+- **Create token** chooses a name and scope (`execute`, `author`, `operate`, or `admin`), displays the generated `ilk_...` secret once with one-click copy, and clears it from browser memory when dismissed.
+- **Show revoked** toggles revoked tokens into the list alongside active tokens' scope, last-used time, and creation date.
+- **Revoke** confirms inline and immediately invalidates the token's browser sessions, active polls, and `/events` streams.
+
+Signing in with a named personal token displays that token's name and scope in the sidebar, hides admin-only token management and scope-restricted background reads, and records the token name as `publishedBy` on published workflow versions and `startedBy` on started runs.
+
+### Manage tokens from the CLI
 
 ```sh
 # Mint a token for a remote agent harness that only claims and submits work

@@ -29,6 +29,7 @@ export function workflowCatalog(db: DatabaseSync, query: WorkflowCatalogQuery) {
       json_extract(value, '$.boardId') AS boardId,
       json_extract(value, '$.ownerWorkflowId') AS ownerWorkflowId,
       json_extract(value, '$.latestVersion') AS latestVersion,
+      json_extract(value, '$.latestPublishedBy') AS latestPublishedBy,
       json_array_length(value, '$.draft.nodes') AS nodeCount,
       (SELECT count(*) FROM json_each(w.value, '$.draft.nodes') AS node
         WHERE json_extract(node.value, '$.kind') NOT IN ('entry', 'exit')) AS stepCount
@@ -36,16 +37,23 @@ export function workflowCatalog(db: DatabaseSync, query: WorkflowCatalogQuery) {
     )
     .all(...params) as unknown as (Omit<
     WorkflowCatalogEntry,
-    'archived' | 'boardId'
+    'archived' | 'boardId' | 'latestPublishedBy'
   > & {
     archived: number;
     boardId: string | null;
+    latestPublishedBy: string | null;
   })[];
   return rows.map(
-    ({ archived, boardId, ...workflow }): WorkflowCatalogEntry => ({
+    ({
+      archived,
+      boardId,
+      latestPublishedBy,
+      ...workflow
+    }): WorkflowCatalogEntry => ({
       ...workflow,
       archived: Boolean(archived),
       ...(boardId === null ? {} : { boardId }),
+      ...(latestPublishedBy === null ? {} : { latestPublishedBy }),
     }),
   );
 }

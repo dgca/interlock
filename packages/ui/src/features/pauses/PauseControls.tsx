@@ -11,6 +11,7 @@ import {
 
 import { Pause, Play, RefreshCw } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
+import { useHostedPrincipal } from '../../lib/auth';
 import {
   refreshQueries,
   trpc,
@@ -127,12 +128,16 @@ export function PauseProvider({ children }: { children: ReactNode }) {
 
 function useHolds(workflowId: string) {
   const context = useContext(Context);
+  const principal = useHostedPrincipal();
+  const canReadPauses =
+    !principal || principal.scope === 'operate' || principal.scope === 'admin';
   const result = useQuery({
     ...holdOptions(workflowId),
-    enabled: Boolean(context),
+    enabled: Boolean(context) && canReadPauses,
   });
   return {
     context,
+    canReadPauses,
     status: {
       ...context?.actions.get(workflowId),
       data: result.data,
@@ -149,7 +154,8 @@ export function WorkflowPauseButton({
   workflowId: string;
   compact?: boolean;
 }) {
-  const { context, status, retry } = useHolds(workflowId);
+  const { context, canReadPauses, status, retry } = useHolds(workflowId);
+  if (!canReadPauses) return null;
   const local = status?.data?.items.some((hold) => hold.scope === 'workflow');
   const libraryOnly = !!status?.data?.total && !local;
   const label = status?.error

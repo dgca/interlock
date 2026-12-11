@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { ActionError, Button, Text, TextInput } from '../../design-system';
 import { errorMessage } from '../../lib/api';
-import { signInWithToken } from '../../lib/auth';
+import { signInWithToken, type SessionPrincipal } from '../../lib/auth';
 import styles from './SignInScreen.module.css';
 
 export function SignInScreen({
   onSignedIn,
   initialError = '',
 }: {
-  onSignedIn: () => void;
+  onSignedIn: (principal?: SessionPrincipal) => void;
   initialError?: string;
 }) {
   const [token, setToken] = useState('');
@@ -25,7 +25,7 @@ export function SignInScreen({
       const result = await signInWithToken(trimmed);
       if (result.ok) {
         setToken('');
-        onSignedIn();
+        onSignedIn(result.principal);
       } else {
         setError(result.message);
       }

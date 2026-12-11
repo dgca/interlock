@@ -20,6 +20,7 @@ export interface Workflow {
   draft: WorkflowDefinition;
   draftRevision: number;
   latestVersion: number;
+  latestPublishedBy?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -28,6 +29,7 @@ export interface WorkflowVersion {
   version: number;
   definition: WorkflowDefinition;
   pinnedPromptRevisions?: Record<string, number>;
+  publishedBy?: string;
   createdAt: string;
 }
 export interface NodeExecution {
@@ -133,6 +135,7 @@ export interface Run {
   };
   admission?: import('./runStarts.js').RunAdmission;
   startRequestId?: string;
+  startedBy?: string;
   title?: string;
   externalTask?: import('./runStarts.js').ExternalTask;
   tags?: import('./runTags.js').RunTags;
@@ -189,6 +192,7 @@ export type RunSummary = Pick<
   | 'parallelBranch'
   | 'comparison'
   | 'startRequestId'
+  | 'startedBy'
   | 'title'
   | 'externalTask'
   | 'tags'

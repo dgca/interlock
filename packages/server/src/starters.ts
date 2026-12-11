@@ -230,6 +230,7 @@ function addHelpers(
   starterId: string,
   bundle: StarterBundle,
   rootId: string,
+  publishedBy?: string,
 ) {
   const ids = new Map<string, { id: string; version: number }>();
   for (const helper of bundle.workflows) {
@@ -240,7 +241,7 @@ function addHelpers(
       definitionSchema.parse(helper.versions.at(-1)!.definition),
       rootId,
     );
-    engine.publish(copy.id);
+    engine.publish(copy.id, false, publishedBy);
     const version = engine.workflow(copy.id).latestVersion;
     ids.set(helper.id, { id: copy.id, version });
     engine.store.put<Copy>('starterCopies', {
@@ -320,6 +321,7 @@ export function importStarter(
     copy?: boolean;
     boardSetup?: BoardImportSetup;
   },
+  publishedBy?: string,
 ) {
   if (!q.requestId || q.requestId.length > 120 || !/\S/.test(q.requestId))
     throw new InterlockError(
@@ -396,8 +398,15 @@ export function importStarter(
         }
       }
       const bundle = bundleOf(starter);
-      if (bundle) addHelpers(engine, trackedId(starter), bundle, workflow.id);
-      engine.publish(workflow.id);
+      if (bundle)
+        addHelpers(
+          engine,
+          trackedId(starter),
+          bundle,
+          workflow.id,
+          publishedBy,
+        );
+      engine.publish(workflow.id, false, publishedBy);
     }
     engine.store.put<Copy>('starterCopies', {
       id: workflow.id,

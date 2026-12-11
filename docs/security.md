@@ -25,12 +25,13 @@ The engine derives its mode once at startup from the [operator settings](cli.md#
 
 ## Access tokens and scopes
 
-In addition to the per-install bootstrap `api-token` file (which always carries full `admin` scope), an administrator can mint named scoped access tokens with [`interlock tokens`](cli.md#access-tokens) for agents, automation scripts, or personal browser sign-in:
+In addition to the per-install bootstrap `api-token` file (which always carries full `admin` scope), an administrator can mint and revoke named scoped access tokens from **Tokens** (`/settings/tokens` in the UI, available only to `admin` sessions in hosted or `requireToken` mode) or with [`interlock tokens`](cli.md#access-tokens) for agents, automation scripts, or personal browser sign-in:
 
 - **Hashed at rest:** Token secrets are generated once on creation and never stored in plaintext—SQLite stores only the token's SHA-256 digest alongside its `id`, `name`, `scope`, `createdAt`, `lastUsedAt`, and `revokedAt`.
 - **Procedure-level enforcement across every surface:** Each token carries one of four scopes (`execute`, `author`, `operate`, or `admin`), enforced on the shared server procedures so `/trpc`, `/api`, `/mcp`, and browser sessions follow the exact same authorization boundary. Requests outside the token's scope are rejected even if a caller knows a procedure name or endpoint URL.
-- **Personal browser sign-in:** Signing in at `/auth/sign-in` with a named token binds the resulting `HttpOnly` session cookie to that token and its scope, so personal or limited-scope sessions do not need the bootstrap `admin` token.
-- **Immediate revocation:** Revoking a token (`interlock tokens revoke <id>`) marks it revoked in SQLite and immediately invalidates its browser sessions, active long-polls (`runs.wait`), and `/events` streams without waiting for expiry or restarting the engine.
+- **Personal browser sign-in:** Signing in at `/auth/sign-in` with a named token binds the resulting `HttpOnly` session cookie to that token and its scope, shows the signed-in token name and scope in the sidebar, and suppresses admin-only navigation and out-of-scope background reads so limited-scope sessions do not need the bootstrap `admin` token.
+- **Mutation attribution:** Authenticated workflow publications record the acting token's name in `publishedBy` (`latestPublishedBy` on workflows) and authenticated run starts record it in `startedBy`, displayed in Workflows, Runs, Run version dialogs, and the Run Inspector. Unauthenticated local mode leaves attribution fields omitted.
+- **Immediate revocation:** Revoking a token (from **Tokens** in the UI or `interlock tokens revoke <id>`) marks it revoked in SQLite and immediately invalidates its browser sessions, active long-polls (`runs.wait`), and `/events` streams without waiting for expiry or restarting the engine.
 
 ## Scripts, Fetch, and operator config
 

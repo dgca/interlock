@@ -71,6 +71,7 @@ export class RunCreation {
     triggerChain?: string[],
     parallelBranch?: Run['parallelBranch'],
     parentExecutionId?: string,
+    startedBy?: string,
   ): Run {
     const w = this.workflow(workflowId);
     // Preserve existing dispatch-time failures for invalid nested pins; cleanup
@@ -138,6 +139,7 @@ export class RunCreation {
       ...(startOptions?.requestId !== undefined
         ? { startRequestId: startOptions.requestId }
         : {}),
+      ...(startedBy ? { startedBy } : {}),
       ...(startOptions?.externalTask
         ? { externalTask: startOptions.externalTask }
         : {}),
@@ -252,10 +254,11 @@ export class RunCreation {
     input: Json,
     version?: number,
     budget?: BudgetPolicy,
-    options?: RunStartOptions,
+    options?: RunStartOptions & { startedBy?: string },
     deferredEffects?: (() => void)[],
   ) {
-    const metadata = runStartOptionsSchema.parse(options ?? {});
+    const { startedBy, ...startOptions } = options ?? {};
+    const metadata = runStartOptionsSchema.parse(startOptions);
     const q = runStartSchema.parse({
       workflowId,
       input,
@@ -323,6 +326,11 @@ export class RunCreation {
         undefined,
         undefined,
         q,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        startedBy,
       );
       if (q.budget)
         this.budgets.set({

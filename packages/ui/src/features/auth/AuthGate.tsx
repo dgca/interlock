@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { errorMessage } from '../../lib/api';
 import { isHostedMode } from '../../lib/apiToken';
 import {
@@ -6,6 +12,7 @@ import {
   HostedAuthContext,
   setUnauthorizedListener,
   signOutSession,
+  type SessionPrincipal,
 } from '../../lib/auth';
 import { useQueryClient } from '../../lib/query';
 import { SignInScreen } from './SignInScreen';
@@ -16,18 +23,21 @@ type AuthState = 'checking' | 'signed_out' | 'signed_in';
 function HostedAuthGate({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<AuthState>('checking');
+  const [principal, setPrincipal] = useState<SessionPrincipal | undefined>();
   const [initialError, setInitialError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
     fetchAuthSession()
-      .then((signedIn) => {
+      .then((session) => {
         if (cancelled) return;
         setInitialError('');
-        setState(signedIn ? 'signed_in' : 'signed_out');
+        setPrincipal(session.signedIn ? session.principal : undefined);
+        setState(session.signedIn ? 'signed_in' : 'signed_out');
       })
       .catch((error: unknown) => {
         if (cancelled) return;
+        setPrincipal(undefined);
         setInitialError(errorMessage(error));
         setState('signed_out');
       });
@@ -39,6 +49,7 @@ function HostedAuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     setUnauthorizedListener(() => {
       queryClient.clear();
+      setPrincipal(undefined);
       setInitialError('');
       setState('signed_out');
     });
@@ -50,9 +61,12 @@ function HostedAuthGate({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     await signOutSession().catch(() => {});
     queryClient.clear();
+    setPrincipal(undefined);
     setInitialError('');
     setState('signed_out');
   }, [queryClient]);
+
+  const auth = useMemo(() => ({ signOut, principal }), [signOut, principal]);
 
   if (state === 'checking') {
     return <div className={styles.page} aria-busy="true" />;
@@ -62,9 +76,10 @@ function HostedAuthGate({ children }: { children: ReactNode }) {
     return (
       <SignInScreen
         initialError={initialError}
-        onSignedIn={() => {
+        onSignedIn={(nextPrincipal) => {
           queryClient.clear();
           setInitialError('');
+          setPrincipal(nextPrincipal);
           setState('signed_in');
         }}
       />
@@ -72,7 +87,7 @@ function HostedAuthGate({ children }: { children: ReactNode }) {
   }
 
   return (
-    <HostedAuthContext.Provider value={signOut}>
+    <HostedAuthContext.Provider value={auth}>
       {children}
     </HostedAuthContext.Provider>
   );
