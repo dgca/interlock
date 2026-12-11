@@ -16,11 +16,11 @@ import { useLocation } from 'react-router';
 import { aiSettingsTab, aiSettingsTabs } from './aiSettingsNavigation';
 
 export const harnessTable: ListTableLayout = {
-  minWidth: 440,
+  minWidth: 620,
   columns: [
     { label: 'Harness' },
-    { label: 'Connection', width: '140px', compactWidth: '86px' },
-    { label: 'Managed execution', width: '155px', compactWidth: '109px' },
+    { label: 'Connection', width: '140px', compactWidth: '96px' },
+    { label: 'Managed execution', width: '155px', compactWidth: '128px' },
     { label: 'Actions', fitContent: true },
   ],
 };

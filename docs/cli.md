@@ -368,7 +368,7 @@ Run an unattended remote workstation daemon (`interlock runner`) that connects o
 - **Config and state:** `runner pair` writes the runner configuration atomically with `0600` permissions (default `~/.config/interlock/runner.json`, override with `--config` or `INTERLOCK_RUNNER_CONFIG`). Bounded session/idempotency state is saved beside it at `<config>.state.json` so restarts do not launch duplicate sessions for the same assignment attempt.
 - **Root containment:** Every assignment working directory is resolved through `realpath` and checked against the configured `--root`. Paths outside `--root` and symlinks escaping `--root` are rejected before running any harness.
 - **Revocation:** Approving a pairing mints an `execute`-scoped access token visible in `interlock tokens list`. Revoking it with `interlock tokens revoke <id>` aborts active runner polls with `401` and stops the daemon cleanly.
-- UI pairing approval and dedicated runner profile cards in AI Settings follow in a subsequent release; use `interlock runner pending|approve|deny` in the meantime. See [Remote runner daemon](hosting.md#remote-runner-daemon).
+- **UI management:** Pending pairing requests can also be reviewed and approved or denied by an `admin` session in **AI Settings → Harnesses** (`/settings/ai`), where paired runners show live **Online** / **Offline** status, reported harnesses, working-directory root, enable/disable toggle, and default harness selection. See [Remote runner daemon](hosting.md#remote-runner-daemon).
 
 ## Back up and restore
 
