@@ -34,8 +34,14 @@ export function PendingRunnerPairings() {
 
   const selectedHarnessFor = (
     item: PendingRunnerPairing,
-  ): RunnerHarness | undefined =>
-    selectedHarnesses[item.pairId] ?? item.defaultHarness ?? item.harnesses[0];
+  ): RunnerHarness | undefined => {
+    const selected = selectedHarnesses[item.pairId];
+    if (selected && item.harnesses.includes(selected)) return selected;
+    if (item.defaultHarness && item.harnesses.includes(item.defaultHarness)) {
+      return item.defaultHarness;
+    }
+    return item.harnesses[0];
+  };
 
   const handleApprove = async (item: PendingRunnerPairing) => {
     if (busyRef.current) return;
@@ -111,12 +117,15 @@ export function PendingRunnerPairings() {
             busyItem?.pairId === item.pairId && busyItem.action === 'deny';
           const selectedHarness = selectedHarnessFor(item);
           const itemError = errors[item.pairId];
+          const nameId = `${titleId}-${item.pairId}-name`;
           return (
             <li key={item.pairId} className={styles.item}>
               <div className={styles.row}>
                 <div className={styles.info}>
                   <div className={styles.identityLine}>
-                    <strong className={styles.name}>{item.name}</strong>
+                    <strong id={nameId} className={styles.name}>
+                      {item.name}
+                    </strong>
                     <code className={styles.code} aria-label="Approval code">
                       {item.code}
                     </code>
@@ -169,6 +178,7 @@ export function PendingRunnerPairings() {
                       variant="ghost"
                       disabled={itemBusy}
                       loading={isDenying}
+                      aria-describedby={nameId}
                       onClick={() => void handleDeny(item)}
                     >
                       Deny
@@ -177,6 +187,7 @@ export function PendingRunnerPairings() {
                       variant="primary"
                       disabled={itemBusy}
                       loading={isApproving}
+                      aria-describedby={nameId}
                       onClick={() => void handleApprove(item)}
                     >
                       Approve

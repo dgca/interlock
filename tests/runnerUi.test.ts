@@ -12,7 +12,9 @@ import {
   HostedAuthContext,
   type SessionPrincipal,
 } from '../packages/ui/src/lib/auth';
+import { ExecutorSelect } from '../packages/ui/src/features/executors/ExecutorSelect';
 import { Harnesses } from '../packages/ui/src/features/executors/Harnesses';
+import { NodeExecutorSelect } from '../packages/ui/src/features/executors/NodeExecutorSelect';
 import { PendingRunnerPairings } from '../packages/ui/src/features/executors/PendingRunnerPairings';
 import {
   harnessAvailability,
@@ -32,6 +34,7 @@ const rpc = vi.hoisted(() => ({
   executorSettings: vi.fn(),
   manageExecutor: vi.fn(),
   models: vi.fn(),
+  modelAliasesRead: vi.fn(),
   connection: vi.fn(),
 }));
 
@@ -50,6 +53,9 @@ vi.mock('../packages/ui/src/lib/api', async () => {
         settings: { query: rpc.executorSettings },
         manage: { mutate: rpc.manageExecutor },
         models: { query: rpc.models },
+      },
+      modelAliases: {
+        read: { query: rpc.modelAliasesRead },
       },
     }),
     errorMessage: (error: unknown) =>
@@ -195,6 +201,10 @@ beforeEach(() => {
   rpc.models.mockReset().mockResolvedValue({
     status: 'unavailable',
     models: [],
+    truncated: false,
+  });
+  rpc.modelAliasesRead.mockReset().mockResolvedValue({
+    items: [],
     truncated: false,
   });
   rpc.connection.mockReset();
@@ -564,5 +574,191 @@ describe('Harnesses with paired runner profiles', () => {
     expect(container.textContent).toContain('No integrations configured');
     expect(container.textContent).toContain('interlock runner pair <url>');
     expect(container.textContent).toContain('Add integration');
+  });
+
+  it('falls back to the first reported harness when defaultHarness is not reported and links buttons to the runner name', async () => {
+    rpc.pendingRunners.mockResolvedValue([
+      makePending({
+        pairId: 'pair-mismatch',
+        name: 'Build Box',
+        harnesses: ['claude-code', 'codex'],
+        defaultHarness: 'pi',
+      }),
+    ]);
+    rpc.approveRunner.mockResolvedValue({
+      profileId: 'build-box',
+      clientId: 'client-macbook',
+      tokenId: 'tok-3',
+      harnesses: ['claude-code', 'codex'],
+      runnerHarness: 'claude-code',
+    });
+
+    await flush(() => {
+      root.render(
+        h(
+          UiTestProvider,
+          {},
+          withPrincipal(h(PendingRunnerPairings), {
+            name: 'bootstrap',
+            scope: 'admin',
+          }),
+        ),
+      );
+    });
+
+    const select = selectByLabel('Default harness for Build Box');
+    expect(select.value).toBe('claude-code');
+
+    const approveBtn = findButton('Approve')!;
+    const denyBtn = findButton('Deny')!;
+    const describedById = approveBtn.getAttribute('aria-describedby');
+    expect(describedById).toBeTruthy();
+    expect(denyBtn.getAttribute('aria-describedby')).toBe(describedById);
+    expect(
+      container.querySelector(`#${CSS.escape(describedById!)}`)?.textContent,
+    ).toBe('Build Box');
+
+    await flush(() => approveBtn.click());
+    expect(rpc.approveRunner).toHaveBeenCalledWith({
+      pairId: 'pair-mismatch',
+      runnerHarness: 'claude-code',
+    });
+  });
+
+  it('shows disabled runner guidance when a runner is offline and disabled', async () => {
+    rpc.profiles.mockResolvedValue([
+      makeRunnerProfile({
+        id: 'disabled-runner',
+        name: 'Paused Runner',
+        enabled: false,
+        online: false,
+      }),
+    ]);
+
+    await flush(() => {
+      root.render(
+        h(
+          UiTestProvider,
+          {},
+          h(
+            MemoryRouter,
+            { initialEntries: ['/settings/ai'] },
+            withPrincipal(h(Harnesses, { hosted: true }), {
+              name: 'bootstrap',
+              scope: 'admin',
+            }),
+          ),
+        ),
+      );
+    });
+
+    expect(container.textContent).toContain(
+      'Runner is disabled. Enable it before starting interlock runner start.',
+    );
+    expect(container.textContent).not.toContain('Runner is offline.');
+  });
+});
+
+describe('offline runner selection in workflow and node pickers', () => {
+  it('labels enabled offline runners as offline and excludes disabled runners in both ExecutorSelect and NodeExecutorSelect', async () => {
+    const profiles = [
+      makeRunnerProfile({
+        id: 'online-mac',
+        name: 'Online Mac',
+        enabled: true,
+        online: true,
+      }),
+      makeRunnerProfile({
+        id: 'offline-mac',
+        name: 'Offline Mac',
+        enabled: true,
+        online: false,
+      }),
+      makeRunnerProfile({
+        id: 'disabled-mac',
+        name: 'Disabled Mac',
+        enabled: false,
+        online: false,
+      }),
+    ];
+    rpc.profiles.mockResolvedValue(profiles);
+
+    await flush(() => {
+      root.render(
+        h(
+          UiTestProvider,
+          {},
+          h(
+            MemoryRouter,
+            {},
+            h(ExecutorSelect, {
+              value: null,
+              onChange: () => {},
+            }),
+          ),
+        ),
+      );
+    });
+
+    const workflowOptions = [
+      ...container.querySelectorAll<HTMLOptionElement>('option'),
+    ].map((option) => option.textContent?.trim());
+    expect(workflowOptions).toContain('Online Mac');
+    expect(workflowOptions).toContain('Offline Mac · offline');
+    expect(
+      workflowOptions.some((label) => label?.includes('Disabled Mac')),
+    ).toBe(false);
+
+    await flush(() => {
+      root.render(
+        h(
+          UiTestProvider,
+          {},
+          h(
+            MemoryRouter,
+            {},
+            h(NodeExecutorSelect, {
+              node: {
+                id: 'step-1',
+                kind: 'agent',
+                label: 'Review',
+                position: { x: 0, y: 0 },
+                inputSchema: {},
+                outputSchema: {},
+                prompt: 'Review changes',
+                context: {
+                  mode: 'current',
+                  tools: [],
+                  skills: [],
+                  instructions: '',
+                },
+                maxAttempts: 2,
+              },
+              enabled: true,
+              onChange: () => {},
+              connectedSettings: null,
+            }),
+          ),
+        ),
+      );
+    });
+
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-haspopup="listbox"]',
+    )!;
+    expect(input).not.toBeNull();
+    await flush(() => {
+      input.focus();
+      input.click();
+    });
+
+    const nodeOptions = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].map((option) => option.textContent?.trim());
+    expect(nodeOptions).toContain('Online Mac');
+    expect(nodeOptions).toContain('Offline Mac · offline');
+    expect(nodeOptions.some((label) => label?.includes('Disabled Mac'))).toBe(
+      false,
+    );
   });
 });

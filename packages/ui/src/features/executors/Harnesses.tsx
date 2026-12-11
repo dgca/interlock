@@ -538,10 +538,17 @@ function ProfileRow({
             {!detected && (
               <p className={styles.guidance}>
                 {isRunner ? (
-                  <>
-                    Runner is offline. Start it with{' '}
-                    <code>interlock runner start</code> on the runner machine.
-                  </>
+                  profile.enabled ? (
+                    <>
+                      Runner is offline. Start it with{' '}
+                      <code>interlock runner start</code> on the runner machine.
+                    </>
+                  ) : (
+                    <>
+                      Runner is disabled. Enable it before starting{' '}
+                      <code>interlock runner start</code>.
+                    </>
+                  )
                 ) : (
                   <>
                     {profile.detection.message}{' '}
