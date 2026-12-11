@@ -13,6 +13,7 @@ import {
   probeHealthyServer,
   startServer,
 } from '@interlock/server/start';
+import { pairRunner, RemoteRunner } from '@interlock/server/runner';
 import { createMcpServer } from '@interlock/mcp';
 import { VERSION } from '@interlock/core/version';
 import { resolveDataPaths } from '@interlock/core/dataPaths';
@@ -25,6 +26,7 @@ import {
   parseReportArgs,
   formatWorkflowReport,
 } from './commands.js';
+import { parseRunnerLocalArgs } from './runner.js';
 import { commandHelp } from './usage.js';
 
 async function main() {
@@ -65,6 +67,7 @@ Named pause holds: pause, pause-holds, resume
 Boards: board <view|types|save-type|save|hold|release>
 Workflow change proposals: proposals <list|get|create|approve|reject|reapply|settings>
 Access tokens: tokens [list [--all] | create <name> <execute|author|operate|admin> | revoke <id>]
+Remote runner: runner <pair <url> [--name NAME] [--root PATH] [--harness HARNESS] | start [--config PATH] | pending | approve <code> | deny <code>>
 Workflow performance and cost report: report [--workflow <id>] [--since <ISO datetime>] [--until <ISO datetime>] [--limit <n>] [--tag KEY=VALUE ...] [--json]
 Report dates must be valid ISO datetimes whose rounded UTC bounds stay within years 0000 through 9999.
 System readiness check: doctor [--live] [--json]
@@ -78,7 +81,7 @@ Environment: INTERLOCK_HOST (listen address), INTERLOCK_PUBLIC_URL (advertised H
              INTERLOCK_CONFIG, INTERLOCK_REQUIRE_TOKEN, INTERLOCK_ALLOWED_ROOTS,
              INTERLOCK_ENFORCE_MINIMAL_SCRIPT_ENV, INTERLOCK_REQUIRE_AGENT_SCRIPT_APPROVAL,
              INTERLOCK_BLOCK_PRIVATE_FETCH, INTERLOCK_LOG_LEVEL, INTERLOCK_SYNC_DIR,
-             INTERLOCK_OTEL_TRACES
+             INTERLOCK_OTEL_TRACES, INTERLOCK_RUNNER_CONFIG
 INTERLOCK_SYNC_DIR=PATH syncs workflow drafts with bundle files in PATH.
 INTERLOCK_CONFIG=PATH selects an absolute path to the engine's operator JSON file.
 INTERLOCK_OTEL_TRACES=1 exports run traces to OTEL_EXPORTER_OTLP_ENDPOINT (OTLP/HTTP JSON).
@@ -211,6 +214,7 @@ Commands and the mcp bridge read INTERLOCK_API_TOKEN when set (useful with INTER
       'doctor',
       'report',
       'tokens',
+      'runner',
     ];
     if (!known.includes(argv[0]))
       throw new Error(`Unknown command: ${argv[0]}. Run interlock --help.`);
@@ -222,6 +226,75 @@ Commands and the mcp bridge read INTERLOCK_API_TOKEN when set (useful with INTER
       )
     ) {
       console.log(commandHelp(argv[0]));
+      return;
+    }
+    if (argv[0] === 'runner' && (argv[1] === 'pair' || argv[1] === 'start')) {
+      const parsed = parseRunnerLocalArgs(argv.slice(1));
+      if (parsed.action === 'pair') {
+        const abort = new AbortController();
+        const cancel = () => abort.abort(new Error('Interrupted'));
+        process.once('SIGINT', cancel);
+        process.once('SIGTERM', cancel);
+        try {
+          const paired = await pairRunner({
+            url: parsed.url,
+            name: parsed.name,
+            root: parsed.root,
+            harness: parsed.harness,
+            configPath: parsed.configPath,
+            signal: abort.signal,
+            onCode: ({ code, approvalUrl, expiresAt }) => {
+              console.log(
+                [
+                  `Pairing code: ${code}`,
+                  `Expires at:   ${expiresAt}`,
+                  `Approve with: interlock runner approve ${code}`,
+                  `Engine URL:   ${approvalUrl}`,
+                  'Waiting for approval...',
+                ].join('\n'),
+              );
+            },
+          });
+          console.log(
+            [
+              'Runner paired.',
+              `  Profile:   ${paired.profileId}`,
+              `  Client ID: ${paired.clientId}`,
+              `  Root:      ${paired.root}`,
+              `  Harnesses: ${paired.harnesses.join(', ')}`,
+              `  Config:    ${paired.configPath}`,
+              "Start the runner with 'interlock runner start'.",
+            ].join('\n'),
+          );
+        } finally {
+          process.off('SIGINT', cancel);
+          process.off('SIGTERM', cancel);
+        }
+        return;
+      }
+      const runner = new RemoteRunner({
+        configPath: parsed.configPath,
+        logger: (message) => console.error(message),
+        onReady: ({ profileId, clientId, root, harnesses }) => {
+          console.log(
+            `Interlock runner active (profile=${profileId}, clientId=${clientId}, root=${root}, harnesses=${harnesses.join(',')}).`,
+          );
+        },
+      });
+      const stop = () => {
+        void runner.stop();
+      };
+      process.once('SIGINT', stop);
+      process.once('SIGTERM', stop);
+      try {
+        const stopReason = await runner.start();
+        if (stopReason === 'unauthorized') {
+          process.exitCode = 1;
+        }
+      } finally {
+        process.off('SIGINT', stop);
+        process.off('SIGTERM', stop);
+      }
       return;
     }
     if (argv[0] === 'report') {

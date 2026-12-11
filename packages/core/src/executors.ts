@@ -4,6 +4,7 @@ import {
   environmentModeSchema,
   environmentPassthroughSchema,
 } from './environmentMode.js';
+import { runnerHarnessSchema } from './runners.js';
 
 export const executorReferenceSchema = z
   .string()
@@ -232,6 +233,8 @@ export const executorProfileSchema = z
       .describe('Managed permissions. Omit to use defaultPermissions.'),
     mode: z.enum(['direct', 'launcher']).optional(),
     transport: z.enum(['subprocess', 'http', 'pull']).optional(),
+    runner: z.boolean().optional(),
+    runnerHarness: runnerHarnessSchema.optional(),
     timeoutSeconds: z.number().int().positive().optional(),
     clientTimeoutSeconds: z
       .number()

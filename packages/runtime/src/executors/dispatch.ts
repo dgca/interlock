@@ -251,24 +251,32 @@ export class ExecutorDispatch {
             !this.launcher.pull.ready(configured)
           )
             continue;
-          const candidateCwd =
-            offered.trialEnvironment?.workspace ??
-            offered.resolvedCwd ??
-            configured.cwd ??
-            this.defaultCwd;
           let cwd: string;
-          try {
-            cwd = this.engine.workspaces.validateCwd(candidateCwd, [
-              ...(configured.allowedRoots ?? []),
-              ...(this.settings().allowedRoots ?? []),
-            ]);
-          } catch (err) {
-            offered.cwdBlocked = {
-              reason: `Managed executor "${configured.id}": ${err instanceof Error ? err.message : String(err)}`,
-              path: candidateCwd,
-            };
-            this.engine.store.put('work', offered);
-            continue;
+          if (configured.transport === 'pull' && configured.runner) {
+            cwd =
+              offered.trialEnvironment?.workspace ??
+              offered.resolvedCwd ??
+              configured.cwd ??
+              '';
+          } else {
+            const candidateCwd =
+              offered.trialEnvironment?.workspace ??
+              offered.resolvedCwd ??
+              configured.cwd ??
+              this.defaultCwd;
+            try {
+              cwd = this.engine.workspaces.validateCwd(candidateCwd, [
+                ...(configured.allowedRoots ?? []),
+                ...(this.settings().allowedRoots ?? []),
+              ]);
+            } catch (err) {
+              offered.cwdBlocked = {
+                reason: `Managed executor "${configured.id}": ${err instanceof Error ? err.message : String(err)}`,
+                path: candidateCwd,
+              };
+              this.engine.store.put('work', offered);
+              continue;
+            }
           }
           const group = offered.context.continuityGroup;
           const binding = group

@@ -13,6 +13,7 @@ import { runProposalsCommand } from './proposals.js';
 import { runMemoryCommand } from './memory.js';
 import { runStartCommand } from './start.js';
 import { runTokensCommand } from './tokens.js';
+import { runRunnerAdminCommand } from './runner.js';
 import { parseTags, runQuery, runsCommand } from './runsCommand.js';
 import {
   externalInputRequestSchema,
@@ -504,6 +505,8 @@ export async function runCommand(argv: string[]) {
     }
     case 'tokens':
       return runTokensCommand(client, args);
+    case 'runner':
+      return runRunnerAdminCommand(client, args);
     default:
       return { usage };
   }

@@ -30,6 +30,7 @@ import {
 import type { TrialEnvironments } from './trialEnvironments.js';
 import {
   resolveAndValidateCwd,
+  resolveDynamicCwd,
   validateDirectoryContainment,
 } from './workingDirectory.js';
 
@@ -342,6 +343,7 @@ export class ManagedWorkspaces {
     node: Extract<WorkflowNode, { kind: 'agent' }>,
     definition: WorkflowDefinition,
     source: (binding: PathBinding) => Json | undefined,
+    options?: { remote?: boolean },
   ): { resolvedCwd?: string; cwdBlocked?: { reason: string } } {
     const group = node.context.continuityGroup;
     const continuity = group
@@ -357,11 +359,18 @@ export class ManagedWorkspaces {
         node.cwd === undefined ? this.path(run, definition) : undefined;
       result = workspace
         ? { resolvedCwd: workspace }
-        : resolveAndValidateCwd(
-            node.cwd ?? definition.cwd,
-            source,
-            allowed.length ? allowed : undefined,
-          );
+        : options?.remote
+          ? {
+              resolvedCwd: resolveDynamicCwd(
+                node.cwd ?? definition.cwd,
+                source,
+              ),
+            }
+          : resolveAndValidateCwd(
+              node.cwd ?? definition.cwd,
+              source,
+              allowed.length ? allowed : undefined,
+            );
     } catch (error) {
       result = { error: errorText(error) };
     }

@@ -56,7 +56,7 @@ The internal URL uses the listen address and port. It maps `0.0.0.0` to `127.0.0
 
 ## How commands work
 
-- Commands print JSON, except `doctor`, `report`, and `backup`, which print readable text unless you add `--json`.
+- Commands print JSON, except `doctor`, `report`, `backup`, and local `runner pair`/`runner start`, which print readable text (`doctor`, `report`, and `backup` accept `--json`).
 - A JSON argument is inline or `@filename`: `'{"request":"…"}'` or `@input.json`.
 - Commands talk to `http://127.0.0.1:4310`. Set `INTERLOCK_URL` to use another engine:
 
@@ -353,6 +353,23 @@ Scopes are enforced on shared server procedures across `/trpc`, `/api`, and `/mc
 
 Tokens are stored only as SHA-256 digests and can be passed in `INTERLOCK_API_TOKEN`, `Authorization: Bearer`, or browser sign-in. See [Scoped access tokens](hosting.md#scoped-access-tokens) and [Security](https://github.com/dgca/interlock/blob/main/docs/security.md#access-tokens-and-scopes).
 
+## Remote runner
+
+Run an unattended remote workstation daemon (`interlock runner`) that connects outbound to a hosted Interlock engine, executes local Claude Code, Codex, or Pi harnesses inside a configured root directory, and forwards transcripts and usage back to the engine.
+
+| Command                                                                                                 | Purpose                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `interlock runner pair URL [--name NAME] [--root PATH] [--harness claude-code\|codex\|pi] [--config P]` | Request pairing with a remote engine, print an approval code, wait for approval, and save the runner config (`0600`)                |
+| `interlock runner start [--config PATH]`                                                                | Start the outbound remote runner daemon using the saved config (`INTERLOCK_RUNNER_CONFIG` or `~/.config/interlock/runner.json`)     |
+| `interlock runner pending`                                                                              | Admin only: list pending runner pairing requests                                                                                    |
+| `interlock runner approve CODE [--profile ID] [--name NAME] [--harness claude-code\|codex\|pi]`         | Admin only: approve a pending pairing, create/update an enabled pull-launcher profile, and issue a dedicated `execute`-scoped token |
+| `interlock runner deny CODE`                                                                            | Admin only: deny a pending pairing request                                                                                          |
+
+- **Config and state:** `runner pair` writes the runner configuration atomically with `0600` permissions (default `~/.config/interlock/runner.json`, override with `--config` or `INTERLOCK_RUNNER_CONFIG`). Bounded session/idempotency state is saved beside it at `<config>.state.json` so restarts do not launch duplicate sessions for the same assignment attempt.
+- **Root containment:** Every assignment working directory is resolved through `realpath` and checked against the configured `--root`. Paths outside `--root` and symlinks escaping `--root` are rejected before running any harness.
+- **Revocation:** Approving a pairing mints an `execute`-scoped access token visible in `interlock tokens list`. Revoking it with `interlock tokens revoke <id>` aborts active runner polls with `401` and stops the daemon cleanly.
+- UI pairing approval and dedicated runner profile cards in AI Settings follow in a subsequent release; use `interlock runner pending|approve|deny` in the meantime. See [Remote runner daemon](hosting.md#remote-runner-daemon).
+
 ## Back up and restore
 
 ```sh
@@ -405,3 +422,4 @@ To restore a backup onto a fresh `INTERLOCK_DATA_DIR` volume, see [Restore an in
 | `INTERLOCK_SYNC_DIR`                      | Sync workflow drafts with bundle files in a folder. See [Sync workflows](reuse-work.md#sync-workflows-with-a-repository-folder).                                                                                                                                         |
 | `INTERLOCK_OTEL_TRACES`                   | `1` exports run traces to `OTEL_EXPORTER_OTLP_ENDPOINT`. See [OpenTelemetry traces](opentelemetry.md).                                                                                                                                                                   |
 | `INTERLOCK_LAUNCHER_CREDENTIAL`           | Credential for `interlock launcher`                                                                                                                                                                                                                                      |
+| `INTERLOCK_RUNNER_CONFIG`                 | Path to the paired remote runner config file (default `~/.config/interlock/runner.json`)                                                                                                                                                                                 |

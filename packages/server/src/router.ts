@@ -102,6 +102,7 @@ import {
 import { githubImporter, githubSourceSchema } from './githubImport.js';
 import { pricesRouter } from './prices.js';
 import { launcherRouter } from './launcherRouter.js';
+import { runnersRouter } from './runnerProcedures.js';
 import { evaluationProcedures } from './evaluationProcedures.js';
 import { runReadProcedures } from './runReadProcedures.js';
 import { reportRouter, systemReport } from './reportProcedures.js';
@@ -138,6 +139,7 @@ export const appRouter = t.router({
   proposals: proposalsRouter,
   prices: pricesRouter,
   launcher: launcherRouter,
+  runners: runnersRouter,
   triggers: t.router({
     read: p
       .input(scheduleReadSchema)

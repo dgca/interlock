@@ -576,11 +576,6 @@
       "symbol": "isPathInsideRoot"
     },
     {
-      "file": "packages/runtime/src/workingDirectory.ts",
-      "type": "exports",
-      "symbol": "resolveDynamicCwd"
-    },
-    {
       "file": "packages/server/src/index.ts",
       "type": "types",
       "symbol": "AppRouter"

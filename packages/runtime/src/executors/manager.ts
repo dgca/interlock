@@ -9,9 +9,11 @@ import {
   type ManagedWorkSummary,
   type WorkRequest,
   type RecoveryEvent,
+  type TranscriptEvent,
   type TranscriptPage,
   type MessageReceipt,
 } from '@interlock/core';
+import { LauncherClientError } from '@interlock/core/launcherClient';
 import type { Engine, Worker } from '../index.js';
 import { SchedulerErrors } from '../log.js';
 import {
@@ -23,6 +25,7 @@ import {
   type ClaimTicket,
   type LauncherSession,
 } from './launcher.js';
+import { RunnerPairing } from './runnerPairing.js';
 import { OperatorChannel } from './operator.js';
 import { RecoveryPolicies } from './recovery.js';
 import { ModelRecovery } from './modelRecovery.js';
@@ -58,6 +61,7 @@ export class ExecutorManager {
   private dispatch: ExecutorDispatch;
   private inspection: ExecutionInspection;
   readonly budgetStops: BudgetStops;
+  readonly runners: RunnerPairing;
   private adapters = new Map<string, HarnessAdapter>();
   private jobs = new Map<string, Job>();
   private claimTickets = new Map<string, ClaimTicket>();
@@ -100,6 +104,8 @@ export class ExecutorManager {
           this.resolveSessionName(work, profile),
         stopExecution: (executionId) => this.stopExecution(executionId),
         schedule: () => this.schedule(),
+        appendTranscript: (profileId, workId, events) =>
+          this.appendRunnerTranscript(profileId, workId, events),
       },
       {
         claimTickets: this.claimTickets,
@@ -110,6 +116,7 @@ export class ExecutorManager {
         customCommands: this.customCommands,
       },
     );
+    this.runners = new RunnerPairing(engine, this.launcher.pull);
     this.operator = new OperatorChannel(
       engine,
       this.transcripts,
@@ -418,6 +425,35 @@ export class ExecutorManager {
       -20,
     );
     this.write(record);
+  }
+  private appendRunnerTranscript(
+    profileId: string,
+    workId: string,
+    events: TranscriptEvent[],
+  ): number {
+    const record = this.latest(workId);
+    if (!record || record.profile.id !== profileId)
+      throw new LauncherClientError(
+        'launcher_operation_not_found',
+        'Managed execution not found for this launcher profile',
+      );
+    const current = this.engine.store.get<WorkRequest>('work', workId);
+    const credentials = [
+      current?.token ?? '',
+      this.launchedWork.get(workId)?.claimTicket ?? '',
+    ];
+    const prevCapture = record.transcriptCapture;
+    const prevError = record.transcriptError;
+    for (const event of events) {
+      this.transcripts.capture(record, event, credentials);
+    }
+    if (
+      record.transcriptCapture !== prevCapture ||
+      record.transcriptError !== prevError
+    ) {
+      this.write(record);
+    }
+    return events.length;
   }
   private resolveSessionName(work: WorkRequest, profile: ExecutorProfile) {
     return resolveSessionName(this.engine, work, profile);

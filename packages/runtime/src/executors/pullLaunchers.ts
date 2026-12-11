@@ -9,6 +9,9 @@ import {
   InterlockError,
   type ExecutorProfile,
   type ManagedExecution,
+  type RunnerCapabilities,
+  type RunnerHarness,
+  type TranscriptEvent,
   type WorkRequest,
 } from '@interlock/core';
 import {
@@ -17,6 +20,7 @@ import {
   launcherCredentialSchema,
   launcherFailSchema,
   launcherPollSchema,
+  launcherTranscriptSchema,
   type LauncherOperationKind,
   type LeasedLauncherOperation,
 } from '@interlock/core/launcherClient';
@@ -59,9 +63,12 @@ interface StoredOperation {
 interface ClientRecord {
   id: string;
   credentialHash?: string;
+  tokenId?: string;
   rotatedAt?: string;
   clientId?: string;
   lastPolledAt?: string;
+  harnesses?: RunnerHarness[];
+  root?: string;
 }
 type Waiter = {
   resolve: (result: Record<string, unknown>) => void;
@@ -78,6 +85,11 @@ export interface PullHost {
   schedule(): void;
   latest(workId: string): ManagedExecution | undefined;
   log(record: ManagedExecution, message: string): void;
+  appendTranscript(
+    profileId: string,
+    workId: string,
+    events: TranscriptEvent[],
+  ): number;
 }
 /** Pending operations register here so shutdown aborts them with launcher commands. */
 type Commands = Set<{ abort: AbortController; done: Promise<string> }>;
@@ -182,6 +194,9 @@ export class PullLaunchers {
   private client(profileId: string) {
     return this.store.get<ClientRecord>(clientsCollection, profileId);
   }
+  clientIdFor(profileId: string): string | undefined {
+    return this.client(profileId)?.clientId;
+  }
   online(profile: ExecutorProfile) {
     return !!this.pollers.get(profile.id)?.size || polled(this.store, profile);
   }
@@ -213,14 +228,36 @@ export class PullLaunchers {
           ...detection,
           client: {
             credential: !!client?.credentialHash,
+            paired: Boolean(client?.tokenId),
+            ...(client?.tokenId ? { tokenId: client.tokenId } : {}),
             ...(client?.clientId ? { clientId: client.clientId } : {}),
             ...(client?.lastPolledAt
               ? { lastPolledAt: client.lastPolledAt }
               : {}),
+            ...(client?.harnesses ? { harnesses: client.harnesses } : {}),
+            ...(client?.root ? { root: client.root } : {}),
           },
         },
       };
     });
+  }
+  bindRunnerToken(
+    profileId: string,
+    tokenId: string,
+    info: { clientId?: string; harnesses?: RunnerHarness[]; root?: string },
+  ): { previousTokenId?: string } {
+    const previousTokenId = this.client(profileId)?.tokenId;
+    const rotatedAt = now();
+    this.store.put(clientsCollection, {
+      id: profileId,
+      tokenId,
+      rotatedAt,
+      ...(info.clientId ? { clientId: info.clientId } : {}),
+      ...(info.harnesses ? { harnesses: info.harnesses } : {}),
+      ...(info.root ? { root: info.root } : {}),
+    } satisfies ClientRecord);
+    this.notify(profileId);
+    return previousTokenId ? { previousTokenId } : {};
   }
   rotateCredential(input: unknown) {
     const { profileId } = launcherCredentialSchema.parse(input);
@@ -241,25 +278,47 @@ export class PullLaunchers {
     this.notify(profileId);
     return { profileId, credential, rotatedAt };
   }
-  private authorize(profileId: string, credential: string) {
+  private authorize(
+    profileId: string,
+    credential: string | undefined,
+    principalTokenId?: string,
+  ) {
     const client = this.client(profileId);
     const profile = this.profile(profileId);
+    if (profile?.transport !== 'pull')
+      throw new LauncherClientError(
+        'launcher_credential_invalid',
+        'Launcher credential is not valid for this profile',
+      );
+    const tokenAuthorized = Boolean(
+      client?.tokenId &&
+      principalTokenId &&
+      client.tokenId === principalTokenId,
+    );
     // Compare a digest of equal length even when nothing is stored.
     const expected = client?.credentialHash
       ? Buffer.from(client.credentialHash, 'hex')
       : randomBytes(32);
-    const matches = timingSafeEqual(digest(credential), expected);
-    if (!matches || !client?.credentialHash || profile?.transport !== 'pull')
+    const actual = digest(credential ?? '');
+    const credentialAuthorized =
+      Boolean(credential && client?.credentialHash) &&
+      actual.length === expected.length &&
+      timingSafeEqual(actual, expected);
+    if (!tokenAuthorized && !credentialAuthorized)
       throw new LauncherClientError(
         'launcher_credential_invalid',
         'Launcher credential is not valid for this profile',
       );
     assertEnabled(profile);
-    return { profile, client };
+    return { profile, client: client! };
   }
-  async poll(input: unknown, signal?: AbortSignal) {
+  async poll(input: unknown, signal?: AbortSignal, principalTokenId?: string) {
     const q = launcherPollSchema.parse(input);
-    const { profile, client } = this.authorize(q.profileId, q.credential);
+    const { profile, client } = this.authorize(
+      q.profileId,
+      q.credential,
+      principalTokenId,
+    );
     if (
       client.clientId &&
       client.clientId !== q.clientId &&
@@ -276,8 +335,12 @@ export class PullLaunchers {
           throw signal.reason;
         return { operations: [], leaseMs };
       }
-      // A rotation during the wait revokes this poll before it leases work.
-      if (this.client(profile.id)?.credentialHash !== client.credentialHash)
+      // A rotation or re-pairing during the wait revokes this poll before it leases work.
+      const currentClient = this.client(profile.id);
+      if (
+        currentClient?.credentialHash !== client.credentialHash ||
+        currentClient?.tokenId !== client.tokenId
+      )
         throw new LauncherClientError(
           'launcher_credential_invalid',
           'Launcher credential is not valid for this profile',
@@ -285,11 +348,13 @@ export class PullLaunchers {
       // Disabling the profile ends a waiting poll too.
       assertEnabled(this.profile(profile.id));
       const offline = !this.online(profile);
-      this.touch(profile.id, q.clientId);
+      this.touch(profile.id, q.clientId, q.capabilities);
       // A client coming online can take waiting launches without the next scan tick.
       if (offline) this.host.schedule();
       const operations = this.lease(profile, q.clientId, q.limit);
       const remaining = deadline - Date.now();
+      if (signal?.aborted && signal.reason instanceof AccessTokenRevokedError)
+        throw signal.reason;
       if (
         operations.length ||
         remaining <= 0 ||
@@ -300,13 +365,21 @@ export class PullLaunchers {
       await this.wait(profile.id, Math.min(remaining, pollSliceMs), signal);
     }
   }
-  private touch(profileId: string, clientId: string) {
+  private touch(
+    profileId: string,
+    clientId: string,
+    capabilities?: RunnerCapabilities,
+  ) {
     const client = this.client(profileId);
     if (client)
       this.store.put(clientsCollection, {
         ...client,
         clientId,
         lastPolledAt: now(),
+        ...(capabilities?.harnesses
+          ? { harnesses: capabilities.harnesses }
+          : {}),
+        ...(capabilities?.root ? { root: capabilities.root } : {}),
       });
   }
   /** One bounded wait per poll; a poll ends early when an operation is queued. */
@@ -554,13 +627,16 @@ export class PullLaunchers {
       this.waiters.set(op.id, waiting);
     });
   }
-  private leased(q: {
-    profileId: string;
-    credential: string;
-    operationId: string;
-    leaseToken: string;
-  }) {
-    this.authorize(q.profileId, q.credential);
+  private leased(
+    q: {
+      profileId: string;
+      credential?: string;
+      operationId: string;
+      leaseToken: string;
+    },
+    principalTokenId?: string,
+  ) {
+    this.authorize(q.profileId, q.credential, principalTokenId);
     const op = this.store.get<StoredOperation>(
       operationsCollection,
       q.operationId,
@@ -583,9 +659,9 @@ export class PullLaunchers {
       );
     return op;
   }
-  complete(input: unknown) {
+  complete(input: unknown, principalTokenId?: string) {
     const q = launcherCompleteSchema.parse(input);
-    const op = this.leased(q);
+    const op = this.leased(q, principalTokenId);
     this.store.remove(operationsCollection, op.id);
     this.launchPayloads.delete(op.id);
     const waiting = this.take(op.id);
@@ -593,9 +669,9 @@ export class PullLaunchers {
     if (!waiting.length && op.kind === 'launch') this.lateLaunch(op, q.result);
     return { operationId: op.id, accepted: true, late: !waiting.length };
   }
-  fail(input: unknown) {
+  fail(input: unknown, principalTokenId?: string) {
     const q = launcherFailSchema.parse(input);
-    const op = this.leased(q);
+    const op = this.leased(q, principalTokenId);
     if (
       q.retryable &&
       op.state !== 'abandoned' &&
@@ -618,6 +694,16 @@ export class PullLaunchers {
       ),
     );
     return { operationId: op.id, requeued: false };
+  }
+  appendTranscript(input: unknown, principalTokenId?: string) {
+    const q = launcherTranscriptSchema.parse(input);
+    this.authorize(q.profileId, q.credential, principalTokenId);
+    const accepted = this.host.appendTranscript(
+      q.profileId,
+      q.workId,
+      q.events,
+    );
+    return { accepted };
   }
   /** Interlock stopped waiting, so the session it reports cannot claim work; stop it. */
   private lateLaunch(op: StoredOperation, result: Record<string, unknown>) {
@@ -650,4 +736,44 @@ export function pullLaunchResult(result: Record<string, unknown>) {
 /** A status result may name the state as `state` (pull) or `status` (other transports). */
 export function pullStatus(result: Record<string, unknown>) {
   return text(result.state) ?? text(result.status);
+}
+
+/** Extra launch payload fields for paired remote runners executing native harnesses. */
+export function runnerLaunchExtras(
+  profile: ExecutorProfile,
+  work: WorkRequest,
+  executionId: string,
+): Record<string, unknown> {
+  if (profile.transport !== 'pull' || !profile.runner) return {};
+  return {
+    executionId,
+    ...(profile.runnerHarness ? { runnerHarness: profile.runnerHarness } : {}),
+    profileTools: profile.tools,
+    profileSkills: profile.skills,
+    work: {
+      id: work.id,
+      runId: work.runId,
+      nodeId: work.nodeId,
+      executionId: work.executionId,
+      label: work.label,
+      attempt: work.attempt,
+      prompt: work.prompt,
+      input: work.input,
+      outputSchema: work.outputSchema,
+      context: work.context,
+      tools: work.tools,
+      skills: work.context.skills,
+      createdAt: work.createdAt,
+      ...(work.continuity ? { continuity: work.continuity } : {}),
+      ...(work.availableSince ? { availableSince: work.availableSince } : {}),
+      ...(work.executorModel ? { executorModel: work.executorModel } : {}),
+      ...(work.executorEffort !== undefined
+        ? { executorEffort: work.executorEffort }
+        : {}),
+      ...(work.executionInstructions
+        ? { executionInstructions: work.executionInstructions }
+        : {}),
+      ...(work.resultRules ? { resultRules: work.resultRules } : {}),
+    },
+  };
 }

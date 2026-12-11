@@ -137,3 +137,43 @@ export class SignInRateLimiter {
     this.nextAllowedAt = 0;
   }
 }
+
+/** Sliding-window rate limiter for unauthenticated endpoints such as runner pairing. */
+export class SlidingWindowRateLimiter {
+  private readonly timestamps: number[] = [];
+
+  constructor(
+    private readonly maxRequests = 5,
+    private readonly windowMs = 60_000,
+    private readonly now: () => number = () => Date.now(),
+  ) {}
+
+  private prune(t: number): void {
+    const cutoff = t - this.windowMs;
+    while (this.timestamps.length > 0 && this.timestamps[0] <= cutoff) {
+      this.timestamps.shift();
+    }
+  }
+
+  check(): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
+    const t = this.now();
+    this.prune(t);
+    if (this.timestamps.length >= this.maxRequests) {
+      const oldest = this.timestamps[0];
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(
+          1,
+          Math.ceil((oldest + this.windowMs - t) / 1000),
+        ),
+      };
+    }
+    return { allowed: true };
+  }
+
+  recordFailure(): void {
+    const t = this.now();
+    this.prune(t);
+    this.timestamps.push(t);
+  }
+}
