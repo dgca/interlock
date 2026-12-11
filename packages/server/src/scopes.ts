@@ -45,7 +45,13 @@ export const procedureScopes: Readonly<
   'launcher.poll': EXECUTE,
   'launcher.complete': EXECUTE,
   'launcher.fail': EXECUTE,
+  'launcher.appendTranscript': EXECUTE,
   'launcher.rotateCredential': ADMIN,
+
+  // Remote runners (admin only)
+  'runners.pending': ADMIN,
+  'runners.approve': ADMIN,
+  'runners.deny': ADMIN,
 
   // Triggers
   'triggers.read': AUTHOR_OPERATE,

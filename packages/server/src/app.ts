@@ -1,4 +1,6 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { ZodError } from 'zod';
+import { InterlockError } from '@interlock/core';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { createMcpServer } from '@interlock/mcp';
 import { streamSSE } from 'hono/streaming';
@@ -31,7 +33,11 @@ export function createApp(
   engine: Engine,
   connection?: ConnectionConfig,
   listener?: { host: string; internalOrigin: string; publicUrl: string | null },
-  auth?: { sessions?: SessionStore; rateLimiter?: SignInRateLimiter },
+  auth?: {
+    sessions?: SessionStore;
+    rateLimiter?: SignInRateLimiter;
+    pairRateLimiter?: SignInRateLimiter;
+  },
 ) {
   const app = new Hono();
   const hostnames = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -62,6 +68,8 @@ export function createApp(
   const rateLimiter = connection?.hosted
     ? (auth?.rateLimiter ?? new SignInRateLimiter())
     : undefined;
+  const pairRateLimiter = auth?.pairRateLimiter ?? new SignInRateLimiter();
+  const pairPollRateLimiter = new SignInRateLimiter();
   app.use(
     '*',
     bodyLimit({
@@ -285,6 +293,103 @@ export function createApp(
     }
   });
   app.get('/health', (c) => c.json({ ok: true }));
+  app.post('/runners/pair', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const rate = pairRateLimiter.check();
+    if (!rate.allowed) {
+      c.header('Retry-After', String(rate.retryAfterSeconds));
+      return c.json(
+        {
+          error: 'Too many pairing requests. Try again later.',
+          code: 'rate_limited',
+        },
+        429,
+      );
+    }
+    pairRateLimiter.recordFailure();
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json(
+        { error: 'Body must be JSON', code: 'invalid_request' },
+        400,
+      );
+    }
+    try {
+      return c.json(engine.executors.runners.request(body), 201);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        return c.json(
+          {
+            error: 'Invalid request',
+            code: 'invalid_request',
+            issues: error.issues.map(({ path, message }) => ({
+              path: path.join('.'),
+              message,
+            })),
+          },
+          400,
+        );
+      }
+      if (error instanceof InterlockError) {
+        return c.json({ error: error.message, code: 'invalid_request' }, 400);
+      }
+      throw error;
+    }
+  });
+  app.post('/runners/pair/:pairId/poll', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const rate = pairPollRateLimiter.check();
+    if (!rate.allowed) {
+      c.header('Retry-After', String(rate.retryAfterSeconds));
+      return c.json(
+        {
+          error: 'Too many pairing poll attempts. Try again later.',
+          code: 'rate_limited',
+        },
+        429,
+      );
+    }
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      pairPollRateLimiter.recordFailure();
+      return c.json(
+        { error: 'Body must be JSON', code: 'invalid_request' },
+        400,
+      );
+    }
+    try {
+      const result = engine.executors.runners.poll(c.req.param('pairId'), body);
+      if (!result) {
+        pairPollRateLimiter.recordFailure();
+        return c.json(
+          { error: 'Pairing request not found', code: 'not_found' },
+          404,
+        );
+      }
+      pairPollRateLimiter.recordSuccess();
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        pairPollRateLimiter.recordFailure();
+        return c.json(
+          {
+            error: 'Invalid request',
+            code: 'invalid_request',
+            issues: error.issues.map(({ path, message }) => ({
+              path: path.join('.'),
+              message,
+            })),
+          },
+          400,
+        );
+      }
+      throw error;
+    }
+  });
   app.route('/api', createHttpApi(engine, connection));
   app.all('/trpc/*', async (c) => {
     const principal = getRequestPrincipal(c.req.raw);

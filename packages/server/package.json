@@ -7,7 +7,8 @@
     ".": "./src/router.ts",
     "./transport": "./src/transport.ts",
     "./sqliteWarning": "./src/sqliteWarning.ts",
-    "./start": "./src/start.ts"
+    "./start": "./src/start.ts",
+    "./runner": "./src/runner.ts"
   },
   "dependencies": {
     "@interlock/core": "workspace:*",

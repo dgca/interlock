@@ -361,8 +361,8 @@ export function createHttpApi(
     }
   });
 
-  // Pull launcher clients: the profile credential travels in its own header
-  // because Authorization carries the API token when one is required.
+  // Pull launcher clients: custom launchers send X-Interlock-Launcher-Credential;
+  // paired runners authenticate with their bound execute access token in Authorization.
   const launcherCall = async (
     c: Context,
     call: (
@@ -380,25 +380,57 @@ export function createHttpApi(
     if (!body || typeof body !== 'object' || Array.isArray(body))
       return failure(c, 400, 'invalid_request', 'Body must be a JSON object');
     const credential = c.req.header('x-interlock-launcher-credential');
-    if (!credential)
+    let principal = getRequestPrincipal(c.req.raw);
+    let tracked: { signal: AbortSignal; release: () => void } | undefined;
+    if (!principal) {
+      const bearer = /^Bearer\s+(\S+)\s*$/i.exec(
+        c.req.header('authorization') ?? '',
+      )?.[1];
+      if (bearer) {
+        principal = engine.tokens.verify(bearer);
+        if (!principal && !credential) {
+          return failure(c, 401, 'unauthorized', 'Invalid API token.');
+        }
+        if (principal) {
+          tracked = engine.tokens.trackRequest(
+            principal.tokenId,
+            c.req.raw.signal,
+          );
+        }
+      }
+    }
+    const hasRunnerToken = Boolean(
+      principal && principal.tokenId !== 'bootstrap',
+    );
+    if (!credential && !hasRunnerToken)
       return failure(
         c,
         401,
         'launcher_credential_missing',
-        'Send the launcher credential in the X-Interlock-Launcher-Credential header',
+        'Send the launcher credential in the X-Interlock-Launcher-Credential header or authenticate with a runner access token',
       );
     try {
+      const signal =
+        tracked?.signal ?? getRequestSignal(c.req.raw) ?? c.req.raw.signal;
+      const trpcCaller = appRouter.createCaller({
+        engine,
+        connection,
+        signal,
+        ...(principal ? { principal } : {}),
+      });
       const input = {
         ...body,
         profileId: c.req.param('profileId'),
-        credential,
+        ...(credential ? { credential } : {}),
         ...(c.req.param('operationId')
           ? { operationId: c.req.param('operationId') }
           : {}),
       };
-      return c.json(await call(caller(c).launcher, input));
+      return c.json(await call(trpcCaller.launcher, input));
     } catch (error) {
       return rejection(c, error);
+    } finally {
+      tracked?.release();
     }
   };
   api.post('/launchers/:profileId/poll', (c) =>
@@ -409,6 +441,11 @@ export function createHttpApi(
   );
   api.post('/launchers/:profileId/operations/:operationId/fail', (c) =>
     launcherCall(c, (launcher, input) => launcher.fail(input as never)),
+  );
+  api.post('/launchers/:profileId/transcript', (c) =>
+    launcherCall(c, (launcher, input) =>
+      launcher.appendTranscript(input as never),
+    ),
   );
 
   // Workflow change proposals. Decisions here are a person's, as in the UI and CLI.

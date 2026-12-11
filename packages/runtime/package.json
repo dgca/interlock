@@ -16,7 +16,8 @@
     "./reportDashboard": "./src/reportDashboard.ts",
     "./traceExport": "./src/traceExport.ts",
     "./traceExportConfig": "./src/traceExportConfig.ts",
-    "./workflowProposals": "./src/workflowProposals.ts"
+    "./workflowProposals": "./src/workflowProposals.ts",
+    "./runner": "./src/runner/daemon.ts"
   },
   "dependencies": {
     "@interlock/core": "workspace:*",

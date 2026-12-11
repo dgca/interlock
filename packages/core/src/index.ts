@@ -9,6 +9,7 @@ export {
 export type { RunAttention, RunAttentionReason } from './runAttention.js';
 export * from './workResources.js';
 export * from './executors.js';
+export * from './runners.js';
 export * from './transcripts.js';
 export { matchRouting } from './resultRouting.js';
 export * from './simulation.js';

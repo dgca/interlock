@@ -4,6 +4,7 @@ import type {
   ManagedExecution,
   RecoveryEvent,
   Run,
+  TranscriptEvent,
   WorkRequest,
 } from '@interlock/core';
 import type { Engine } from '../index.js';
@@ -22,6 +23,7 @@ import {
   PullLaunchers,
   pullLaunchResult,
   pullStatus,
+  runnerLaunchExtras,
 } from './pullLaunchers.js';
 
 export interface LauncherSession {
@@ -78,6 +80,11 @@ export interface LauncherHost {
   resolveSessionName(work: WorkRequest, profile: ExecutorProfile): string;
   stopExecution(executionId: string): unknown;
   schedule(): void;
+  appendTranscript(
+    profileId: string,
+    workId: string,
+    events: TranscriptEvent[],
+  ): number;
 }
 
 /** Delegated launcher sessions: launch, status polling, idle recovery, messages, archive and stop. */
@@ -226,6 +233,7 @@ export class LauncherSupervisor {
           {
             ...launchPayload,
             mcpUrl: this.host.publicMcpUrl() ?? launchPayload.mcpUrl,
+            ...runnerLaunchExtras(profile, work, record.id),
           },
         ),
       ));

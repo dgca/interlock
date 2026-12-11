@@ -87,6 +87,46 @@ interlock tokens revoke <token-id>
 
 See [Access tokens](cli.md#access-tokens) for the full scope breakdown.
 
+## Remote runner daemon
+
+To execute scheduled or remote workflow assignments on a local workstation (using your local Claude Code, Codex, or Pi CLI and local repositories) without opening inbound ports, pair and run the outbound remote runner daemon:
+
+1. **Start pairing from your workstation**, pinning the allowed working-directory root:
+
+   ```sh
+   interlock runner pair https://interlock.example.com --name laptop --root ~/dev
+   ```
+
+   The command detects installed harnesses (`claude-code`, `codex`, `pi`), prints a short-lived approval code, and waits for approval.
+
+2. **Approve the pairing from an admin session** (using your admin CLI or container):
+
+   ```sh
+   interlock runner pending
+   interlock runner approve <CODE>
+   ```
+
+   Approval creates an enabled pull-launcher profile and issues a dedicated `execute`-scoped access token for the runner. The waiting `runner pair` process saves the paired configuration with owner-only `0600` permissions at `~/.config/interlock/runner.json` (or `INTERLOCK_RUNNER_CONFIG` / `--config`).
+
+3. **Start the runner daemon:**
+
+   ```sh
+   interlock runner start
+   ```
+
+   The daemon long-polls outbound over HTTPS, validates every requested working directory against `--root` (blocking path traversal and symlink escapes), claims and renews assignments, streams transcripts and usage back to the engine, and persists bounded idempotency state (`<config>.state.json`) across restarts.
+
+4. **Revoke a runner immediately** at any time by revoking its `execute` token in **Tokens** (`/settings/tokens`) or via:
+
+   ```sh
+   interlock tokens list
+   interlock tokens revoke <token-id>
+   ```
+
+   Active polls abort immediately with `401`, and the running daemon exits cleanly.
+
+> UI pairing approval and runner profile cards in AI Settings follow in a subsequent release; use `interlock runner pending`, `approve`, and `deny` to manage pairings today.
+
 ## Operator configuration and safety defaults
 
 In hosted mode (any non-loopback `host` or non-loopback `publicUrl`), Interlock automatically enables three safety defaults:
