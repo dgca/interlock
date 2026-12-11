@@ -171,7 +171,7 @@ export async function pairRunner(
   options.onCode?.({
     code: created.code,
     pairId: created.pairId,
-    approvalUrl: baseUrl,
+    approvalUrl: `${baseUrl}/settings/ai`,
     expiresAt: created.expiresAt,
   });
 

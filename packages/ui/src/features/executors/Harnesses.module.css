@@ -106,6 +106,85 @@
   color: var(--mantine-color-violet-4);
   flex-shrink: 0;
 }
+.runnerIcon {
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+.runnerHarnesses {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.identity .runnerRoot {
+  margin-top: 6px;
+}
+.runnerRoot code,
+.guidance code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.runnerDetails {
+  margin-top: 20px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.runnerHarnessField {
+  max-width: 320px;
+  min-width: 0;
+}
+.runnerMeta {
+  margin: 0;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 16px;
+  background: var(--structural);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+.runnerMetaItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.runnerMetaItem dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.runnerMetaItem dd {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.runnerMetaItem dd code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+}
+.runnerMetaItem .runnerHarnesses {
+  margin-top: 0;
+}
+.runnerMuted {
+  color: var(--muted);
+  font-size: 12px;
+}
+.runnerTokenLink {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.runnerTokenLink:hover {
+  color: var(--accent-hover);
+}
 
 .detailContent {
   position: sticky;

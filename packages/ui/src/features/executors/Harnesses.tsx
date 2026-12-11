@@ -27,6 +27,7 @@ import {
   RefreshCw,
   Terminal,
   Cpu,
+  Laptop,
   Plus,
 } from 'lucide-react';
 import { executorProfileSchema, type ExecutorProfile } from '@interlock/core';
@@ -35,6 +36,7 @@ import { useDraftDismissal } from '../../lib/useDraftDismissal';
 import { useEditorDraft } from '../../lib/useEditorDraft';
 import { api, errorMessage } from '../../lib/api';
 import { isHostedMode } from '../../lib/apiToken';
+import { useHostedPrincipal } from '../../lib/auth';
 import { trpc, useQuery, useQueryClient } from '../../lib/query';
 
 import { ListTable, ListTableRow } from '../../components/ListTable/ListTable';
@@ -59,7 +61,14 @@ import {
   harnessLabel,
   integrationReturnFocusId,
   isPrimaryHarness,
+  isRunnerProfile,
+  runnerClientInfo,
 } from './harnessProfiles';
+import { PendingRunnerPairings } from './PendingRunnerPairings';
+import {
+  RunnerIdentityDetails,
+  RunnerProfileDetails,
+} from './RunnerProfileDetails';
 import { PageTabs } from '../../components/PageLayout/PageLayout';
 import { aiSettingsTab, aiSettingsTabs } from './aiSettingsNavigation';
 
@@ -109,12 +118,20 @@ export function Harnesses({
     (dirty: boolean) => trackDirty('limit', dirty),
     [trackDirty],
   );
+  const principal = useHostedPrincipal();
+  const canManageRunners = !principal || principal.scope === 'admin';
   const request = useRef(0);
   const queryClient = useQueryClient();
   const profilesQuery = useQuery(trpc.executors.profiles.queryOptions());
   const profiles = profilesQuery.data;
   const settingsQuery = useQuery(trpc.executors.settings.queryOptions());
   const settings = settingsQuery.data;
+  const connectionQuery = useQuery({
+    ...trpc.connection.queryOptions(),
+    enabled: false,
+  });
+  const showTokensLink =
+    canManageRunners && (hosted || Boolean(connectionQuery.data?.requireToken));
   const harnesses = profiles
     ?.filter(
       (profile) =>
@@ -250,6 +267,7 @@ export function Harnesses({
                 message={`Could not check installations. ${checkError}`}
               />
             )}
+            {canManageRunners && <PendingRunnerPairings />}
             {!profiles ? (
               !read.error && <HarnessRowsSkeleton />
             ) : harnesses?.length ? (
@@ -263,6 +281,7 @@ export function Harnesses({
                     saveProfile={saveProfile}
                     saving={saving}
                     onDirty={trackDirty}
+                    showTokensLink={showTokensLink}
                   />
                 ))}
               </ListTable>
@@ -273,7 +292,7 @@ export function Harnesses({
                 }
                 description={
                   hosted
-                    ? 'Hosted instances run agents through MCP connections or custom pull and HTTP integrations.'
+                    ? 'Hosted instances run agents through MCP connections or custom pull and HTTP integrations. Pair a remote runner with interlock runner pair <url>.'
                     : undefined
                 }
               >
@@ -326,6 +345,7 @@ function ProfileRow({
   saveProfile,
   saving,
   onDirty,
+  showTokensLink,
 }: {
   profile: Profile;
   settings: Settings | undefined;
@@ -333,6 +353,7 @@ function ProfileRow({
   refresh: () => Promise<Profile[] | undefined>;
   saveProfile: (value: ExecutorProfile) => Promise<ExecutorProfile | undefined>;
   saving: boolean;
+  showTokensLink: boolean;
 }) {
   const editorId = useId();
   const headerId = `${editorId}-harness`;
@@ -420,37 +441,55 @@ function ProfileRow({
   };
   const label = harnessLabel(profile);
   const detected = profile.detection.status === 'detected';
+  const isRunner = isRunnerProfile(profile);
+  const client = isRunner ? runnerClientInfo(profile) : undefined;
   return (
     <>
       <ListTableRow headerId={headerId}>
         <div className={styles.profileIdentity}>
-          {profile.harness === 'custom' ? (
+          {isRunner ? (
+            <Laptop size={21} className={styles.runnerIcon} />
+          ) : profile.harness === 'custom' ? (
             <Cpu size={21} className={styles.customIcon} />
           ) : (
             <Terminal size={21} className={styles.icon} />
           )}
           <div className={styles.identity}>
             <strong>{label}</strong>
-            <p>
-              {profile.harness === 'custom'
-                ? `Custom integration · ${profile.mode === 'launcher' ? 'Delegated launcher' : 'Direct turn'}${profile.transport === 'http' ? ' over HTTP' : profile.transport === 'pull' ? ' polled by a client' : ' over subprocess'}`
-                : 'Local executable'}
-            </p>
+            {isRunner ? (
+              <RunnerIdentityDetails client={client} />
+            ) : (
+              <p>
+                {profile.harness === 'custom'
+                  ? `Custom integration · ${profile.mode === 'launcher' ? 'Delegated launcher' : 'Direct turn'}${profile.transport === 'http' ? ' over HTTP' : profile.transport === 'pull' ? ' polled by a client' : ' over subprocess'}`
+                  : 'Local executable'}
+              </p>
+            )}
           </div>
         </div>
         <span className={styles.installation}>
-          <Badge variant="light" color={detected ? 'blue' : 'gray'} tt="none">
-            {detected
-              ? profile.harness === 'custom'
-                ? 'Configured'
-                : 'Detected'
-              : profile.detection.status === 'missing'
-                ? 'Not installed'
-                : 'Unavailable'}
-          </Badge>
+          {isRunner ? (
+            <Badge
+              variant="light"
+              color={detected ? 'green' : 'gray'}
+              tt="none"
+            >
+              {detected ? 'Online' : 'Offline'}
+            </Badge>
+          ) : (
+            <Badge variant="light" color={detected ? 'blue' : 'gray'} tt="none">
+              {detected
+                ? profile.harness === 'custom'
+                  ? 'Configured'
+                  : 'Detected'
+                : profile.detection.status === 'missing'
+                  ? 'Not installed'
+                  : 'Unavailable'}
+            </Badge>
+          )}
         </span>
         <span>
-          {detected ? (
+          {detected || isRunner ? (
             <Switch
               checked={profile.enabled}
               disabled={busy || open || (!profile.enabled && !settings)}
@@ -498,14 +537,30 @@ function ProfileRow({
           <div className={styles.detailContent}>
             {!detected && (
               <p className={styles.guidance}>
-                {profile.detection.message}{' '}
-                <a
-                  href={harnessSetup[profile.harness]}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Setup instructions
-                </a>
+                {isRunner ? (
+                  profile.enabled ? (
+                    <>
+                      Runner is offline. Start it with{' '}
+                      <code>interlock runner start</code> on the runner machine.
+                    </>
+                  ) : (
+                    <>
+                      Runner is disabled. Enable it before starting{' '}
+                      <code>interlock runner start</code>.
+                    </>
+                  )
+                ) : (
+                  <>
+                    {profile.detection.message}{' '}
+                    <a
+                      href={harnessSetup[profile.harness]}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Setup instructions
+                    </a>
+                  </>
+                )}
               </p>
             )}
             {error && !open && (
@@ -581,7 +636,17 @@ function ProfileRow({
                     Read-only restrictions do not sandbox project startup hooks.
                   </p>
                 )}
-                {draft.harness === 'custom' ? (
+                {isRunner ? (
+                  <RunnerProfileDetails
+                    runnerHarness={draft.runnerHarness}
+                    client={client}
+                    busy={busy}
+                    showTokensLink={showTokensLink}
+                    onRunnerHarnessChange={(runnerHarness) =>
+                      setDraft({ ...draft, runnerHarness })
+                    }
+                  />
+                ) : draft.harness === 'custom' ? (
                   busy || changed ? (
                     <Button mt="md" disabled>
                       Edit integration

@@ -169,7 +169,9 @@ export function NodeExecutorSelect({
     )
     .map((profile) => ({
       value: `harness:${profile.id}`,
-      label: harnessLabel(profile),
+      label: [harnessLabel(profile), harnessAvailability(profile)]
+        .filter(Boolean)
+        .join(' · '),
     }))
     .sort((a, b) => a.label.localeCompare(b.label));
   const presetOptions = presets

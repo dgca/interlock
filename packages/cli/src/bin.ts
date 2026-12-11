@@ -246,10 +246,10 @@ Commands and the mcp bridge read INTERLOCK_API_TOKEN when set (useful with INTER
             onCode: ({ code, approvalUrl, expiresAt }) => {
               console.log(
                 [
-                  `Pairing code: ${code}`,
-                  `Expires at:   ${expiresAt}`,
-                  `Approve with: interlock runner approve ${code}`,
-                  `Engine URL:   ${approvalUrl}`,
+                  `Pairing code:  ${code}`,
+                  `Expires at:    ${expiresAt}`,
+                  `Approve with:  interlock runner approve ${code}`,
+                  `Approve in UI: ${approvalUrl}`,
                   'Waiting for approval...',
                 ].join('\n'),
               );
