@@ -24,6 +24,7 @@ import {
   pollPairing,
   requestPairing,
   RunnerAuthError,
+  RunnerHttpError,
   RunnerRpcClient,
 } from './rpc.js';
 import {
@@ -170,7 +171,7 @@ export async function pairRunner(
   options.onCode?.({
     code: created.code,
     pairId: created.pairId,
-    approvalUrl: `${baseUrl}/settings/ai`,
+    approvalUrl: baseUrl,
     expiresAt: created.expiresAt,
   });
 
@@ -179,12 +180,29 @@ export async function pairRunner(
     if (options.signal?.aborted) {
       throw new Error('Runner pairing was cancelled.');
     }
-    const polled = await pollPairing(
-      baseUrl,
-      created.pairId,
-      created.pairSecret,
-      { fetchImpl: options.fetchImpl, signal: options.signal },
-    );
+    let polled;
+    try {
+      polled = await pollPairing(baseUrl, created.pairId, created.pairSecret, {
+        fetchImpl: options.fetchImpl,
+        signal: options.signal,
+      });
+    } catch (error) {
+      if (options.signal?.aborted || isAbortError(error)) {
+        throw new Error('Runner pairing was cancelled.', { cause: error });
+      }
+      if (
+        error instanceof RunnerHttpError &&
+        (error.status === 429 || error.status >= 500)
+      ) {
+        await sleepAbortable(intervalMs, options.signal);
+        continue;
+      }
+      if (!(error instanceof RunnerHttpError)) {
+        await sleepAbortable(intervalMs, options.signal);
+        continue;
+      }
+      throw error;
+    }
     if (polled.status === 'approved') {
       const savedPath = saveRunnerConfig(
         {
@@ -276,7 +294,11 @@ export class RemoteRunner {
   }
 
   private persistState() {
-    saveRunnerState(this.configPath, this.state);
+    try {
+      saveRunnerState(this.configPath, this.state);
+    } catch (error) {
+      this.log(`Failed to persist runner state: ${errorText(error)}`);
+    }
   }
 
   private findActive(sessionId?: string, workId?: string) {
@@ -644,6 +666,8 @@ export class RemoteRunner {
         this.activeSessions.delete(key);
       },
       log: (message) => this.log(message),
+    }).catch((error) => {
+      this.log(`Unhandled runner session error: ${errorText(error)}`);
     });
   }
 

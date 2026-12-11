@@ -95,19 +95,28 @@ export class AgentWork {
           .sort()
       : undefined;
     const definition = this.definition(run);
-    const { resolvedCwd, cwdBlocked } = this.workspaces.agentCwd(
-      run,
-      node,
-      definition,
-      this.bindingSource(run, execution.input),
-    );
-    if (resolvedCwd) execution.resolvedCwd = resolvedCwd;
     const executorSettings = this.agentSettings.resolve(run, definition, node);
     if (!executorSettings) {
       // The async version check will resume this same node execution.
       if (starting) this.save(run);
       return false;
     }
+    const targetProfile = executorSettings.executor
+      ? this.store.get<{ transport?: string; runner?: boolean }>(
+          'executorProfiles',
+          executorSettings.executor,
+        )
+      : undefined;
+    const remoteRunner =
+      targetProfile?.transport === 'pull' && Boolean(targetProfile.runner);
+    const { resolvedCwd, cwdBlocked } = this.workspaces.agentCwd(
+      run,
+      node,
+      definition,
+      this.bindingSource(run, execution.input),
+      { remote: remoteRunner },
+    );
+    if (resolvedCwd) execution.resolvedCwd = resolvedCwd;
     const work: WorkRequest = {
       ...executorSettings,
       ...(resources ? { resources } : {}),

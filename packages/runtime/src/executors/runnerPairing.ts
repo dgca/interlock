@@ -77,7 +77,9 @@ function isRunnerProfile(profile: ExecutorProfile): boolean {
 
 function slugifyProfileId(
   name: string,
+  clientId: string,
   existingProfiles: ExecutorProfile[],
+  clientIdFor: (profileId: string) => string | undefined,
 ): string {
   const raw = name
     .trim()
@@ -90,13 +92,14 @@ function slugifyProfileId(
   const byId = new Map(
     existingProfiles.map((profile) => [profile.id, profile]),
   );
-  const existingBase = byId.get(base);
-  if (!existingBase || isRunnerProfile(existingBase)) return base;
+  const canReuse = (existing: ExecutorProfile | undefined) =>
+    !existing ||
+    (isRunnerProfile(existing) && clientIdFor(existing.id) === clientId);
+  if (canReuse(byId.get(base))) return base;
   for (let suffix = 2; suffix < 1000; suffix++) {
     const suffixText = `-${suffix}`;
     const candidate = `${base.slice(0, 80 - suffixText.length)}${suffixText}`;
-    const existing = byId.get(candidate);
-    if (!existing || isRunnerProfile(existing)) return candidate;
+    if (canReuse(byId.get(candidate))) return candidate;
   }
   return `runner-${randomBytes(4).toString('hex')}`;
 }
@@ -292,7 +295,9 @@ export class RunnerPairing {
       }
       profileId = parsed.profileId;
     } else {
-      profileId = slugifyProfileId(name, profiles);
+      profileId = slugifyProfileId(name, entry.clientId, profiles, (id) =>
+        this.pull.clientIdFor(id),
+      );
     }
     const existing = profiles.find((p) => p.id === profileId);
     const runnerHarness: RunnerHarness | undefined =
@@ -318,11 +323,22 @@ export class RunnerPairing {
       name: `runner: ${name}`.slice(0, 120),
       scope: 'execute',
     });
-    this.pull.bindRunnerToken(profileId, created.token.id, {
-      clientId: entry.clientId,
-      harnesses: entry.harnesses,
-      root: entry.root,
-    });
+    const { previousTokenId } = this.pull.bindRunnerToken(
+      profileId,
+      created.token.id,
+      {
+        clientId: entry.clientId,
+        harnesses: entry.harnesses,
+        root: entry.root,
+      },
+    );
+    if (previousTokenId && previousTokenId !== created.token.id) {
+      try {
+        this.engine.tokens.revoke(previousTokenId);
+      } catch {
+        // Ignore if the displaced token was already deleted.
+      }
+    }
     entry.status = 'approved';
     entry.decidedAtMs = this.nowMs();
     entry.profileId = profileId;

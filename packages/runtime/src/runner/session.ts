@@ -20,6 +20,20 @@ import {
 } from './rpc.js';
 
 const MAX_TRANSCRIPT_CHUNK = 50;
+const MAX_TRANSCRIPT_TEXT_BYTES = 512 * 1024;
+const MAX_TRANSCRIPT_BATCH_BYTES = 1024 * 1024;
+const OVERSIZED_TRANSCRIPT_NOTE = '[Oversized content omitted]';
+
+function clampTranscriptText(text: string): string {
+  if (Buffer.byteLength(text, 'utf8') <= MAX_TRANSCRIPT_TEXT_BYTES) return text;
+  return OVERSIZED_TRANSCRIPT_NOTE;
+}
+
+function readStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : [];
+}
 
 export interface ActiveRunnerSession {
   idempotencyKey: string;
@@ -93,8 +107,25 @@ export async function executeRunnerSession(
     if (!transcriptBuffer.length) return transcriptFlushChain;
     const batch = transcriptBuffer.splice(0, transcriptBuffer.length);
     transcriptFlushChain = transcriptFlushChain.then(async () => {
-      for (let i = 0; i < batch.length; i += MAX_TRANSCRIPT_CHUNK) {
-        const chunk = batch.slice(i, i + MAX_TRANSCRIPT_CHUNK);
+      const chunks: TranscriptEvent[][] = [];
+      let current: TranscriptEvent[] = [];
+      let currentBytes = 0;
+      for (const event of batch) {
+        const eventBytes = Buffer.byteLength(JSON.stringify(event), 'utf8');
+        if (
+          current.length > 0 &&
+          (current.length >= MAX_TRANSCRIPT_CHUNK ||
+            currentBytes + eventBytes > MAX_TRANSCRIPT_BATCH_BYTES)
+        ) {
+          chunks.push(current);
+          current = [];
+          currentBytes = 0;
+        }
+        current.push(event);
+        currentBytes += eventBytes;
+      }
+      if (current.length > 0) chunks.push(current);
+      for (const chunk of chunks) {
         try {
           await rpc.appendTranscript(workId, chunk);
         } catch (error) {
@@ -102,6 +133,9 @@ export async function executeRunnerSession(
             input.onAuthError(error);
             return;
           }
+          input.log(
+            `Dropped transcript batch (${chunk.length} events) for work ${workId}: ${errorText(error)}`,
+          );
         }
       }
     });
@@ -111,7 +145,7 @@ export async function executeRunnerSession(
   const pushTranscript = (event: TranscriptEvent) => {
     const clean: TranscriptEvent = {
       kind: event.kind,
-      text: event.text,
+      text: clampTranscriptText(event.text),
       ...(event.key !== undefined ? { key: event.key.slice(0, 200) } : {}),
       ...(event.tool !== undefined ? { tool: event.tool.slice(0, 160) } : {}),
       ...(event.callId !== undefined
@@ -161,14 +195,19 @@ export async function executeRunnerSession(
     const payloadWork = isRecord(payload.work)
       ? (payload.work as unknown as WorkRequest)
       : undefined;
+    const profileTools = readStringArray(payload.profileTools);
+    const profileSkills = readStringArray(payload.profileSkills);
+    const needsSession = Boolean(
+      payloadWork?.continuity || payloadWork?.context?.continuityGroup,
+    );
     const claimInput = {
       workId,
       workerId: `runner:${config.profileId}`,
       ...(claimTicket ? { claimTicket } : {}),
       freshContext: true,
-      tools: [],
-      skills: [],
-      ...(payloadWork?.continuity
+      tools: profileTools,
+      skills: profileSkills,
+      ...(needsSession
         ? { session: { executorId: config.profileId, sessionId } }
         : {}),
     };
@@ -188,11 +227,13 @@ export async function executeRunnerSession(
     const renewIntervalMs = computeRenewIntervalMs(claimed.leaseUntil);
     renewTimer = setInterval(() => {
       if (!claimToken || activeSession.abort.signal.aborted) return;
-      void rpc.renewWork(workId, claimToken).catch((error) => {
-        if (error instanceof RunnerAuthError) {
-          input.onAuthError(error);
-        }
-      });
+      void rpc
+        .renewWork(workId, claimToken, undefined, activeSession.abort.signal)
+        .catch((error) => {
+          if (error instanceof RunnerAuthError) {
+            input.onAuthError(error);
+          }
+        });
     }, renewIntervalMs);
     renewTimer.unref?.();
 
@@ -207,8 +248,8 @@ export async function executeRunnerSession(
       cwd: resolvedCwd,
       ...(model ? { model } : {}),
       ...(effort !== undefined ? { effort } : {}),
-      tools: [],
-      skills: [],
+      tools: profileTools,
+      skills: profileSkills,
       permissions,
     };
 
@@ -238,7 +279,7 @@ export async function executeRunnerSession(
         activeSession.sendMessage = send;
       },
       request: (request: HarnessRequest): Promise<ExecutorAnswer> => {
-        if (permissions === 'full-access') {
+        if (request.kind === 'permission' && permissions === 'full-access') {
           return Promise.resolve({ allow: true });
         }
         pushTranscript({
@@ -260,26 +301,28 @@ export async function executeRunnerSession(
     input.onEnded(idempotencyKey);
   } catch (error) {
     activeSession.sendMessage = undefined;
-    await flushTranscripts();
-    await usageChain;
     if (error instanceof RunnerAuthError) {
       input.onAuthError(error);
-    } else if (input.isShuttingDown() || activeSession.stoppedByServer) {
-      // On runner shutdown or server-initiated stop, leave the claim alone
-      // so restart/recovery handles it cleanly without failing the run.
-      input.onEnded(idempotencyKey);
     } else {
-      input.log(`Execution failed for work ${workId}: ${errorText(error)}`);
-      if (claimToken) {
-        await rpc
-          .failWork(workId, claimToken, errorText(error))
-          .catch((failError) => {
-            if (failError instanceof RunnerAuthError) {
-              input.onAuthError(failError);
-            }
-          });
+      await flushTranscripts();
+      await usageChain;
+      if (input.isShuttingDown() || activeSession.stoppedByServer) {
+        // On runner shutdown or server-initiated stop, leave the claim alone
+        // so restart/recovery handles it cleanly without failing the run.
+        input.onEnded(idempotencyKey);
+      } else {
+        input.log(`Execution failed for work ${workId}: ${errorText(error)}`);
+        if (claimToken) {
+          await rpc
+            .failWork(workId, claimToken, errorText(error))
+            .catch((failError) => {
+              if (failError instanceof RunnerAuthError) {
+                input.onAuthError(failError);
+              }
+            });
+        }
+        input.onEnded(idempotencyKey);
       }
-      input.onEnded(idempotencyKey);
     }
   } finally {
     if (renewTimer) clearInterval(renewTimer);

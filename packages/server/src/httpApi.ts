@@ -418,8 +418,11 @@ export function createHttpApi(
         signal,
         ...(principal ? { principal } : {}),
       });
+      const { credential: _ignoredBodyCredential, ...bodyWithoutCredential } =
+        body as Record<string, unknown>;
+      void _ignoredBodyCredential;
       const input = {
-        ...body,
+        ...bodyWithoutCredential,
         profileId: c.req.param('profileId'),
         ...(credential ? { credential } : {}),
         ...(c.req.param('operationId')

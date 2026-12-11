@@ -18,7 +18,11 @@ import {
   setRequestSignal,
   verifyBearerCredential,
 } from './apiToken.js';
-import { SessionStore, SignInRateLimiter } from './sessions.js';
+import {
+  SessionStore,
+  SignInRateLimiter,
+  SlidingWindowRateLimiter,
+} from './sessions.js';
 import { createHttpApi } from './httpApi.js';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { readFile } from 'node:fs/promises';
@@ -36,7 +40,8 @@ export function createApp(
   auth?: {
     sessions?: SessionStore;
     rateLimiter?: SignInRateLimiter;
-    pairRateLimiter?: SignInRateLimiter;
+    pairRateLimiter?: SlidingWindowRateLimiter | SignInRateLimiter;
+    pairPollRateLimiter?: SignInRateLimiter;
   },
 ) {
   const app = new Hono();
@@ -68,8 +73,10 @@ export function createApp(
   const rateLimiter = connection?.hosted
     ? (auth?.rateLimiter ?? new SignInRateLimiter())
     : undefined;
-  const pairRateLimiter = auth?.pairRateLimiter ?? new SignInRateLimiter();
-  const pairPollRateLimiter = new SignInRateLimiter();
+  const pairRateLimiter =
+    auth?.pairRateLimiter ?? new SlidingWindowRateLimiter();
+  const pairPollRateLimiter =
+    auth?.pairPollRateLimiter ?? new SignInRateLimiter();
   app.use(
     '*',
     bodyLimit({

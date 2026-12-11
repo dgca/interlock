@@ -16,6 +16,7 @@ import {
 import {
   SessionStore,
   SignInRateLimiter,
+  SlidingWindowRateLimiter,
 } from '../packages/server/src/sessions';
 
 const BOOTSTRAP_TOKEN = 'bootstrap-runner-test-token-1234567890';
@@ -63,7 +64,7 @@ function createFixture(options?: {
   const origin = hosted ? connection.engineUrl : 'http://127.0.0.1:4310';
   const sessions = hosted ? new SessionStore(options?.now) : undefined;
   const rateLimiter = hosted ? new SignInRateLimiter(options?.now) : undefined;
-  const pairRateLimiter = new SignInRateLimiter(options?.now);
+  const pairRateLimiter = new SlidingWindowRateLimiter(5, 60_000, options?.now);
   const app = createApp(
     engine,
     connection,

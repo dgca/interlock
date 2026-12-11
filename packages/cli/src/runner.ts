@@ -51,13 +51,19 @@ export function parseRunnerLocalArgs(args: string[]): RunnerLocalCommand {
         'Usage: interlock runner pair <url> [--name NAME] [--root PATH] [--harness claude-code|codex|pi] [--config PATH]',
       );
     }
+    if (values.root !== undefined && !values.root.trim()) {
+      throw new Error('--root must not be empty.');
+    }
+    if (values.config !== undefined && !values.config.trim()) {
+      throw new Error('--config must not be empty.');
+    }
     return {
       action: 'pair',
       url: positionals[0].trim(),
       name: values.name,
-      root: values.root,
+      root: values.root?.trim(),
       harness: parseHarnessOption(values.harness),
-      configPath: values.config,
+      configPath: values.config?.trim(),
     };
   }
   if (action === 'start') {
@@ -71,9 +77,12 @@ export function parseRunnerLocalArgs(args: string[]): RunnerLocalCommand {
     if (positionals.length !== 0) {
       throw new Error('Usage: interlock runner start [--config PATH]');
     }
+    if (values.config !== undefined && !values.config.trim()) {
+      throw new Error('--config must not be empty.');
+    }
     return {
       action: 'start',
-      configPath: values.config,
+      configPath: values.config?.trim(),
     };
   }
   throw new Error(runnerUsage);

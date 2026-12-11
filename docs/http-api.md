@@ -270,6 +270,7 @@ Pull launcher clients use `POST /api/launchers/{profileId}/poll` and the `comple
 | `POST /api/launchers/{profileId}/poll`                              | A pull launcher client waits for queued operations.                                          |
 | `POST /api/launchers/{profileId}/operations/{operationId}/complete` | Report a launcher operation's result.                                                        |
 | `POST /api/launchers/{profileId}/operations/{operationId}/fail`     | Report a failed launcher operation.                                                          |
+| `POST /api/launchers/{profileId}/transcript`                        | Append redacted transcript events for a remote runner execution.                             |
 
 ### Start body
 

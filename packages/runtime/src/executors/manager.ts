@@ -442,8 +442,16 @@ export class ExecutorManager {
       current?.token ?? '',
       this.launchedWork.get(workId)?.claimTicket ?? '',
     ];
+    const prevCapture = record.transcriptCapture;
+    const prevError = record.transcriptError;
     for (const event of events) {
       this.transcripts.capture(record, event, credentials);
+    }
+    if (
+      record.transcriptCapture !== prevCapture ||
+      record.transcriptError !== prevError
+    ) {
+      this.write(record);
     }
     return events.length;
   }

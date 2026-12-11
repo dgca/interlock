@@ -194,6 +194,9 @@ export class PullLaunchers {
   private client(profileId: string) {
     return this.store.get<ClientRecord>(clientsCollection, profileId);
   }
+  clientIdFor(profileId: string): string | undefined {
+    return this.client(profileId)?.clientId;
+  }
   online(profile: ExecutorProfile) {
     return !!this.pollers.get(profile.id)?.size || polled(this.store, profile);
   }
@@ -242,7 +245,8 @@ export class PullLaunchers {
     profileId: string,
     tokenId: string,
     info: { clientId?: string; harnesses?: RunnerHarness[]; root?: string },
-  ) {
+  ): { previousTokenId?: string } {
+    const previousTokenId = this.client(profileId)?.tokenId;
     const rotatedAt = now();
     this.store.put(clientsCollection, {
       id: profileId,
@@ -253,6 +257,7 @@ export class PullLaunchers {
       ...(info.root ? { root: info.root } : {}),
     } satisfies ClientRecord);
     this.notify(profileId);
+    return previousTokenId ? { previousTokenId } : {};
   }
   rotateCredential(input: unknown) {
     const { profileId } = launcherCredentialSchema.parse(input);
@@ -743,6 +748,8 @@ export function runnerLaunchExtras(
   return {
     executionId,
     ...(profile.runnerHarness ? { runnerHarness: profile.runnerHarness } : {}),
+    profileTools: profile.tools,
+    profileSkills: profile.skills,
     work: {
       id: work.id,
       runId: work.runId,
@@ -757,6 +764,7 @@ export function runnerLaunchExtras(
       tools: work.tools,
       skills: work.context.skills,
       createdAt: work.createdAt,
+      ...(work.continuity ? { continuity: work.continuity } : {}),
       ...(work.availableSince ? { availableSince: work.availableSince } : {}),
       ...(work.executorModel ? { executorModel: work.executorModel } : {}),
       ...(work.executorEffort !== undefined
