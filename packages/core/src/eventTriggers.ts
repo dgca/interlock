@@ -37,6 +37,7 @@ export const eventConfigSchema = z
     name: z.string().trim().min(1).max(120),
     tags: runTagsSchema.optional(),
     runTitle: runTitleSchema.optional(),
+    routine: z.boolean().optional(),
     budget: budgetPolicySchema.optional(),
     events: z.array(lifecycleEventKindSchema).min(1).max(5),
     scope: eventScopeSchema,

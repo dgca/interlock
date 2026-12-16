@@ -42,6 +42,7 @@ Pass this request to `interlock triggers manage @event-trigger.json`, the shared
 | `waitForQuiescence`             | Defaults to `false`. Valid only when all selected events are terminal, meaning `completed`, `failed`, or `cancelled`.                                                                                                   |
 | `maxTriggerDepth`               | Integer from 1 through 20, default 2. Suppresses another trigger start when the source causal chain reaches this depth.                                                                                                 |
 | `pauseAfterConsecutiveFailures` | Optional integer from 1 through 10,000. Failed starts and failed handler runs count toward automatic pause. A successful handler resets the count. `null` disables automatic pause.                                     |
+| `routine`                       | Optional boolean, default `false`. When `true`, completed runs started by this trigger are hidden from the main **Runs** view by default; failed runs, attention runs, and the workflow's own **Runs** tab always show. |
 
 Only future transitions observed while a trigger is enabled create deliveries. Enabling does not replay historical events. A `needs_attention` event means a run has entered the existing actionable attention state. Repeated reads do not create events. A `stalled` event follows the existing [stall detector](timers.md#stall-detection-and-active-attempt-deadlines), which preserves run status.
 

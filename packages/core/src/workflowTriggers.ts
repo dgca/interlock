@@ -106,6 +106,7 @@ export const scheduleConfigSchema = z
     name: z.string().trim().min(1).max(120),
     tags: runTagsSchema.optional(),
     runTitle: runTitleSchema.optional(),
+    routine: z.boolean().optional(),
     budget: budgetPolicySchema.optional(),
     timing: scheduleTimingSchema,
     input: z.lazy(() => jsonSchema).default({}),

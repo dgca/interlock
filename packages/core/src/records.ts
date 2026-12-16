@@ -138,6 +138,7 @@ export interface Run {
   admission?: import('./runStarts.js').RunAdmission;
   startRequestId?: string;
   startedBy?: string;
+  routine?: boolean;
   title?: string;
   externalTask?: import('./runStarts.js').ExternalTask;
   tags?: import('./runTags.js').RunTags;
@@ -195,6 +196,7 @@ export type RunSummary = Pick<
   | 'comparison'
   | 'startRequestId'
   | 'startedBy'
+  | 'routine'
   | 'title'
   | 'externalTask'
   | 'tags'

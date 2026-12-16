@@ -619,6 +619,17 @@ export function AutomationEditor({
                     patch({ runTitle: event.currentTarget.value || undefined })
                   }
                 />
+                <Checkbox
+                  mt="md"
+                  label="Mark runs as routine"
+                  checked={Boolean(config.routine)}
+                  description="Hide completed runs from the main Runs view by default. Failed runs and runs needing attention always appear."
+                  onChange={(event) =>
+                    patch({
+                      routine: event.currentTarget.checked || undefined,
+                    })
+                  }
+                />
                 <section className={workspacePage.section}>
                   <h2>When</h2>
                   <div className={classes.fields}>

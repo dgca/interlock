@@ -10,9 +10,11 @@ type SummaryRow = {
   [Key in keyof RunSummary]-?: Key extends
     'comparison' | 'externalTask' | 'tags' | 'parallelBranch'
     ? string | null
-    : undefined extends RunSummary[Key]
-      ? Exclude<RunSummary[Key], undefined> | null
-      : RunSummary[Key];
+    : Key extends 'routine'
+      ? number | null
+      : undefined extends RunSummary[Key]
+        ? Exclude<RunSummary[Key], undefined> | null
+        : RunSummary[Key];
 };
 
 export function runSummaries(
@@ -44,26 +46,40 @@ export function runSummaries(
         : "json_extract(r.value, '$.batchNodeId') IS NULL AND json_extract(r.value, '$.parallelBranch') IS NULL",
     );
   const scope = filters.join(' AND ');
+  const hideRoutine =
+    query.workflowId === undefined && query.includeRoutine !== true;
+  const routineCompleted = `COALESCE(json_extract(r.value, '$.routine'), 0) = 1 AND r.status = 'completed' AND NOT (${attention})`;
+  const visibility = hideRoutine ? `AND NOT (${routineCompleted})` : '';
   const withAttention =
     'WITH attention_ids AS (SELECT value FROM json_each(?))';
   const indexedRuns = 'run_metadata r';
-  const counts = db
+  const countRow = db
     .prepare(
       `
     ${withAttention}
     SELECT count(*) FILTER (WHERE ${active}) AS active,
       count(*) FILTER (WHERE ${attention}) AS attention,
-      count(*) FILTER (WHERE ${tabFilter.history}) AS history
+      count(*) FILTER (WHERE ${tabFilter.history} ${visibility}) AS history,
+      ${hideRoutine ? `count(*) FILTER (WHERE ${routineCompleted})` : '0'} AS hiddenRoutineCount
     FROM ${indexedRuns} WHERE ${scope}
   `,
     )
-    .get(...parameters) as Record<keyof typeof tabFilter, number>;
+    .get(...parameters) as Record<
+    keyof typeof tabFilter | 'hiddenRoutineCount',
+    number
+  >;
+  const counts = {
+    active: countRow.active,
+    attention: countRow.attention,
+    history: countRow.history,
+  };
   const rows = db
     .prepare(
       `
     ${withAttention}, page AS MATERIALIZED (
       SELECT r.id, r.position, r.created_at AS createdAt
       FROM ${indexedRuns} WHERE ${scope}
+        ${visibility}
         ${query.tab ? `AND ${tabFilter[query.tab]}` : ''}
       ORDER BY createdAt DESC, position DESC
       LIMIT ? OFFSET ?
@@ -85,6 +101,7 @@ export function runSummaries(
       json_extract(r.value, '$.tags') AS tags,
       json_extract(r.value, '$.startRequestId') AS startRequestId,
       json_extract(r.value, '$.startedBy') AS startedBy,
+      json_extract(r.value, '$.routine') AS routine,
       r.execution_count AS executionCount,
       CASE WHEN json_extract(r.value, '$.parentMode') = 'detached' THEN
         (SELECT json_extract(parent.value, '$.workflowName') FROM run_metadata parent WHERE parent.id = r.parent_id)
@@ -130,6 +147,7 @@ export function runSummaries(
       tags,
       startRequestId,
       startedBy,
+      routine,
       title,
       waitReason,
       ...row
@@ -150,6 +168,7 @@ export function runSummaries(
       ...(tags === null ? {} : { tags: JSON.parse(tags) }),
       ...(startRequestId === null ? {} : { startRequestId }),
       ...(startedBy === null ? {} : { startedBy }),
+      ...(routine ? { routine: true } : {}),
       ...(title === null ? {} : { title }),
     }),
   );
@@ -158,6 +177,7 @@ export function runSummaries(
   return {
     items,
     counts,
+    hiddenRoutineCount: countRow.hiddenRoutineCount,
     offset: query.offset,
     total,
     nextOffset: nextOffset < total ? nextOffset : null,

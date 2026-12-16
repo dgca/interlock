@@ -21,13 +21,13 @@ Use a fine-grained GitHub token limited to the repository, with **Issues: Read a
 1. In the repository, create two labels: one people apply to request a run, such as `interlock`, and one that marks an issue as picked up, such as `interlock-started`.
 2. Publish the workflow each issue should start (the target), and note its ID from its page or `GET /api/workflows`. Its input contract must accept the fields in [What the target receives](#what-the-target-receives).
 3. Add the starter and set the `github_token` Secret.
-4. Open **Automations → New automation → Schedule**. Choose **GitHub issue intake**, an interval of 5 minutes, and enter `owner`, `repo`, `label`, `pickedUpLabel` and `targetWorkflowId` (plus optional `targetBudget` to install a [run budget](run-budgets.md) on every started target run). Keep the overlap policy on **skip**.
+4. Open **Automations → New automation → Schedule**. Choose **GitHub issue intake**, an interval of 5 minutes, and enter `owner`, `repo`, `label`, `pickedUpLabel` and `targetWorkflowId` (plus optional `targetBudget` to install a [run budget](run-budgets.md) on every started target run). Turn on **Mark runs as routine** so completed polls stay hidden from the main **Runs** view by default (failed polls still appear). Keep the overlap policy on **skip**.
 5. Turn on **Enable when created**, or create it and use the **Enabled** switch later.
 
 From the CLI, create the schedule disabled and enable it with the revision that `create` returns:
 
 ```sh
-interlock triggers manage '{"action":"create","workflowId":"INTAKE_WORKFLOW_ID","config":{"name":"Issue intake","timing":{"type":"interval","intervalMs":300000},"input":{"owner":"OWNER","repo":"REPO","label":"interlock","pickedUpLabel":"interlock-started","targetWorkflowId":"TARGET_WORKFLOW_ID"},"overlapPolicy":"skip","missedFirePolicy":"skip","pauseAfterConsecutiveFailures":5}}'
+interlock triggers manage '{"action":"create","workflowId":"INTAKE_WORKFLOW_ID","config":{"name":"Issue intake","routine":true,"timing":{"type":"interval","intervalMs":300000},"input":{"owner":"OWNER","repo":"REPO","label":"interlock","pickedUpLabel":"interlock-started","targetWorkflowId":"TARGET_WORKFLOW_ID"},"overlapPolicy":"skip","missedFirePolicy":"skip","pauseAfterConsecutiveFailures":5}}'
 interlock triggers manage '{"action":"enable","id":"TRIGGER_ID","expectedRevision":1}'
 ```
 
@@ -38,7 +38,7 @@ interlock triggers manage '{"action":"enable","id":"TRIGGER_ID","expectedRevisio
 3. For each issue, **Start target run** is a short Script that calls this Interlock's [HTTP API](http-api.md), `POST $INTERLOCK_URL/api/runs`, with a request key. It sends `INTERLOCK_API_TOKEN` when the server requires the token. **Swap labels** then sets the issue's labels to its current ones without your label and with the picked-up label.
 4. **Report picked-up issues** returns the started issue numbers and run IDs. If any issue could not be started or marked, the poll fails and its error names the issues. The other issues in the same poll are still handled.
 
-Each poll is one run in **Runs**. Use [history cleanup](history-cleanup.md) to keep old polls from piling up.
+Each poll is one run in **Runs**. With **Mark runs as routine** enabled, completed polls are hidden from the main **Runs** view by default (use **Show routine** or open the workflow's **Runs** tab to inspect them). Use [history cleanup](history-cleanup.md) to keep old polls from piling up.
 
 ### Duplicate starts
 

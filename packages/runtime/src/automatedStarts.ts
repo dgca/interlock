@@ -18,6 +18,7 @@ type Start = RunStartOptions & {
   version: number;
   input: Json;
   budget?: BudgetPolicy;
+  routine?: boolean;
 };
 /**
  * Starts made by schedules and event triggers. They use the latest published
@@ -43,6 +44,7 @@ export function automatedStarts(deps: {
     requestId,
     ...(trigger.budget !== undefined ? { budget: trigger.budget } : {}),
     ...(trigger.runTitle !== undefined ? { title: trigger.runTitle } : {}),
+    ...(trigger.routine ? { routine: true } : {}),
     ...(trigger.tags !== undefined ? { tags: trigger.tags } : {}),
   });
   const installBudget = (
