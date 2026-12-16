@@ -72,6 +72,14 @@ export class Pricing {
       shippedVersion: shipped.version,
     };
   }
+  /** Captured price table for a run, or the current table if not yet captured. */
+  tableForRun(runId: string): PriceTable | null {
+    const capture = this.store.get<RunPricing>(captures, runId);
+    if (!capture) return this.current().table;
+    return (
+      this.store.get<StoredTable>(tables, capture.priceTableId)?.table ?? null
+    );
+  }
   set(input: SetPriceTableInput) {
     const { expectedId, table } = setPriceTableSchema.parse(input);
     return this.store.transaction(() => {

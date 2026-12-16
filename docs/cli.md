@@ -310,11 +310,13 @@ Simulations use fixtures only and have no external effects. See [Test and improv
 
 ## Costs and prices
 
-| Command                                 | Purpose                                                                                 |
-| --------------------------------------- | --------------------------------------------------------------------------------------- |
-| `interlock prices`                      | Read the model price table new runs capture for derived cost                            |
-| `interlock prices JSON`                 | Replace it: `{"expectedId":"…","table":{…}}`; `"table":null` restores the shipped table |
-| `interlock prices start-warning [JSON]` | Read or set `{"threshold":{"currency":"USD","amountMicros":N}}`; `null` clears it       |
+| Command                                                                                                       | Purpose                                                                                 |
+| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `interlock prices`                                                                                            | Read the model price table new runs capture for derived cost                            |
+| `interlock prices set-model PROVIDER MODEL --input USD --output USD [--cached-input USD] [--cache-write USD]` | Add or update one model's USD/MTok prices in the current price table                    |
+| `interlock prices remove-model PROVIDER MODEL`                                                                | Remove one model entry from the current price table                                     |
+| `interlock prices JSON`                                                                                       | Replace it: `{"expectedId":"…","table":{…}}`; `"table":null` restores the shipped table |
+| `interlock prices start-warning [JSON]`                                                                       | Read or set `{"threshold":{"currency":"USD","amountMicros":N}}`; `null` clears it       |
 
 Above the threshold, the median recent run cost makes the UI ask before starting, and start responses include `costProjection`.
 

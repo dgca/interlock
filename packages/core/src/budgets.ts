@@ -35,6 +35,7 @@ export const budgetPolicySchema = z
         claims: limit.optional(),
         inputTokens: limit.optional(),
         outputTokens: limit.optional(),
+        totalTokens: limit.optional(),
         cost: z
           .object({
             currency: z.string().regex(/^[A-Z]{3}$/),
@@ -49,7 +50,7 @@ export const budgetPolicySchema = z
         'At least one limit is required',
       )
       .describe(
-        'Choose at least one limit. Reaching max blocks new claims; warnAt is advisory and cannot exceed max. Cost uses integer millionths of the stated currency.',
+        'At least one limit. max blocks new claims; warnAt is advisory (<=max). Cost uses integer currency millionths; token limits work without prices.',
       ),
   })
   .strict();
@@ -136,6 +137,25 @@ export function evaluateBudget(
         usage: hasUsageScope ? totals.tokens[metric] : zero,
       });
   }
+  if (policy.limits.totalTokens) {
+    const final =
+      attempts.every(
+        (attempt) => selectedUsageReport(attempt)?.snapshot.final,
+      ) && runReports.every((report) => report.snapshot.final);
+    metrics.push({
+      metric: 'totalTokens',
+      limit: policy.limits.totalTokens,
+      usage: hasUsageScope
+        ? summarizeUsageMetric(
+            models.flatMap((model) => [
+              model?.inputTokens,
+              model?.outputTokens,
+            ]),
+            final,
+          )
+        : zero,
+    });
+  }
   if (cost)
     metrics.push({
       metric: 'cost',
@@ -156,6 +176,12 @@ export function evaluateBudget(
       // Derived costs and unpriced models, when the caller priced the usage.
       pricing: summarizePricing(models),
     });
+  const hasUnpricedModel = models.some(
+    (model) =>
+      model !== undefined &&
+      'priceGap' in model &&
+      (model.priceGap === 'no_price' || model.priceGap === 'no_table'),
+  );
   const checks = metrics.map(({ metric, currency, limit, usage, pricing }) => {
     const reasons: string[] = [],
       warnings: string[] = [];
@@ -165,6 +191,7 @@ export function evaluateBudget(
       if (policy.unknownUsage === 'block') reasons.push('usage_incomplete');
       else warnings.push('usage_incomplete');
     }
+    if (metric === 'cost' && hasUnpricedModel) warnings.push('unpriced_usage');
     if (
       limit.warnAt !== undefined &&
       (usage.overflow || (usage.value !== null && usage.value >= limit.warnAt))

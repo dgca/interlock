@@ -43,6 +43,11 @@ export function RunUsage({ id }: { id: string }) {
       groupBy,
     }),
   );
+  const budgetQuery = useQuery({
+    ...trpc.runs.budget.queryOptions({ runId: id }),
+    retry: false,
+  });
+  const budgetWarnings = budgetQuery.data?.warnings ?? [];
   const report = result.data;
   const error = result.error ? errorMessage(result.error) : '';
   const totals = report?.totals;
@@ -92,6 +97,15 @@ export function RunUsage({ id }: { id: string }) {
               </Text>
             </Group>
             <PricingNote pricing={totals.pricing} />
+            {budgetWarnings.length > 0 && (
+              <Stack gap={2} role="status" aria-label="Budget warnings">
+                {budgetWarnings.map((warning) => (
+                  <Text key={warning} size="xs" c="orange" fw={500}>
+                    {warning}
+                  </Text>
+                ))}
+              </Stack>
+            )}
             <Text size="xs" c="dimmed">
               {totals.reportedAttempts} of {totals.attempts} claim attempts
               reported · {totals.finalAttempts} final
