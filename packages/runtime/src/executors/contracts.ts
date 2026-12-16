@@ -115,6 +115,45 @@ export class HarnessCleanupError extends Error {}
 /** Definite model refusal before task actions; thrown only after native cleanup. */
 export class HarnessModelError extends Error {}
 
+/** Native harness is signed out or has invalid credentials; hold for a person instead of failing or retrying. */
+export class HarnessAuthError extends Error {}
+
+/** Human-readable harness name for operator guidance and hold prompts. */
+export function harnessDisplayName(harness?: string): string {
+  switch (harness) {
+    case 'claude-code':
+      return 'Claude Code';
+    case 'codex':
+      return 'Codex';
+    case 'pi':
+      return 'Pi';
+    default:
+      return harness || 'the harness';
+  }
+}
+
+/** Match clear native harness authentication/sign-in errors, never generic 403 tool denials. */
+export function isAuthFailure(error: unknown): boolean {
+  const message = extractErrorText(error);
+  return (
+    typeof message === 'string' &&
+    (/\b(?:authentication_failed|authentication_error|invalid_api_key|api_key_invalid|auth_required|not_authenticated|unauthenticated|oauth_token_expired|cloud_credential_error)\b/i.test(
+      message,
+    ) ||
+      /please\s+(?:run\s+[`'"]?(?:\/login|(?:claude|codex|pi)\s+login)[`'"]?|log\s*in|sign\s*in|authenticate)/i.test(
+        message,
+      ) ||
+      /\bnot\s+(?:logged|signed)\s+in\b/i.test(message) ||
+      /\b(?:login|sign[- ]?in|authentication)\s+required\b/i.test(message) ||
+      /invalid\s+api\s*key|api\s*key\s+(?:is\s+)?(?:missing|not\s+(?:found|set)|invalid|expired)|no\s+api\s*key\s+found/i.test(
+        message,
+      ) ||
+      /oauth\s+token\s+(?:has\s+)?expired|authentication\s+failed|failed\s+to\s+authenticate|\bunauthorized\b|HTTP\s+401\b|status(?:\s*code)?\s*[:=]?\s*401\b/i.test(
+        message,
+      ))
+  );
+}
+
 /** A native protocol command was explicitly rejected, rather than lost. */
 export class HarnessRequestError extends Error {}
 
@@ -194,6 +233,14 @@ export function classifyHarnessError(error: unknown): ClassifiedHarnessError {
 
   if (error instanceof HarnessCleanupError)
     return { errorClass: 'permanent', retryable: false, reason: message };
+
+  if (error instanceof HarnessAuthError) {
+    return {
+      errorClass: 'permanent',
+      retryable: false,
+      reason: message || 'Harness authentication required',
+    };
+  }
 
   if (error instanceof HarnessModelError || isModelRefusal(error)) {
     return {

@@ -24,6 +24,7 @@ import {
   waitingApprovalContent,
 } from './scriptApprovals.js';
 import { offlineLauncherWork } from './executors/pullLaunchers.js';
+import { harnessDisplayName } from './executors/contracts.js';
 
 type Ancestor = ReturnType<Store['attentionAncestors']>[number];
 type State =
@@ -120,9 +121,15 @@ export class Requests {
         (work.endedAt && !work.pending.length && work.state === 'needs_human')
       ) {
         managedRecovery.add(`${work.workId}:${work.attempt}`);
+        const authHold =
+          work.state === 'needs_human' &&
+          work.holdCategory === 'credentials' &&
+          Boolean(work.holdCheckpointRef?.startsWith('auth:'));
         add(
           { kind: 'recovery', ...target },
-          'Reconcile interrupted session',
+          authHold
+            ? `Sign in to ${harnessDisplayName(work.harness)}`
+            : 'Reconcile interrupted session',
           work.endedAt ?? work.startedAt,
         );
       } else if (work.state === 'needs_model')
@@ -490,6 +497,11 @@ export class Requests {
         actions: state === 'open' ? ['respond'] : [],
       };
     }
+    const authHold =
+      target.kind === 'recovery' &&
+      ((work.hold?.category === 'credentials' &&
+        work.hold.checkpointRef === `auth:${record.id}`) ||
+        Boolean(record.error?.startsWith('Sign in to ')));
     const resolved =
       target.kind === 'model'
         ? record.modelRecovery?.replacementModel
@@ -499,10 +511,19 @@ export class Requests {
       ...base,
       target,
       kind: target.kind,
+      ...(target.kind === 'recovery'
+        ? {
+            recoveryKind: authHold
+              ? ('auth' as const)
+              : ('interrupted' as const),
+          }
+        : {}),
       question:
         target.kind === 'model'
           ? 'Select a replacement model'
-          : 'Reconcile interrupted session',
+          : authHold
+            ? `Sign in to ${harnessDisplayName(record.profile.harness)}`
+            : 'Reconcile interrupted session',
       context: record.error,
       state,
       model: record.modelRecovery?.replacementModel,

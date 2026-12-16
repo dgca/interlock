@@ -1,8 +1,9 @@
-import type {
-  ExecutorProfile,
-  ManagedExecution,
-  RecoveryEvent,
-  WorkRequest,
+import {
+  InterlockError,
+  type ExecutorProfile,
+  type ManagedExecution,
+  type RecoveryEvent,
+  type WorkRequest,
 } from '@interlock/core';
 import type { Engine } from '../index.js';
 import { errorText } from './configuration.js';
@@ -19,10 +20,12 @@ import {
   type Session,
 } from './supervision.js';
 import {
+  HarnessAuthError,
   HarnessResultError,
   HarnessCleanupError,
   HarnessModelError,
   classifyHarnessError,
+  harnessDisplayName,
   isModelRefusal,
   type HarnessAdapter,
   type HarnessResult,
@@ -88,6 +91,93 @@ export class NativeTurns {
     return resolveSessionName(this.engine, work, profile);
   }
 
+  assertResume(record: ManagedExecution | undefined, workId: string) {
+    if (record?.state === 'needs_model')
+      throw new InterlockError(
+        'Use retry_model to choose a replacement and resume this assignment',
+      );
+    if (this.jobs.has(workId))
+      throw new InterlockError('The harness session is still closing');
+  }
+  onWorkHoldResumed(
+    record: ManagedExecution | undefined,
+    before: WorkRequest | undefined,
+  ) {
+    if (
+      before?.hold?.category !== 'credentials' ||
+      !before.hold.checkpointRef.startsWith('auth:') ||
+      record?.attempt !== before.attempt ||
+      record.state !== 'needs_human' ||
+      !record.endedAt ||
+      record.reconciledAt
+    )
+      return;
+    record.state = 'failed';
+    record.reconciledAt = now();
+    this.write(record);
+    this.schedule();
+  }
+
+  private holdForAuth(
+    job: Job,
+    session: Session,
+    record: ManagedExecution,
+    reason: string,
+    hadNativeSession: boolean,
+  ) {
+    const harness = harnessDisplayName(record.profile.harness);
+    const holdReason =
+      `Sign in to ${harness} to continue this step. ${reason}`.slice(0, 1000);
+    this.engine.store.transaction(() => {
+      const work = this.engine.store.get<WorkRequest>('work', job.work.id);
+      if (
+        work?.status !== 'claimed' ||
+        work.token !== job.work.token ||
+        work.attempt !== record.attempt
+      )
+        return;
+      try {
+        this.engine.manageWorkHold({
+          action: 'hold',
+          workId: work.id,
+          expectedAttempt: work.attempt,
+          expectedRevision: work.holdRevision ?? 0,
+          token: work.token,
+          actor: 'managed-auth',
+          category: 'credentials',
+          reason: holdReason,
+          checkpointRef: `auth:${record.id}`,
+        });
+      } catch (holdError) {
+        this.interruptJob(
+          job,
+          'Could not hold unauthenticated harness assignment: ' +
+            errorText(holdError),
+        );
+        return;
+      }
+      try {
+        this.engine.manageWorkResources({
+          action: 'release',
+          workId: work.id,
+          expectedAttempt: work.attempt,
+          actor: 'managed-auth',
+          confirmStopped: true,
+        });
+      } catch {
+        // Resources were already released or unused for this attempt.
+      }
+      // Do not keep a broken session ID created during an unauthenticated attempt.
+      if (!hadNativeSession) session.nativeId = undefined;
+      session.usageUncertain = true;
+      this.engine.store.put(sessionsCollection, session);
+      record.state = 'needs_human';
+      record.endedAt = now();
+      record.error = holdReason;
+      this.write(record);
+    });
+  }
+
   private escalateTransientHold(
     job: Job,
     session: Session,
@@ -151,6 +241,7 @@ export class NativeTurns {
       this.recovery.resolveRecoveryPolicies(job.work, r.profile);
     const budget = this.budgetStops.attempt(job, session);
 
+    const hadNativeSession = !!session.nativeId;
     try {
       while (!this.stopped && !job.abort.signal.aborted) {
         let continuationTurns = 0;
@@ -344,6 +435,23 @@ export class NativeTurns {
               job,
               errorText(error) +
                 '. Confirm the old session stopped before retrying.',
+            );
+            return;
+          }
+
+          if (error instanceof HarnessAuthError) {
+            this.recordRecoveryEvent(r, {
+              errorClass: 'permanent',
+              messageExcerpt: classification.reason.slice(0, 200),
+              action: 'escalate',
+              at: now(),
+            });
+            this.holdForAuth(
+              job,
+              session,
+              r,
+              classification.reason,
+              hadNativeSession,
             );
             return;
           }

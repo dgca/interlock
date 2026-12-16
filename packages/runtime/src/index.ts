@@ -1420,6 +1420,8 @@ export class Engine {
           before?.status === 'claimed'
         )
           this.resources.end(before, 'held');
+        if (result.applied && q.action === 'resume')
+          this.executors.onWorkHoldResumed(q.workId, before);
         this.pauses.refresh();
         this.budgets.refresh();
         this.resources.refresh();

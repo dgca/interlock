@@ -75,6 +75,19 @@ async function run(message) {
       process.stdout.write('model_not_found\n');
       return;
     }
+    if (message.message.includes('AUTH_FAILED')) {
+      send({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          stopReason: 'error',
+          errorMessage: '401 Unauthorized: No API key found for anthropic',
+          content: [],
+        },
+      });
+      send({ type: 'agent_settled', aborted: false });
+      return;
+    }
     if (message.message.includes('MODEL_REFUSAL')) {
       if (message.message.includes('LATE_MODEL_REFUSAL'))
         send({ type: 'tool_execution_start', toolName: 'write' });

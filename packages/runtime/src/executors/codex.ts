@@ -1,9 +1,11 @@
 import { VERSION } from '@interlock/core/version';
 import { type ModelUsage } from '@interlock/core';
 import {
+  HarnessAuthError,
   HarnessResultError,
   HarnessModelError,
   HarnessRequestError,
+  isAuthFailure,
   isModelRefusal,
   assignmentPrompt,
   type HarnessAdapter,
@@ -502,6 +504,11 @@ export const codexAdapter: HarnessAdapter = {
         );
       return { output: resultFormat.decode(envelope.result), usage };
     } catch (error) {
+      if (error instanceof HarnessAuthError) throw error;
+      if (!taskStarted && isAuthFailure(error))
+        throw new HarnessAuthError(
+          error instanceof Error ? error.message : String(error),
+        );
       if (
         !taskStarted &&
         (error instanceof HarnessRequestError ||

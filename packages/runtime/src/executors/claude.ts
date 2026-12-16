@@ -9,8 +9,10 @@ import { transcriptText } from './transcriptEvents.js';
 import { anthropicStreamUsage } from './budgetStops.js';
 import { jsonSchema, type ModelUsage } from '@interlock/core';
 import {
+  HarnessAuthError,
   HarnessResultError,
   HarnessModelError,
+  isAuthFailure,
   isModelRefusal,
   assignmentPrompt,
   resultEnvelope,
@@ -149,6 +151,9 @@ export const claudeAdapter: HarnessAdapter = {
     const ownTools = new Set<string>();
     let taskStarted = false;
     let modelRefused = false;
+    let authError: string | undefined;
+    let lastAssistantText: string | undefined;
+    let stderrTail = '';
     let capturedSessionId: string | undefined = input.sessionId;
     const streamedUsage = anthropicStreamUsage();
     const abortController = new AbortController();
@@ -200,7 +205,9 @@ export const claudeAdapter: HarnessAdapter = {
               cwd: options.cwd,
               env: options.env,
             });
-            owned.child.stderr.resume();
+            owned.child.stderr.on('data', (chunk: Buffer) => {
+              stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2000);
+            });
             return owned.child;
           },
           pathToClaudeCodeExecutable: input.command,
@@ -373,9 +380,29 @@ export const claudeAdapter: HarnessAdapter = {
               });
           }
         }
+        if (message.type === 'auth_status' && message.error) {
+          authError = message.error;
+          continue;
+        }
         if (message.type === 'assistant') {
+          const text = message.message.content
+            .filter((b) => b.type === 'text')
+            .map((b) => b.text)
+            .join('\n')
+            .trim();
+          if (text) lastAssistantText = text.slice(0, 2000);
+          const hasToolUse = message.message.content.some(
+            (b) => b.type === 'tool_use',
+          );
           if (message.error === 'model_not_found') modelRefused = true;
-          else if (!message.error) taskStarted = true;
+          else if (
+            message.error === 'authentication_failed' ||
+            message.error === 'oauth_org_not_allowed' ||
+            message.error === 'cloud_credential_error'
+          )
+            authError = text || message.error;
+          else if (!message.error && (hasToolUse || !isAuthFailure(text)))
+            taskStarted = true;
           const usage = streamedUsage(message.message);
           if (usage) input.onUsage?.(usage, 'attempt');
           for (const [index, block] of message.message.content.entries()) {
@@ -399,23 +426,59 @@ export const claudeAdapter: HarnessAdapter = {
           }
         }
         if (message.type !== 'result') continue;
+        const resultDetail =
+          ('result' in message && typeof message.result === 'string'
+            ? message.result.trim()
+            : '') ||
+          ('errors' in message && Array.isArray(message.errors)
+            ? message.errors.join('; ').trim()
+            : '') ||
+          lastAssistantText ||
+          '';
+        if (authError)
+          throw new HarnessAuthError(
+            `Claude Code authentication failed: ${authError.slice(0, 2000)}`,
+          );
+        if ('api_error_status' in message && message.api_error_status === 401)
+          throw new HarnessAuthError(
+            `Claude Code authentication failed (HTTP 401)${resultDetail ? ': ' + resultDetail.slice(0, 2000) : ''}`,
+          );
         if (message.subtype !== 'success' && modelRefused && !taskStarted)
           throw new HarnessModelError(
             'Claude Code rejected the selected model (model_not_found)',
           );
-        if (message.subtype !== 'success')
+        if (message.subtype !== 'success') {
+          if (!taskStarted && isAuthFailure(resultDetail))
+            throw new HarnessAuthError(
+              `Claude Code authentication failed: ${resultDetail.slice(0, 2000)}`,
+            );
           throw new HarnessResultError(
             `Claude Code ended with ${message.subtype}${'errors' in message ? ': ' + message.errors.join('; ').slice(0, 2000) : ''}`,
           );
+        }
+        if (message.is_error) {
+          if (!taskStarted && isAuthFailure(resultDetail))
+            throw new HarnessAuthError(
+              `Claude Code authentication failed: ${resultDetail.slice(0, 2000)}`,
+            );
+          throw new HarnessResultError(
+            `Claude Code returned an error: ${(resultDetail || 'unknown error').slice(0, 2000)}`,
+          );
+        }
         const envelope = message.structured_output;
         if (
           !envelope ||
           typeof envelope !== 'object' ||
           !Object.hasOwn(envelope, 'result')
-        )
+        ) {
+          if (!taskStarted && isAuthFailure(resultDetail))
+            throw new HarnessAuthError(
+              `Claude Code authentication failed: ${resultDetail.slice(0, 2000)}`,
+            );
           throw new HarnessResultError(
             'Claude Code completed without a structured assignment result',
           );
+        }
         const usage: ModelUsage[] = Object.entries(message.modelUsage).map(
           ([model, u]) => ({
             provider:
@@ -455,8 +518,25 @@ export const claudeAdapter: HarnessAdapter = {
             : undefined,
         };
       }
+      if (authError)
+        throw new HarnessAuthError(
+          `Claude Code authentication failed: ${authError.slice(0, 2000)}`,
+        );
+      if (!taskStarted && isAuthFailure(stderrTail))
+        throw new HarnessAuthError(
+          `Claude Code authentication failed: ${stderrTail.trim().slice(0, 2000)}`,
+        );
       throw new Error('Claude Code ended without an assignment result');
     } catch (error) {
+      if (error instanceof HarnessAuthError) throw error;
+      if (!taskStarted && isAuthFailure(error))
+        throw new HarnessAuthError(
+          error instanceof Error ? error.message : String(error),
+        );
+      if (!taskStarted && isAuthFailure(stderrTail))
+        throw new HarnessAuthError(
+          `Claude Code authentication failed: ${stderrTail.trim().slice(0, 2000)}`,
+        );
       if (
         !taskStarted &&
         error instanceof HarnessResultError &&
