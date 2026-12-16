@@ -321,6 +321,23 @@ export class ExecutorDispatch {
               logCount: 1,
             };
             this.write(record);
+            if (
+              configured.transport === 'pull' &&
+              configured.runner &&
+              /outside runner root/i.test(errorMsg)
+            ) {
+              const latestWork = this.engine.store.get<WorkRequest>(
+                'work',
+                offered.id,
+              );
+              if (latestWork && latestWork.status === 'available') {
+                latestWork.cwdBlocked = {
+                  reason: `Managed executor "${configured.id}": ${errorMsg}`,
+                  path: cwd,
+                };
+                this.engine.store.put('work', latestWork);
+              }
+            }
           }
           continue;
         }
