@@ -127,6 +127,7 @@ export function draftChanges(
       'workspace',
       'permissionPolicy',
       'pinPromptsAtPublish',
+      'defaultBudget',
     ].filter(
       (key) =>
         !structuralEqual(
@@ -284,6 +285,9 @@ export function applyWorkflowEdits(
           ...(definition.excludeStages !== undefined
             ? { excludeStages: definition.excludeStages }
             : {}),
+          ...(definition.defaultBudget !== undefined
+            ? { defaultBudget: definition.defaultBudget }
+            : {}),
         };
         const nextSettings = parseStrict(
           definitionSchema.pick({
@@ -291,6 +295,7 @@ export function applyWorkflowEdits(
             workspace: true,
             permissionPolicy: true,
             pinPromptsAtPublish: true,
+            defaultBudget: true,
             executor: true,
             agentPermissions: true,
             agentModel: true,
@@ -317,6 +322,7 @@ export function applyWorkflowEdits(
         delete definition.workspace;
         delete definition.permissionPolicy;
         delete definition.pinPromptsAtPublish;
+        delete definition.defaultBudget;
         delete definition.maxActiveRuns;
         delete definition.excludeStages;
         delete definition.executor;

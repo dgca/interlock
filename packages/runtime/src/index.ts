@@ -376,6 +376,7 @@ export class Engine {
       store,
       starts: this.starts,
       costs: this.startCosts,
+      budgets: this.budgets,
       workflow: (id) => this.workflow(id),
       run: (id) => this.run(id),
       newRun: (q, schedule, chain) =>

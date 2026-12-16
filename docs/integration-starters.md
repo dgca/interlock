@@ -21,7 +21,7 @@ Use a fine-grained GitHub token limited to the repository, with **Issues: Read a
 1. In the repository, create two labels: one people apply to request a run, such as `interlock`, and one that marks an issue as picked up, such as `interlock-started`.
 2. Publish the workflow each issue should start (the target), and note its ID from its page or `GET /api/workflows`. Its input contract must accept the fields in [What the target receives](#what-the-target-receives).
 3. Add the starter and set the `github_token` Secret.
-4. Open **Automations → New automation → Schedule**. Choose **GitHub issue intake**, an interval of 5 minutes, and enter `owner`, `repo`, `label`, `pickedUpLabel` and `targetWorkflowId`. Keep the overlap policy on **skip**.
+4. Open **Automations → New automation → Schedule**. Choose **GitHub issue intake**, an interval of 5 minutes, and enter `owner`, `repo`, `label`, `pickedUpLabel` and `targetWorkflowId` (plus optional `targetBudget` to install a [run budget](run-budgets.md) on every started target run). Keep the overlap policy on **skip**.
 5. Turn on **Enable when created**, or create it and use the **Enabled** switch later.
 
 From the CLI, create the schedule disabled and enable it with the revision that `create` returns:

@@ -181,6 +181,7 @@ export function compareWorkflow(
     ['transientRetry', 'Transient retry'],
     ['sessionNameTemplate', 'Session name template'],
     ['pinPromptsAtPublish', 'Pin prompts at publish'],
+    ['defaultBudget', 'Default run budget'],
   ] as const) {
     const before = published?.[key];
     const after = draft[key];

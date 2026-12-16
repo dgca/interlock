@@ -17,6 +17,7 @@ const workflowFields: Record<string, string> = {
   workspace: 'Workspace',
   executor: 'Executor',
   cwd: 'Working directory',
+  defaultBudget: 'Default run budget',
 };
 const nodeFields: Record<string, Record<string, string>> = {
   script: {

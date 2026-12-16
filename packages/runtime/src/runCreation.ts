@@ -292,14 +292,11 @@ export class RunCreation {
         { workflowId: q.workflowId, version: q.version ?? w.latestVersion },
         true,
       );
-      assertContract(
-        this.definition({
-          workflowId: q.workflowId,
-          version: q.version ?? w.latestVersion,
-        }).inputSchema,
-        q.input,
-        'Workflow input',
-      );
+      const definition = this.definition({
+        workflowId: q.workflowId,
+        version: q.version ?? w.latestVersion,
+      });
+      assertContract(definition.inputSchema, q.input, 'Workflow input');
       const policy = q.onActiveExternalTask ?? 'allow';
       const matching =
         q.externalTask && policy !== 'allow'
@@ -332,11 +329,12 @@ export class RunCreation {
         undefined,
         startedBy,
       );
-      if (q.budget)
+      const effectiveBudget = q.budget ?? definition.defaultBudget;
+      if (effectiveBudget)
         this.budgets.set({
           runId: run.id,
           expectedRevision: 0,
-          budget: q.budget,
+          budget: effectiveBudget,
         });
       if (policy === 'cancel_previous')
         for (const previous of matching)

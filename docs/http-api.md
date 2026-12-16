@@ -276,15 +276,16 @@ Pull launcher clients use `POST /api/launchers/{profileId}/poll` and the `comple
 
 `POST /api/runs` accepts these fields. Others are rejected.
 
-| Field        | Required | Meaning                                                                                                                     |
-| ------------ | -------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `workflowId` | Yes      | The workflow to start.                                                                                                      |
-| `input`      | Yes      | Input that matches the workflow's input contract.                                                                           |
-| `version`    | No       | A retained published version. The latest by default.                                                                        |
-| `requestId`  | No       | Start key; see [Retry a start safely](#retry-a-start-safely).                                                               |
-| `title`      | No       | Run title shown on boards and in **Runs**.                                                                                  |
-| `tags`       | No       | Run tags, as an object of string keys and values.                                                                           |
-| `hold`       | No       | `{"reason": "..."}` keeps the run queued until `interlock board release` or MCP `manage_pause` `release_start` releases it. |
+| Field        | Required | Meaning                                                                                                                                             |
+| ------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workflowId` | Yes      | The workflow to start.                                                                                                                              |
+| `input`      | Yes      | Input that matches the workflow's input contract.                                                                                                   |
+| `version`    | No       | A retained published version. The latest by default.                                                                                                |
+| `requestId`  | No       | Start key; see [Retry a start safely](#retry-a-start-safely).                                                                                       |
+| `title`      | No       | Run title shown on boards and in **Runs**.                                                                                                          |
+| `tags`       | No       | Run tags, as an object of string keys and values.                                                                                                   |
+| `hold`       | No       | `{"reason": "..."}` keeps the run queued until `interlock board release` or MCP `manage_pause` `release_start` releases it.                         |
+| `budget`     | No       | [Run budget policy](run-budgets.md) (`scope`, `limits`, optional `unknownUsage`) installed with the start, overriding any workflow `defaultBudget`. |
 
 `POST /api/boards` accepts `name`, `typeId` and optional `scope`, `stageMap` and `fieldPaths`.
 
