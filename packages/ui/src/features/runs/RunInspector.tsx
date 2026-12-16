@@ -721,7 +721,7 @@ export function RunInspector({
           key={id}
           runId={id}
           workflowId={run.workflowId}
-          active={['queued', 'running', 'waiting'].includes(run.status)}
+          status={run.status}
           onClose={() => setVersionDialog(false)}
           returnFocusTo={() => runActions.current}
           onChanged={refresh}

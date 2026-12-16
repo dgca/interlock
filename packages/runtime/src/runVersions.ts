@@ -9,6 +9,7 @@ import {
   setRunVersionPolicySchema,
   type Json,
   type Run,
+  type RunChain,
   type Workflow,
   type WorkflowDefinition,
 } from '@interlock/core';
@@ -18,6 +19,7 @@ import { fingerprint } from './versionIdentity.js';
 
 const active = (status: string) =>
   ['queued', 'running', 'waiting'].includes(status);
+const movable = (status: string) => active(status) || status === 'failed';
 const chainConfig = (definition: WorkflowDefinition) =>
   Object.fromEntries(
     definition.nodes.flatMap((node) =>
@@ -32,7 +34,7 @@ export class RunVersions {
   constructor(
     private store: Store,
     private hooks: {
-      input: (run: Run, definition: WorkflowDefinition) => Json;
+      input: (run: Run, definition: WorkflowDefinition, value: Json) => Json;
       prompts: (
         definition: WorkflowDefinition,
         pins?: Record<string, number>,
@@ -41,6 +43,7 @@ export class RunVersions {
       save: (run: Run) => void;
       event: (run: Run, type: string, message: string) => void;
       assertRunnable: (run: Pick<Run, 'workflowId' | 'version'>) => void;
+      handledWorkflowFailure?: (run: Run) => boolean;
     },
   ) {}
 
@@ -49,16 +52,57 @@ export class RunVersions {
     if (!run) throw new InterlockError('Run not found');
     return run;
   }
+  private failedMoveBlocker(run: Run): string | undefined {
+    const seen = new Set<string>();
+    let current: Run | undefined = run;
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id);
+      if (
+        current.chain &&
+        this.store.get<RunChain>('runChains', current.chain.rootRunId)
+          ?.cancelledAt
+      )
+        return current.id === run.id
+          ? 'Cancelled run chains cannot be retried'
+          : 'Parent run chain was cancelled and cannot be retried';
+      if (this.hooks.handledWorkflowFailure?.(current))
+        return current.id === run.id
+          ? 'This child failure was handled by its Workflow Failed route and cannot be retried'
+          : 'An ancestor failure was handled by a Workflow Failed route and cannot be retried';
+      if (
+        current.id !== run.id &&
+        (current.status === 'completed' || current.status === 'cancelled')
+      )
+        return `Parent run is ${current.status} and cannot be retried`;
+      if (!current.parentRunId || current.parentMode === 'detached') break;
+      current = this.store.get<Run>('runs', current.parentRunId);
+    }
+    return undefined;
+  }
+
+  private immutableReason(run: Run): string | undefined {
+    if (run.parallelBranch)
+      return 'Parallel branches retain the version of their invocation';
+    if (run.toolCall)
+      return 'Tool call runs retain the version of their invocation';
+    if (run.comparison)
+      return 'Workflow comparisons keep their selected versions';
+    if (run.status === 'failed') return this.failedMoveBlocker(run);
+    return undefined;
+  }
+
   read(input: z.input<typeof runVersionReadSchema>) {
     const q = runVersionReadSchema.parse(input),
       run = this.run(q.runId);
     const history = [...(run.versionChanges ?? [])].reverse();
+    const readOnlyReason = this.immutableReason(run);
     return {
       runId: run.id,
       version: run.version,
       policy: run.versionPolicy ?? ('pinned' as const),
       revision: run.versionRevision ?? 0,
       ...(run.versionBlocker ? { blocker: run.versionBlocker } : {}),
+      ...(readOnlyReason ? { readOnlyReason } : {}),
       history: {
         items: history.slice(q.offset, q.offset + q.limit),
         total: history.length,
@@ -70,16 +114,12 @@ export class RunVersions {
     const q = setRunVersionPolicySchema.parse(input);
     return this.store.transaction(() => {
       const run = this.run(q.runId);
-      if (!active(run.status))
-        throw new InterlockError('Version policy requires an active run');
-      if (run.parallelBranch)
+      if (!movable(run.status))
         throw new InterlockError(
-          'Parallel branches retain the version of their invocation',
+          'Version policy requires an active or failed run',
         );
-      if (run.comparison)
-        throw new InterlockError(
-          'Workflow comparisons keep their selected versions',
-        );
+      const immutable = this.immutableReason(run);
+      if (immutable) throw new InterlockError(immutable);
       if ((run.versionRevision ?? 0) !== q.expectedRevision)
         throw new InterlockError(
           'Run version policy changed. Reload before saving.',
@@ -106,11 +146,10 @@ export class RunVersions {
     const add = (reason: string) => {
       if (blockers.length < 32) blockers.push(reason.slice(0, 1000));
     };
-    if (!active(run.status)) add('Only active runs can move versions');
-    if (run.parallelBranch)
-      add('Parallel branches retain the version of their invocation');
-    if (run.comparison)
-      add('Workflow comparisons keep their selected versions');
+    if (!movable(run.status))
+      add('Only active or failed runs can move versions');
+    const immutable = this.immutableReason(run);
+    if (immutable) add(immutable);
     if (version <= run.version) add('Select a newer published version');
     if (!target) add('Target published version is not retained');
     if (!current) add('Current published definition is not retained');
@@ -118,6 +157,19 @@ export class RunVersions {
     if (execution && active(execution.status))
       add(
         'The current execution must finish before moving, including available or claimed assignments',
+      );
+    if (
+      run.status === 'failed' &&
+      execution &&
+      execution.nodeId === run.cursor &&
+      execution.status === 'failed' &&
+      (execution.kind === 'batch' ||
+        execution.kind === 'workflow' ||
+        execution.kind === 'parallel') &&
+      execution.childRunIds.length > 0
+    )
+      add(
+        'The failed group or child call already dispatched children and must resume on its current version',
       );
     let snapshots = run.promptSnapshots;
     if (target && current) {
@@ -162,7 +214,16 @@ export class RunVersions {
           batchId = previousBatch?.batchId;
         }
         try {
-          const input = this.hooks.input(run, target.definition);
+          const raw =
+            run.status === 'failed' &&
+            execution &&
+            execution.nodeId === run.cursor &&
+            execution.status !== 'completed'
+              ? Object.hasOwn(execution, 'originalInput')
+                ? execution.originalInput!
+                : execution.input
+              : run.value;
+          const input = this.hooks.input(run, target.definition, raw);
           const assertInput =
             node.kind === 'parallel'
               ? assertOwnPropertyContract
@@ -279,7 +340,13 @@ export class RunVersions {
   }
   /** Called inside the engine transaction, only before creating a visit. */
   advance(run: Run) {
-    if (run.versionPolicy !== 'latest-compatible' || run.comparison) return;
+    if (
+      run.versionPolicy !== 'latest-compatible' ||
+      run.comparison ||
+      run.parallelBranch ||
+      run.toolCall
+    )
+      return;
     const workflow = this.store.get<Workflow>('workflows', run.workflowId);
     if (!workflow || workflow.latestVersion <= run.version) return;
     const plan = this.plan(run, workflow.latestVersion, false);
