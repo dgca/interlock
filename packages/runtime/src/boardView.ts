@@ -343,7 +343,10 @@ export class BoardViews {
       ...(run.status === 'failed' &&
         run.error && { error: run.error.slice(0, 240) }),
       attentionCount: open.length,
-      ...(open[0] && { request: open[0].target }),
+      ...(open[0] && {
+        request: open[0].target,
+        ...(open[0].reason ? { requestReason: open[0].reason } : {}),
+      }),
       ...(open.length && {
         requestSummary: open
           .slice(0, 3)

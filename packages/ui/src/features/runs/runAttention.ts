@@ -42,7 +42,9 @@ export const waitReasonText: Record<
 
 export function requestActionLabel(
   kind: RequestTarget['kind'] | RunAttentionReason | undefined,
+  reason?: RunAttentionReason,
 ) {
+  if (kind === 'script' && reason === 'approval') return 'Review request';
   switch (kind) {
     case 'model':
       return 'Choose a model';
@@ -58,14 +60,21 @@ export function requestActionLabel(
 }
 
 export function runReviewLink(
-  run: { request?: RequestTarget; attention?: RunAttention },
+  run: {
+    request?: RequestTarget;
+    requestReason?: RunAttentionReason;
+    attention?: RunAttention;
+  },
   runHref: (id: string, executionId?: string) => string,
   returnTo: string,
 ) {
   if (run.request)
     return {
       href: paths.request(run.request, returnTo),
-      label: requestActionLabel(run.request.kind),
+      label: requestActionLabel(
+        run.request.kind,
+        run.requestReason ?? run.attention?.reasons[0],
+      ),
     };
   if (run.attention)
     return {

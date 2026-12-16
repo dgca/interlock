@@ -5,6 +5,7 @@ import {
   runDisplayTitle,
   type ExternalTask,
   type RequestTarget,
+  type RunAttentionReason,
   type RunProjection,
   type RunStatus,
 } from '@interlock/core';
@@ -29,6 +30,7 @@ export type BoardCardData = RunProjection & {
   status: RunStatus;
   attentionCount: number;
   request?: RequestTarget;
+  requestReason?: RunAttentionReason;
   requestSummary?: string;
   error?: string;
   activity?: string;
@@ -191,7 +193,7 @@ export function BoardCard({
             size="sm"
             underline="hover"
           >
-            {requestActionLabel(card.request.kind)}
+            {requestActionLabel(card.request.kind, card.requestReason)}
             <ArrowUpRight size={14} aria-hidden="true" />
           </Anchor>
         )}

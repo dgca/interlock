@@ -30,6 +30,7 @@ import styles from './ManagedExecutionPanel.module.css';
 import { permissionLabels, permissionSourceLabel } from './permissions';
 import { managedStateLabels as stateLabels } from './managedStatus';
 import { ModelPicker } from './ModelPicker';
+import { ManagedRecoverySection } from './ManagedRecoverySection';
 import {
   ManagedTranscript,
   TranscriptRecordingDetails,
@@ -170,7 +171,21 @@ function Execution({
   const pending = record.requests.filter(
     (r) => r.state === 'pending' && !answered.includes(r.id),
   );
-  const active = ['starting', 'running', 'needs_human'].includes(record.state);
+  const active =
+    ['starting', 'running', 'needs_human'].includes(record.state) &&
+    !record.endedAt;
+  const authHold =
+    record.state === 'needs_human' &&
+    Boolean(record.endedAt) &&
+    !pending.length &&
+    ((work.hold?.category === 'credentials' &&
+      Boolean(work.hold.checkpointRef?.startsWith('auth:'))) ||
+      Boolean(record.error?.startsWith('Sign in to ')));
+  const needsRecovery =
+    record.state === 'interrupted' ||
+    (record.state === 'needs_human' &&
+      Boolean(record.endedAt) &&
+      !pending.length);
   const viewed =
     inspection?.history.find((attempt) => attempt.id === selectedAttempt) ??
     record;
@@ -333,94 +348,34 @@ function Execution({
             </Button>
           </section>
         )}
-        {record.state === 'interrupted' && (
-          <section
-            className={styles.recovery}
-            aria-labelledby={`recovery-${record.id}`}
-          >
-            <div className={styles.noticeTitle}>
-              <RotateCcw size={19} aria-hidden="true" />
-              <h3 id={`recovery-${record.id}`}>
-                {work.status === 'held'
-                  ? 'Check before retrying'
-                  : 'Check the stopped agent'}
-              </h3>
-            </div>
-            <p>
-              {work.status === 'held'
-                ? 'This attempt was interrupted. Interlock is holding its work to avoid starting it twice.'
-                : 'This attempt was interrupted. Check its session before releasing its resource reservations.'}
-            </p>
-            <ol>
-              <li>
-                Check the agent session and any commands it started. Stop
-                anything still running.
-              </li>
-              <li>
-                Review files and other changes it may have made. Retrying can
-                repeat those changes.
-              </li>
-            </ol>
-            <details className={styles.details}>
-              <summary>How to check this session</summary>
-              <p className={styles.explanation}>
-                Use your terminal or system process monitor to check the agent
-                and commands started in this directory. A missing session alone
-                does not prove its commands stopped.
-              </p>
-              <dl>
-                <dt>Directory</dt>
-                <dd>{record.cwd}</dd>
-                <dt>Session</dt>
-                <dd>{record.sessionId ?? 'No session ID was reported'}</dd>
-                <dt>Stopped because</dt>
-                <dd>
-                  {record.error ?? 'The previous attempt was interrupted.'}
-                </dd>
-              </dl>
-            </details>
-            <div className={styles.confirmation}>
-              <Checkbox
-                checked={confirmed}
-                disabled={!!busy}
-                onChange={(e) => setConfirmed(e.currentTarget.checked)}
-                label="I've checked that this agent and its commands have stopped"
-              />
-              <p>
-                {work.status === 'held'
-                  ? 'Retry starts a new attempt and releases this attempt’s resource reservations. The agent may ask for approval again.'
-                  : 'Confirmation releases this attempt’s resource reservations. It does not restart the run.'}
-              </p>
-              <Button
-                variant="primary"
-                disabled={!confirmed || !!busy}
-                aria-busy={busy === 'reconcile'}
-                onClick={() =>
-                  void perform(
-                    'reconcile',
-                    () =>
-                      api.executors.manage.mutate({
-                        action: 'reconcile',
-                        executionId: record.id,
-                        confirmStopped: true,
-                      }),
-                    work.status === 'held'
-                      ? 'Recovery confirmed. The assignment is queued for a new attempt.'
-                      : 'Recovery confirmed. Resource reservations released.',
-                  )
-                }
-              >
-                {busy === 'reconcile'
-                  ? 'Confirming…'
+        {needsRecovery && (
+          <ManagedRecoverySection
+            record={record}
+            work={work}
+            authHold={authHold}
+            confirmed={confirmed}
+            onConfirmedChange={setConfirmed}
+            busy={busy}
+            onReconcile={() =>
+              void perform(
+                'reconcile',
+                () =>
+                  api.executors.manage.mutate({
+                    action: 'reconcile',
+                    executionId: record.id,
+                    confirmStopped: true,
+                  }),
+                authHold
+                  ? 'Sign-in confirmed. The step is queued to continue.'
                   : work.status === 'held'
-                    ? 'Retry assignment'
-                    : 'Confirm stopped'}
-              </Button>
-            </div>
-          </section>
+                    ? 'Recovery confirmed. The assignment is queued for a new attempt.'
+                    : 'Recovery confirmed. Resource reservations released.',
+              )
+            }
+          />
         )}
         {record.error &&
-          record.state !== 'interrupted' &&
+          !needsRecovery &&
           !(record.state === 'needs_model' && work.status === 'held') && (
             <p className={styles.reason}>{record.error}</p>
           )}

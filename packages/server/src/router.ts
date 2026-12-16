@@ -764,6 +764,7 @@ export const appRouter = t.router({
             ...run,
             attention: attention.get(run.id),
             request: requests.get(run.id)?.[0]?.target,
+            requestReason: requests.get(run.id)?.[0]?.reason,
             attentionCount: requests.get(run.id)?.length,
           })),
         };

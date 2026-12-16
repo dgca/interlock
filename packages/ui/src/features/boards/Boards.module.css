@@ -158,20 +158,64 @@
   max-width: 920px;
   margin-inline: auto;
 }
+.requestBodyWide {
+  max-width: 1180px;
+  margin-inline: auto;
+}
 .requestNav {
   margin-bottom: 12px;
 }
+.requestSplit {
+  display: grid;
+  gap: 20px;
+  align-items: start;
+}
+.requestIntro {
+  min-width: 0;
+}
+.requestDecision {
+  min-width: 0;
+}
+.requestEvidencePane {
+  min-width: 0;
+}
+@media (min-width: 960px) {
+  .requestSplit {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+  .requestIntro {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .requestEvidencePane {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .requestDecision {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    position: sticky;
+    top: 0;
+    max-height: calc(100vh - 140px);
+    overflow-y: auto;
+  }
+}
+.decisionHeading {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
 .requestCard {
-  padding: clamp(16px, 3vw, 30px);
+  padding: clamp(16px, 3vw, 28px);
   border-radius: 12px;
   background: var(--form);
   box-shadow: var(--shadow-card);
   overflow-wrap: anywhere;
 }
 .requestCard h2 {
-  font-size: clamp(18px, 2.5vw, 28px);
+  font-size: clamp(18px, 2.2vw, 24px);
   margin: 0;
-  line-height: 1.25;
+  line-height: 1.3;
   text-wrap: balance;
   outline: none;
 }
@@ -183,9 +227,11 @@
   margin: 0;
 }
 .evidence {
-  padding: 16px;
-  border-radius: 6px;
-  background: var(--inset);
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--form);
+  box-shadow: var(--shadow-card);
+  overflow-wrap: anywhere;
 }
 .evidence h3 {
   font-size: 15px;
@@ -193,13 +239,155 @@
 }
 .evidenceHeader {
   padding-bottom: 10px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   border-bottom: 1px solid var(--border);
 }
-.evidenceScroll {
-  max-height: min(40vh, 420px);
-  overflow: auto;
-  scrollbar-color: var(--border) var(--inset);
+.evidenceBody {
+  overflow-x: auto;
+  outline: none;
+}
+.evidenceBody:focus-visible,
+.evidence pre:focus-visible,
+.markdown pre:focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: 2px;
+}
+.evidence pre,
+.markdown pre,
+.rawContext {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--inset);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+}
+.rawContext {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rawContext:focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: 2px;
+}
+.policyList {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  line-height: 1.5;
+}
+.policyMeta {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.policyMeta div {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.policyMeta dt {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.policyMeta dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.policyMeta code,
+.markdown code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  background: var(--inset);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.markdown pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+.hookBlock {
+  min-width: 0;
+}
+.hookTitle {
+  font-size: 14px;
+  font-weight: 600;
+}
+.markdown {
+  display: grid;
+  gap: 10px;
+  line-height: 1.6;
+  max-width: 76ch;
+  overflow-wrap: anywhere;
+}
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  margin: 8px 0 0;
+  line-height: 1.3;
+}
+.markdown h3 {
+  font-size: 18px;
+}
+.markdown h4 {
+  font-size: 16px;
+}
+.markdown h5,
+.markdown h6 {
+  font-size: 14px;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown p {
+  margin: 0;
+}
+.markdown ul,
+.markdown ol {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 6px;
+}
+.markdown li ul {
+  margin-top: 4px;
+}
+.markdown blockquote {
+  margin: 0;
+  padding: 4px 12px;
+  border-left: 3px solid var(--border);
+  color: var(--text-secondary);
+}
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 4px 0;
+}
+.markdownTableWrap {
+  overflow-x: auto;
+}
+.markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.markdown th,
+.markdown td {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+.markdown th {
+  background: var(--inset);
+  font-weight: 600;
 }
 .receipt {
   padding: 12px 14px;
