@@ -68,3 +68,14 @@ export function resolveRunnerCwd(root: string, requestedCwd?: string): string {
   }
   return realCandidate;
 }
+
+const RUNNER_CWD_REJECTION_PATTERNS = [
+  /Requested working directory ".*" (?:does not exist or is not accessible|is not a directory|resolves to ".*", which is outside runner root)/i,
+  /Could not inspect (?:requested working directory|runner root) "/i,
+  /Runner root (?:directory must not be empty|".*" (?:does not exist or is not accessible|is not a directory))/i,
+];
+
+/** Match error text produced by `RunnerCwdError` (including pull-launcher wrappers). */
+export function isRunnerCwdRejection(message: string): boolean {
+  return RUNNER_CWD_REJECTION_PATTERNS.some((pattern) => pattern.test(message));
+}

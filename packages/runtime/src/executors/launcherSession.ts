@@ -75,7 +75,10 @@ export interface LauncherHost {
  * lease expiry or retryable failure), allowing ordinary retry admission.
  */
 export function releaseEndedLauncherSession(
-  state: Pick<LauncherState, 'claimTickets' | 'launchedWork'>,
+  state: Pick<
+    LauncherState,
+    'claimTickets' | 'launchedWork' | 'launchIdempotency'
+  >,
   host: Pick<LauncherHost, 'latest' | 'write' | 'schedule'>,
   session: LauncherSession,
   current?: WorkRequest,
@@ -92,6 +95,7 @@ export function releaseEndedLauncherSession(
   if (record?.state === 'interrupted') return false;
   state.claimTickets.delete(session.workId);
   state.launchedWork.delete(session.workId);
+  state.launchIdempotency.delete(session.idempotencyKey);
   if (
     record &&
     record.attempt === current.attempt &&
