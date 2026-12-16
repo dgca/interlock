@@ -172,7 +172,10 @@ export class ManagedWorkspaces {
     const settings = definition.workspace!;
     const held = run.executions.at(-1);
     if (held?.scriptApproval && held.kind === 'entry') {
-      if (this.pendingHook(run, settings)) return false;
+      const nextHook = this.pendingHook(run, settings);
+      if (nextHook) {
+        return this.host.scriptApprovals.advanceRunHold(run, held, nextHook);
+      }
       return this.host.scriptApprovals.releaseRun(run, held);
     }
     const existing = this.get(run.id);
