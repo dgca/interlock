@@ -2363,10 +2363,10 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 5
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 15
+      "count": 12
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 14

@@ -140,12 +140,14 @@ export class RunCancellation {
     return result;
   }
   private cancelRun(id: string, scope: 'run' | 'chain' = 'run') {
-    this.store.transaction(() =>
-      this.cancelTree(
-        scope === 'chain' ? this.chains.cancel(this.run(id)) : id,
-      ),
-    );
+    const target = this.store.transaction(() => {
+      const targetId =
+        scope === 'chain' ? this.chains.cancel(this.run(id)) : id;
+      this.cancelTree(targetId);
+      return targetId;
+    });
     this.pump();
+    return target;
   }
   cancel(id: string, scope: 'run' | 'chain' = 'run') {
     this.cancelRun(id, scope);
@@ -153,10 +155,10 @@ export class RunCancellation {
   }
   cancelSummary(id: string, scope: 'run' | 'chain' = 'run', limit = 20) {
     const bounded = continuationLimitSchema.parse(limit);
-    this.cancelRun(id, scope);
-    const chain = this.chains.read(this.run(id));
+    const target = this.cancelRun(id, scope);
+    const chain = this.chains.read(this.run(target));
     return cancelSummarySchema.parse({
-      ...this.continuation.summary(id, bounded),
+      ...this.continuation.summary(target, bounded),
       scope,
       ...(chain
         ? {

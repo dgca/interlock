@@ -124,26 +124,30 @@ it.each(['http', 'stdio'])(
         await runCommand(['usage', next, '{"includeChain":true}']),
       ).toMatchObject({ includedRuns: 2, totals: { attempts: 1 } });
       const firstId = String(first.runId);
+      const nextId = String(next);
       expect(await call('cancel_run', { id: firstId })).toMatchObject({
         ok: true,
         runId: firstId,
         runStatus: 'completed',
         scope: 'run',
-        chainState: { latestRunId: next },
+        chainState: { latestRunId: nextId },
       });
-      expect(engine.run(next).status).toBe('waiting');
+      expect(engine.run(nextId).status).toBe('waiting');
       expect(await runCommand(['cancel', firstId, '--chain'])).toMatchObject({
         chain: { cancelledAt: expect.any(String) as string },
       });
-      expect(engine.run(next).status).toBe('cancelled');
+      expect(engine.run(nextId).status).toBe('cancelled');
       expect(
         await call('cancel_run', { id: firstId, scope: 'chain' }),
       ).toMatchObject({
         ok: true,
-        runId: firstId,
+        runId: nextId,
+        runStatus: 'cancelled',
+        next: 'inspect_result',
         scope: 'chain',
         chainState: {
-          latestRunId: next,
+          latestRunId: nextId,
+          latestStatus: 'cancelled',
           cancelledAt: expect.any(String) as string,
         },
       });
@@ -155,7 +159,7 @@ it.each(['http', 'stdio'])(
         }),
       ).toMatchObject({
         chain: {
-          latestRunId: next,
+          latestRunId: nextId,
           cancelledAt: expect.any(String) as string,
         },
       });

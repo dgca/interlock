@@ -31,6 +31,7 @@ interface SummaryPayload {
   nextCall: { tool: string; arguments: Record<string, unknown> } | null;
   nextWork: { items: WorkItem[]; total: number; truncated: boolean };
   retriedStep?: {
+    runId: string;
     nodeId: string;
     label?: string;
     kind?: string;
@@ -225,6 +226,7 @@ it.each(['http', 'stdio'])(
         runId: started.data.runId,
         runStatus: 'waiting',
         retriedStep: {
+          runId: started.data.runId,
           nodeId: 'batch',
           kind: 'batch',
           previousExecutionId: expect.any(String) as string,
@@ -284,6 +286,78 @@ it.each(['http', 'stdio'])(
       });
       expect(cancelledFull.data.run.status).toBe('cancelled');
       expect(cancelledFull.data.descendants).toHaveLength(24);
+
+      // Queued retry on a collect-policy Batch item summarizes the parent lifecycle,
+      // and retryable fail_work exposes the new attempt in nextWork.
+      const collectDef = batchDefinition(undefined, {
+        concurrency: 1,
+        failurePolicy: 'collect',
+      });
+      const collectAgent = collectDef.nodes.find((n) => n.kind === 'agent');
+      if (collectAgent?.kind === 'agent') collectAgent.maxAttempts = 2;
+      const collectWorkflow = engine.create('Collect batch', '', collectDef);
+      engine.publish(collectWorkflow.id);
+      const collectRun = await call<SummaryPayload>('start_run', {
+        workflowId: collectWorkflow.id,
+        input: ['first', 'second'],
+      });
+      const firstWork = collectRun.data.nextWork.items[0];
+      const firstClaim1 = await call<{ token: string }>('claim_work', {
+        workId: firstWork.id,
+        workerId: 'collect-worker',
+      });
+      // First failure still has an attempt remaining: work becomes available again.
+      const retryableFail = await call<SummaryPayload>('fail_work', {
+        workId: firstWork.id,
+        token: firstClaim1.data.token,
+        error: 'Transient attempt 1 failure',
+      });
+      assertCompact(retryableFail);
+      expect(retryableFail.data).toMatchObject({
+        ok: true,
+        workId: firstWork.id,
+        workRunId: firstWork.runId,
+        runId: collectRun.data.runId,
+        runStatus: 'waiting',
+        next: 'claim_work',
+        nextCall: null,
+      });
+      expect(retryableFail.data.nextWork.items[0].id).toBe(firstWork.id);
+
+      // Exhaust the first item so concurrency slot moves to the second item.
+      const firstClaim2 = await call<{ token: string }>('claim_work', {
+        workId: firstWork.id,
+        workerId: 'collect-worker',
+      });
+      await call<SummaryPayload>('fail_work', {
+        workId: firstWork.id,
+        token: firstClaim2.data.token,
+        error: 'Exhausted item 1',
+      });
+      // Now item 2 holds the sole concurrency slot; retrying item 1 queues it in parent.
+      const queuedRetry = await call<SummaryPayload>('retry_run', {
+        id: firstWork.runId,
+      });
+      assertCompact(queuedRetry);
+      retrySummarySchema
+        .extend({ nextCall: nextCallSchema })
+        .parse(queuedRetry.data);
+      expect(queuedRetry.data).toMatchObject({
+        ok: true,
+        runId: collectRun.data.runId,
+        runStatus: 'waiting',
+        retriedStep: {
+          runId: firstWork.runId,
+          nodeId: 'work',
+          kind: 'agent',
+          previousExecutionId: expect.any(String) as string,
+        },
+        next: 'claim_work',
+        nextCall: null,
+      });
+      expect(queuedRetry.data.nextWork.items[0].runId).not.toBe(
+        firstWork.runId,
+      );
     } finally {
       await client.close();
       engine.stop();

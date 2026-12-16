@@ -297,6 +297,7 @@ export const failureSummarySchema = mutationSummarySchema.extend({
     ),
 });
 const retriedStepSchema = z.object({
+  runId: z.string(),
   nodeId: z.string(),
   label: z.string().optional(),
   kind: z.string().optional(),

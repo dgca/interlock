@@ -147,6 +147,7 @@ export class RunRetry {
     const label = matching?.label ?? node?.label;
     const kind = matching?.kind ?? node?.kind;
     return {
+      runId: run.id,
       nodeId,
       ...(label ? { label } : {}),
       ...(kind ? { kind } : {}),
@@ -209,7 +210,7 @@ export class RunRetry {
     const bounded = continuationLimitSchema.parse(limit);
     const retriedStep = this.retryRun(id);
     return retrySummarySchema.parse({
-      ...this.continuation.summary(id, bounded),
+      ...this.continuation.summary(this.inspection.lifecycleRunId(id), bounded),
       ...(retriedStep ? { retriedStep } : {}),
     });
   }
