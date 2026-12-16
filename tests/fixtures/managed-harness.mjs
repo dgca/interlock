@@ -201,25 +201,6 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (['thread/start', 'thread/resume'].includes(message.method)) {
       model = message.params.model ?? model;
       session = message.params.threadId ?? session;
-      if (model === 'read-only-structured-output') {
-        if (!preToolUseCallbackId)
-          throw Error('Missing PreToolUse hook callback in read-only mode');
-        send({
-          type: 'control_request',
-          request_id: 'ro-hook-bash',
-          request: {
-            subtype: 'hook_callback',
-            callback_id: preToolUseCallbackId,
-            input: {
-              hook_event_name: 'PreToolUse',
-              tool_name: 'Bash',
-              tool_input: { command: 'git diff' },
-            },
-            tool_use_id: 'ro-bash',
-          },
-        });
-        continue;
-      }
       if (model.startsWith('permissions-')) {
         const mode = model.slice('permissions-'.length);
         const expectedSandbox =
