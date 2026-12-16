@@ -804,13 +804,13 @@ it('updates an unedited open harness from refreshed data without marking it dirt
   );
 });
 
-it('shows canonical built-ins and one row per custom integration without losing an open draft on refetch', async () => {
+it('shows built-ins, named profiles, and custom integrations without losing an open draft on refetch', async () => {
   const base = harnessProfile();
   const source = [
     {
       ...base,
       id: 'legacy-codex',
-      name: 'Old review configuration',
+      name: 'Review Codex',
       enabled: true,
     },
     {
@@ -840,7 +840,7 @@ it('shows canonical built-ins and one row per custom integration without losing 
     [
       ...container.querySelectorAll('#harnesses tbody th[scope="row"] strong'),
     ].map((heading) => heading.textContent);
-  expect(names()).toEqual(['Codex', 'Team service', 'Pi']);
+  expect(names()).toEqual(['Codex', 'Team service', 'Review Codex', 'Pi']);
   const editDefaults = container.querySelector<HTMLButtonElement>(
     'button[aria-label="Edit defaults for Codex"]',
   )!;
@@ -869,7 +869,7 @@ it('shows canonical built-ins and one row per custom integration without losing 
       profile: expect.objectContaining({ id: 'team', enabled: true }),
     }),
   );
-  expect(names()).toEqual(['Codex', 'Team service', 'Pi']);
+  expect(names()).toEqual(['Codex', 'Team service', 'Review Codex', 'Pi']);
   expect(draft.value).toBe('/unsaved');
 });
 it('shares cached harness reads across selector remounts and retains them after a background error', async () => {

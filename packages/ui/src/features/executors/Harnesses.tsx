@@ -63,6 +63,7 @@ import {
   isPrimaryHarness,
   isRunnerProfile,
   runnerClientInfo,
+  runnerHarnessLabel,
 } from './harnessProfiles';
 import { PendingRunnerPairings } from './PendingRunnerPairings';
 import {
@@ -134,14 +135,13 @@ export function Harnesses({
     canManageRunners && (hosted || Boolean(connectionQuery.data?.requireToken));
   const harnesses = profiles
     ?.filter(
-      (profile) =>
-        isPrimaryHarness(profile) &&
-        (!hosted || profile.harness === 'custom' || profile.enabled),
+      (profile) => !hosted || profile.harness === 'custom' || profile.enabled,
     )
     .sort(
       (a, b) =>
         Number(b.detection.status === 'detected') -
           Number(a.detection.status === 'detected') ||
+        Number(isPrimaryHarness(b)) - Number(isPrimaryHarness(a)) ||
         harnessLabel(a).localeCompare(harnessLabel(b), undefined, {
           sensitivity: 'base',
         }) ||
@@ -462,7 +462,15 @@ function ProfileRow({
               <p>
                 {profile.harness === 'custom'
                   ? `Custom integration · ${profile.mode === 'launcher' ? 'Delegated launcher' : 'Direct turn'}${profile.transport === 'http' ? ' over HTTP' : profile.transport === 'pull' ? ' polled by a client' : ' over subprocess'}`
-                  : 'Local executable'}
+                  : isPrimaryHarness(profile)
+                    ? 'Local executable'
+                    : [
+                        `${runnerHarnessLabel(profile.harness)} profile`,
+                        profile.id,
+                        profile.model,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
               </p>
             )}
           </div>
@@ -489,7 +497,7 @@ function ProfileRow({
           )}
         </span>
         <span>
-          {detected || isRunner ? (
+          {detected || isRunner || profile.enabled ? (
             <Switch
               checked={profile.enabled}
               disabled={busy || open || (!profile.enabled && !settings)}
