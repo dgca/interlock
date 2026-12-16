@@ -25,6 +25,7 @@ export function permissionSourceLabel(
   harness?: string,
 ) {
   if (source === 'preset') return 'agent preset';
+  if (source === 'node') return 'step override';
   if (source === 'workflow') return 'workflow override';
   if (source === 'global') return 'from AI Settings';
   return harness ? `set on ${harness}` : 'harness default';

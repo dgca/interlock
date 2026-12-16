@@ -13,7 +13,8 @@ import { evaluateSessionNameTemplate } from './templates.js';
 export function continuityProblem(work: ManagedAssignment, session: Session) {
   // An inherited level (harness or global) yields to the session's capture.
   if (
-    (work.executorPermissionsSource === 'workflow' ||
+    (work.executorPermissionsSource === 'node' ||
+      work.executorPermissionsSource === 'workflow' ||
       work.executorPermissionsSource === 'preset') &&
     work.executorPermissions !== session.profile.permissions
   )

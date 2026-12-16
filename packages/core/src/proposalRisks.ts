@@ -37,7 +37,11 @@ const nodeFields: Record<string, Record<string, string>> = {
     blockPrivateNetwork: 'Private network access',
   },
   wait: { timing: 'Polling check' },
-  agent: { executor: 'Executor', cwd: 'Working directory' },
+  agent: {
+    executor: 'Executor',
+    permissions: 'Agent permission mode',
+    cwd: 'Working directory',
+  },
   workflow: { workflowId: 'Called workflow' },
 };
 const limits = [

@@ -10,7 +10,7 @@ Each built-in harness and custom integration has one row. Choose **Edit defaults
 
 Built-in harness IDs are `claude-code`, `codex`, and `pi`. Existing named configuration IDs still resolve in workflows and presets. The API and MCP can still inspect and update them. Local profiles and server settings can declare `allowedRoots`. An invalid or out-of-bounds directory leaves the assignment unclaimed with a `cwd_blocked` reason. A continuity group pins the directory when its session starts. Advanced profiles can declare tool and skill names for requirement matching. Interlock does not install or verify those capabilities.
 
-In **Workflow settings**, choose a **Default Agent executor** and **Agent permissions**, then save and publish. **Use default** inherits the selected harness's level, or the shared default when the harness sets none; see [Choose permissions](#choose-permissions). An explicit **Read only**, **Standard** or **Full access** choice overrides the default for all managed Agents in this workflow, including node-specific executor selections. Connected agents retain their own permissions. The effective mode and its source appear beside the executor selection and in execution details. Agent **Execution → Executor** can inherit that default, choose another profile, or require a connected agent. In JSON, workflow `executor` is a profile ID. Agent `executor` overrides it; `null` selects connected-agent execution; omission inherits the workflow default. Workflow `agentPermissions` stores the optional override as `read-only`, `standard` or `full-access`; omission inherits the harness level or the shared default. The published assignment captures the override, and later edits do not change existing attempts. Existing definitions without these fields keep their behavior. Missing, disabled or incompatible profiles leave work unclaimed with a reason. Executor references and workflow permission overrides travel in exports; local profile paths, defaults and native sessions do not.
+In **Workflow settings**, choose a **Default Agent executor** and **Agent permissions**, then save and publish. **Use default** inherits the selected harness's level, or the shared default when the harness sets none; see [Choose permissions](#choose-permissions). An explicit **Read only**, **Standard** or **Full access** choice sets the workflow default for managed Agents, and individual Agent steps can override it with **Execution → Permissions** (`permissions` in JSON). Connected agents retain their own permissions. The effective mode and its source appear beside the executor selection and in execution details. Agent **Execution → Executor** can inherit that default, choose another profile, or require a connected agent. In JSON, workflow `executor` is a profile ID. Agent `executor` overrides it; `null` selects connected-agent execution; omission inherits the workflow default. Workflow `agentPermissions` and Agent `permissions` store optional overrides as `read-only`, `standard` or `full-access`; omission inherits the next level down. The published assignment captures the override, and later edits do not change existing attempts. Existing definitions without these fields keep their behavior. Missing, disabled or incompatible profiles leave work unclaimed with a reason. Executor references and permission overrides travel in exports; local profile paths, defaults and native sessions do not.
 
 Batch items use their owning workflow’s settings. Invoked workflows use their own published settings, with one exception: a child workflow owned by the workflow that invokes it, which sets no **Default Agent executor** of its own, runs on its caller's harness for that run. Selecting a harness on the SDLC workflow is therefore enough for its Plan review and Change review helpers.
 
@@ -34,13 +34,14 @@ Set **AI Settings → Execution settings → Default agent permissions** once. E
 
 A managed Agent uses the first level that is set:
 
-| Order | Source                                                            | Shown as           |
-| ----- | ----------------------------------------------------------------- | ------------------ |
-| 1     | Agent preset permissions (the more restrictive with the workflow) | agent preset       |
-| 2     | Workflow **Agent permissions**                                    | workflow override  |
-| 3     | Harness **Edit defaults → Default permissions**                   | set on the harness |
-| 4     | **Default agent permissions**                                     | from AI Settings   |
-| 5     | Full access                                                       | from AI Settings   |
+| Order | Source                                                                    | Shown as           |
+| ----- | ------------------------------------------------------------------------- | ------------------ |
+| 1     | Agent preset permissions (the more restrictive with the step or workflow) | agent preset       |
+| 2     | Agent step **Permissions** (`permissions`)                                | step override      |
+| 3     | Workflow **Agent permissions** (`agentPermissions`)                       | workflow override  |
+| 4     | Harness **Edit defaults → Default permissions**                           | set on the harness |
+| 5     | **Default agent permissions**                                             | from AI Settings   |
+| 6     | Full access                                                               | from AI Settings   |
 
 Harness **Default permissions** offers **Use default**, which shows the level it resolves to. Harnesses saved before this setting existed with **Standard**, the value every harness started with, follow the default, which is Full access until you choose one. Choose **Standard** again in **Edit defaults** to keep a harness on Standard whatever the default is. **Read only** and **Full access** stay as saved.
 

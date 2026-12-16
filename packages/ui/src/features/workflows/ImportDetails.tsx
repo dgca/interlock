@@ -26,7 +26,7 @@ function useAgentLevel() {
     `${level(entry)}${entry.harnessOwner ? ` · uses ${entry.harnessOwner}'s agent` : ''}`;
   function level(entry: AgentLevel) {
     if (entry.agentPermissions)
-      return `${permissionLabels[entry.agentPermissions]} · set in this workflow`;
+      return `${permissionLabels[entry.agentPermissions]} · ${entry.nodeLabel ? 'set on this step' : 'set in this workflow'}`;
     if (entry.harness === null)
       return 'No harness selected · a connected agent uses its own permissions';
     const profile = profiles?.find((p) => p.id === entry.harness);
@@ -80,7 +80,8 @@ function ImportedScripts({
       ))}
       {agents.map((entry, index) => (
         <p key={`agents-${index}`}>
-          Agent permissions · {entry.workflowName}: {level(entry)}
+          Agent permissions · {entry.workflowName}
+          {entry.nodeLabel ? ` · ${entry.nodeLabel}` : ''}: {level(entry)}
         </p>
       ))}
       {workspaces.map((workspace, index) => (

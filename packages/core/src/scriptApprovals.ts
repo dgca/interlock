@@ -35,6 +35,7 @@ type ScriptSource = {
     language?: 'javascript' | 'bash';
     command?: string;
     executor?: string | null;
+    permissions?: 'read-only' | 'standard' | 'full-access';
     timing?: {
       kind: string;
       check?: { kind: string } & Partial<ScriptContent>;
@@ -203,18 +204,42 @@ function importedAgentPermissions(
         agents.find((n) => typeof n.executor === 'string')?.executor ??
         null;
       const inherited = !own && !!ownerHarness;
-      const entry = {
-        workflowName: workflow.name,
-        ...(definition.agentPermissions
-          ? { agentPermissions: definition.agentPermissions }
-          : {}),
-        harness: inherited ? ownerHarness : own,
-        ...(inherited ? { harnessOwner: owner.name } : {}),
+      const entries: {
+        workflowName: string;
+        nodeLabel?: string;
+        agentPermissions?: 'read-only' | 'standard' | 'full-access';
+        harness: string | null;
+        harnessOwner?: string;
+      }[] = [];
+      const add = (entry: (typeof entries)[number]) => {
+        const key = JSON.stringify(entry);
+        if (seen.has(key)) return;
+        seen.add(key);
+        entries.push(entry);
       };
-      const key = JSON.stringify(entry);
-      if (seen.has(key)) return [];
-      seen.add(key);
-      return [entry];
+      if (agents.some((n) => !n.permissions || n.executor === null)) {
+        add({
+          workflowName: workflow.name,
+          ...(definition.agentPermissions
+            ? { agentPermissions: definition.agentPermissions }
+            : {}),
+          harness: inherited ? ownerHarness : own,
+          ...(inherited ? { harnessOwner: owner.name } : {}),
+        });
+      }
+      for (const agent of agents) {
+        if (!agent.permissions || agent.executor === null) continue;
+        const stepOwn = agent.executor ?? definition.executor ?? null;
+        const stepInherited = !stepOwn && !!ownerHarness;
+        add({
+          workflowName: workflow.name,
+          nodeLabel: agent.label,
+          agentPermissions: agent.permissions,
+          harness: stepInherited ? ownerHarness : stepOwn,
+          ...(stepInherited ? { harnessOwner: owner.name } : {}),
+        });
+      }
+      return entries;
     });
   });
 }
