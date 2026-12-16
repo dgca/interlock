@@ -204,6 +204,22 @@ describe('Script retryExitCodes and Script-specific failure classification (#590
       expect(decision.retry, stderr).toBe(false);
       expect(decision.layer, stderr).toBe('permanent');
     }
+    const stalePermanent = [
+      'HTTP 401 Unauthorized',
+      ...Array.from({ length: 11 }, (_, i) => `step ${i}`),
+    ].join('\n');
+    const outsideWindow = decideScriptRetry({
+      policy: { maxRetries: 2, initialBackoffMs: 0, retryOn: 'recognized' },
+      outcome: {
+        kind: 'exit',
+        exitCode: 1,
+        stdout: '',
+        stderr: stalePermanent,
+      },
+      errorText: stalePermanent,
+    });
+    expect(outsideWindow.retry).toBe(false);
+    expect(outsideWindow.layer).toBe('unrequested');
   });
 
   it('leaves Agent harness error classification unchanged', () => {

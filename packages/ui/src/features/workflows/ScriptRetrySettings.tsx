@@ -79,17 +79,29 @@ export function ScriptRetrySettings({
   const enabled = (value?.maxRetries ?? 0) > 0;
   const background = node.executionMode === 'background';
   const externalKey = formatExitCodes(value?.retryExitCodes);
+  const lastNodeId = useRef(node.id);
   const lastEmitted = useRef(externalKey);
+  const codesInputRef = useRef<HTMLInputElement>(null);
   const [rawCodes, setRawCodes] = useState(externalKey);
   const [codesError, setCodesError] = useState<string | undefined>();
 
   useEffect(() => {
-    if (externalKey !== lastEmitted.current) {
+    if (
+      node.id !== lastNodeId.current ||
+      !enabled ||
+      background ||
+      externalKey !== lastEmitted.current
+    ) {
+      lastNodeId.current = node.id;
       lastEmitted.current = externalKey;
       setRawCodes(externalKey);
       setCodesError(undefined);
     }
-  }, [node.id, externalKey]);
+  }, [node.id, enabled, background, externalKey]);
+
+  useEffect(() => {
+    codesInputRef.current?.setCustomValidity(codesError ?? '');
+  }, [codesError, enabled, background]);
 
   // A background Script cannot publish with retry on. Keep the switch visible
   // while a raw edit has left both set, so it can be turned off here.
@@ -144,6 +156,7 @@ export function ScriptRetrySettings({
             }
           />
           <TextInput
+            ref={codesInputRef}
             mt="md"
             label="Retry exit codes"
             description="Optional comma-separated exit codes (1–255) that always request a retry in addition to exit 75 (for example 28 for curl timeouts)."
@@ -154,6 +167,7 @@ export function ScriptRetrySettings({
               const next = event.currentTarget.value;
               setRawCodes(next);
               const parsed = parseRetryExitCodes(next);
+              event.currentTarget.setCustomValidity(parsed.error ?? '');
               setCodesError(parsed.error);
               if (!parsed.error) {
                 const rest = { ...current };
