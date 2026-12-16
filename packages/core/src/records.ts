@@ -64,6 +64,8 @@ export interface NodeExecution {
   humanInput?: import('./humanInput.js').HumanInputCapture;
   /** Waiting for a person to approve this imported Script content. */
   scriptApproval?: { hash: string; since: string };
+  /** Hash of the last approved entry-step policy or workspace hook, for request readback. */
+  approvedScriptHash?: string;
   resumeAt?: string;
   /** Polling Wait: when the next check runs, the deadline, and the latest check. */
   nextCheckAt?: string;

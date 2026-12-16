@@ -402,3 +402,120 @@ it('asks again after an agent changes the worktree an approved policy covers', a
     },
   });
 });
+
+it('keeps approved permission policy requests readable after the entry step releases', async () => {
+  const { engine, person, agent } = setup();
+  const created = await agent.workflows.create({
+    name: 'Agent policy readback',
+    definition: {
+      ...blankDefinition(),
+      permissionPolicy: {
+        allow: [{ kind: 'command', pattern: 'git status' }],
+      },
+    },
+  });
+  engine.publish(created.id);
+  const run = engine.start(created.id, {}).run;
+  await vi.waitFor(() =>
+    expect(latest(engine, run.id)).toMatchObject({
+      kind: 'entry',
+      scriptApproval: { hash: expect.any(String) as string },
+    }),
+  );
+  const held = latest(engine, run.id);
+  const [request] = engine.requests.current();
+  expect(await person.requests.get(request.target)).toMatchObject({
+    kind: 'scriptApproval',
+    state: 'open',
+    question: 'Approve permission policy',
+  });
+
+  await person.scripts.approve({ runId: run.id, executionId: held.id });
+  await vi.waitFor(() =>
+    expect(
+      engine.run(run.id).executions.find((e) => e.id === held.id),
+    ).toMatchObject({
+      status: 'completed',
+      approvedScriptHash: expect.any(String) as string,
+    }),
+  );
+
+  // Reading the request after approval must show it as accepted, not throw not-found.
+  expect(await person.requests.get(request.target)).toMatchObject({
+    kind: 'scriptApproval',
+    state: 'accepted',
+    question: 'Approve permission policy',
+    script: { language: 'permission-policy' },
+  });
+  // A repeated approve call stays idempotent.
+  expect(
+    await person.scripts.approve({ runId: run.id, executionId: held.id }),
+  ).toMatchObject({ state: 'approved' });
+});
+
+it('advances multi-hook entry holds and keeps approved workspace hook requests readable', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'interlock-hook-approval-'));
+  dirs.push(dir);
+  const engine = new Engine(new Store(':memory:'), process.cwd(), {
+    workspaceRoot: dir,
+  });
+  engines.push(engine);
+  const person = appRouter.createCaller({ engine });
+
+  const withHooks = definitionSchema.parse({
+    ...blankDefinition(),
+    workspace: {
+      repository: '/nonexistent-repo-for-gate-test',
+      baseRef: 'HEAD',
+      branch: 'interlock/{runId}',
+      retention: 'remove',
+      hooks: {
+        afterCreate: { command: 'echo setup', language: 'bash' },
+        beforeRemove: { command: 'echo cleanup', language: 'bash' },
+      },
+    },
+  });
+  const workflowId = imported(engine, [withHooks]);
+  const run = engine.start(workflowId, {}).run;
+  await vi.waitFor(() =>
+    expect(latest(engine, run.id)).toMatchObject({
+      kind: 'entry',
+      scriptApproval: { hash: expect.any(String) as string },
+    }),
+  );
+  const held = latest(engine, run.id);
+  const [firstRequest] = engine.requests.current();
+  const firstDetail = await person.requests.get(firstRequest.target);
+  expect(firstDetail).toMatchObject({
+    kind: 'scriptApproval',
+    state: 'open',
+    question: 'Approve workspace hook',
+    script: { command: 'echo setup' },
+  });
+
+  // Approving the first hook advances the hold to the second pending hook.
+  await person.scripts.approve({ runId: run.id, executionId: held.id });
+  await vi.waitFor(async () => {
+    const detail = await person.requests.get(firstRequest.target);
+    expect(detail).toMatchObject({
+      kind: 'scriptApproval',
+      state: 'open',
+      question: 'Approve workspace hook',
+      script: { command: 'echo cleanup' },
+    });
+  });
+
+  // Approving the second hook releases the entry step and leaves the request readable as accepted.
+  await person.scripts.approve({ runId: run.id, executionId: held.id });
+  await vi.waitFor(() => {
+    const entry = engine.run(run.id).executions.find((e) => e.id === held.id);
+    expect(entry?.scriptApproval).toBeUndefined();
+    expect(entry?.approvedScriptHash).toBeTruthy();
+  });
+  expect(await person.requests.get(firstRequest.target)).toMatchObject({
+    kind: 'scriptApproval',
+    state: 'accepted',
+    question: 'Approve workspace hook',
+    script: { command: 'echo cleanup' },
+  });
+});

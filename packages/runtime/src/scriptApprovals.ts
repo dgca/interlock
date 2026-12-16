@@ -34,12 +34,17 @@ const approvalContents = (definition: WorkflowDefinition) => [
   ),
 ];
 
-/** The content a waiting step asks a person to approve, in its run's version. */
+/** The content a waiting (or recently approved) step asks a person to approve, in its run's version. */
 export function waitingApprovalContent(
   definition: WorkflowDefinition | undefined,
-  execution: { nodeId: string; scriptApproval?: { hash: string } },
+  execution: {
+    nodeId: string;
+    scriptApproval?: { hash: string };
+    approvedScriptHash?: string;
+  },
 ) {
   const scripts = definition ? approvalContents(definition) : [];
+  const hash = execution.scriptApproval?.hash ?? execution.approvedScriptHash;
   // A workspace hook or policy holds the run's entry step under its hash.
   return (
     scripts.find((s) => s.nodeId === execution.nodeId) ??
@@ -47,7 +52,7 @@ export function waitingApprovalContent(
       (s) =>
         (s.nodeId.startsWith('workspace.') ||
           s.nodeId === 'permissionPolicy') &&
-        scriptContentHash(s) === execution.scriptApproval?.hash,
+        scriptContentHash(s) === hash,
     )
   );
 }
@@ -216,7 +221,23 @@ export class ScriptApprovals {
     return this.holdRun(run, entry, hash, 'permission policy');
   }
 
+  /** Advance a held entry step to the next pending policy or workspace hook hash. */
+  advanceRunHold(
+    run: Run,
+    entry: NodeExecution,
+    hash: string,
+    what = 'workspace hook',
+  ) {
+    if (entry.scriptApproval?.hash === hash) return false;
+    entry.scriptApproval = { hash, since: new Date().toISOString() };
+    this.effects?.save(run);
+    this.effects?.event(run, `Waiting for ${what} approval`);
+    return false;
+  }
+
   releaseRun(run: Run, entry: NodeExecution) {
+    if (entry.scriptApproval?.hash)
+      entry.approvedScriptHash = entry.scriptApproval.hash;
     delete entry.scriptApproval;
     entry.status = run.status = 'running';
     this.effects?.save(run);
