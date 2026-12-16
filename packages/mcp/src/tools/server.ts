@@ -289,13 +289,13 @@ export function createMcpServer(
   );
   tool(
     'get_run_budget',
-    "Read a run's local budget revision and policy and the budgets that govern it, with scoped totals, warnings and blocking reasons. Every scope includes the run chain: run counts chain members only, while lifecycle and tree add their descendants. A policy on any member also counts earlier chain history. Tokens without reported cost count at the run's captured prices. Usage can overshoot because of late reports and in-flight work; it is not a billing cap. Missing or non-final figures follow the explicit unknownUsage policy. claims counts all reservations, including retries.",
+    "Read a run's local and governing budgets with totals, warnings (including unpriced_usage and unpriced configured models), and blocking reasons. Scopes cover the run chain; lifecycle adds ordinary descendants, tree adds detached. Derived prices use the run's captured price table; totalTokens/inputTokens/outputTokens work without prices. claims counts all reservations.",
     { runId: z.string().min(1) },
     ({ runId }) => client.runs.budget({ runId }),
   );
   tool(
     'set_run_budget',
-    'Respect the budget authorized by the user. Replace a run budget using its current expectedRevision, initially 0. Re-evaluates all retained usage; never resets counters. Raising limits, changing unknownUsage, or budget:null can resume blocked claims. Inherited budgets still apply. Managed sessions stop at a token or cost limit and resume after a raise; other claimed work may renew, report and finish. Unclaimed timers pause while blocked. Cancellation remains cancel_run with its existing detached boundaries.',
+    'Replace a run budget with expectedRevision (0 initially) within user-authorized limits. Re-evaluates retained usage without resetting counters; warns if cost limits miss unpriced models. Supports claims, inputTokens, outputTokens, totalTokens, and cost. Raising limits, changing unknownUsage, or budget:null resumes blocked claims. Managed sessions stop at token/cost limits.',
     setBudgetSchema.shape,
     (input) => client.runs.setBudget(input),
   );

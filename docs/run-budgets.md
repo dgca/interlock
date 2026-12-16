@@ -184,7 +184,7 @@ Each root has its own allowance, shared with its descendants. Multiply it by the
 
 ### Limits and values
 
-- Choose at least one limit: `claims`, `inputTokens`, `outputTokens` or `cost`.
+- Choose at least one limit: `claims`, `inputTokens`, `outputTokens`, `totalTokens` or `cost`. Token limits (`totalTokens`, `inputTokens`, `outputTokens`) work even when a model has no price in the price table.
 - Each maximum and warning threshold is a nonnegative safe integer. A warning threshold cannot exceed its maximum.
 - Reaching a maximum blocks the next claim. Warnings are advisory.
 - `cost.currency` is a three-letter uppercase code. Budgets never convert currencies; cost in another currency stays unavailable for the configured one.
@@ -195,7 +195,7 @@ Each root has its own allowance, shared with its descendants. Multiply it by the
 - Every successful claim counts: failed work, lease expiries, claims released by external holds, and explicit retries. Failed claim requests consume nothing.
 - Counters include retained history from before the policy was installed.
 - A reported cost counts as reported. Tokens reported without a cost count at the price [derived from the run's captured price table](https://github.com/dgca/interlock/blob/main/docs/usage-reporting.md#derived-cost).
-- A model with no price contributes nothing. The cost check then has `partial` coverage, and its `pricing` field names the unpriced models. Budgets never guess a price.
+- A model with no price contributes nothing to `cost`. The cost check then has `partial` or `unknown` coverage, adds `unpriced_usage` to `warnings`, and names the unpriced models in `pricing`. Budget reads and writes also return top-level `warnings` when a `cost` limit does not cover recorded unpriced usage or configured unpriced models on the workflow/harness. Add a price with `interlock prices set-model`, set a `totalTokens`/`inputTokens`/`outputTokens` limit, or use `unknownUsage: "block"`. Budgets never guess a price.
 - Partial sums that reach a maximum block under either `unknownUsage` policy. A total that overflows blocks instead of rounding down.
 - Within one source, a final cumulative report can clear an incomplete-usage block automatically. It cannot lower consumption below a reached maximum.
 - Executors and observers must report actual measurements with [usage reporting](https://github.com/dgca/interlock/blob/main/docs/usage-reporting.md).
@@ -213,11 +213,11 @@ The response of `interlock budget` and `get_run_budget` contains:
 
 Each check has its metric, maximum, optional warning threshold, reported value, coverage, overflow, blocking `reasons` and `warnings`.
 
-| Field      | Values                                  |
-| ---------- | --------------------------------------- |
-| State      | `ready`, `warning`, `blocked`           |
-| `reasons`  | `limit_reached`, `usage_incomplete`     |
-| `warnings` | `warning_threshold`, `usage_incomplete` |
+| Field      | Values                                                    |
+| ---------- | --------------------------------------------------------- |
+| State      | `ready`, `warning`, `blocked`                             |
+| `reasons`  | `limit_reached`, `usage_incomplete`                       |
+| `warnings` | `warning_threshold`, `usage_incomplete`, `unpriced_usage` |
 
 Inspection covers only this run's policy and its applicable ancestors, not policies on its descendants. Run briefings identify blocked descendant assignments and the runs that hold their budgets. Inspection returns no prompts, results or claim credentials. Its record count is bounded by the engine's ancestry depth, but aggregation still scans scoped history.
 

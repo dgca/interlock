@@ -103,6 +103,18 @@ export function findModelPrice(
     null
   );
 }
+export function hasModelPrice(
+  table: PriceTable,
+  model: string,
+  provider?: string,
+): boolean {
+  if (provider) return findModelPrice(table, provider, model) !== null;
+  const normalized = normalizedModelId(model);
+  return table.models.some(
+    (entry) =>
+      entry.model === model || normalizedModelId(entry.model) === normalized,
+  );
+}
 
 export type TokenCounts = Pick<
   ModelUsage,

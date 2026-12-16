@@ -194,10 +194,12 @@ Table entries match the reported provider exactly (case-insensitive) and the mod
 
 A [start warning threshold](run-budgets.md#warn-before-large-runs) uses these costs to project a workflow's cost before it starts.
 
-Read and replace the table with the CLI or the shared API `prices.read` and `prices.set`:
+Read, update individual models, or replace the table with the CLI or the shared API `prices.read` and `prices.set`:
 
 ```sh
 interlock prices
+interlock prices set-model openai gpt-5.4-codex --input 2.5 --output 15 --cached-input 0.25
+interlock prices remove-model openai gpt-5.4-codex
 interlock prices @prices.json
 ```
 

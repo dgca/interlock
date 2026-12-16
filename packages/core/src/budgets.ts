@@ -35,6 +35,7 @@ export const budgetPolicySchema = z
         claims: limit.optional(),
         inputTokens: limit.optional(),
         outputTokens: limit.optional(),
+        totalTokens: limit.optional(),
         cost: z
           .object({
             currency: z.string().regex(/^[A-Z]{3}$/),
@@ -49,7 +50,7 @@ export const budgetPolicySchema = z
         'At least one limit is required',
       )
       .describe(
-        'Choose at least one limit. Reaching max blocks new claims; warnAt is advisory and cannot exceed max. Cost uses integer millionths of the stated currency.',
+        'At least one limit. max blocks new claims; warnAt is advisory (<=max). Cost uses integer currency millionths; token limits work without prices.',
       ),
   })
   .strict();
@@ -136,6 +137,39 @@ export function evaluateBudget(
         usage: hasUsageScope ? totals.tokens[metric] : zero,
       });
   }
+  if (policy.limits.totalTokens) {
+    const final =
+      attempts.every(
+        (attempt) => selectedUsageReport(attempt)?.snapshot.final,
+      ) && runReports.every((report) => report.snapshot.final);
+    let sum = 0n;
+    let known = 0;
+    for (const model of models) {
+      if (
+        model?.inputTokens !== undefined &&
+        model?.outputTokens !== undefined
+      ) {
+        sum += BigInt(model.inputTokens) + BigInt(model.outputTokens);
+        known++;
+      }
+    }
+    const overflow = sum > BigInt(Number.MAX_SAFE_INTEGER);
+    metrics.push({
+      metric: 'totalTokens',
+      limit: policy.limits.totalTokens,
+      usage: hasUsageScope
+        ? {
+            value: known && !overflow ? Number(sum) : null,
+            coverage: !known
+              ? 'unknown'
+              : final && known === models.length && !overflow
+                ? 'complete'
+                : 'partial',
+            overflow,
+          }
+        : zero,
+    });
+  }
   if (cost)
     metrics.push({
       metric: 'cost',
@@ -165,6 +199,8 @@ export function evaluateBudget(
       if (policy.unknownUsage === 'block') reasons.push('usage_incomplete');
       else warnings.push('usage_incomplete');
     }
+    if (metric === 'cost' && pricing?.unpricedModels)
+      warnings.push('unpriced_usage');
     if (
       limit.warnAt !== undefined &&
       (usage.overflow || (usage.value !== null && usage.value >= limit.warnAt))

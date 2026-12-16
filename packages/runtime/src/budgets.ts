@@ -2,9 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   InterlockError,
   evaluateBudget,
+  hasModelPrice,
   setBudgetSchema,
   type BudgetPolicy,
   type BudgetRecord,
+  type ExecutorProfile,
   type SetBudgetInput,
   type Run,
   type WorkRequest,
@@ -79,23 +81,129 @@ export class Budgets {
       };
     });
   }
+  private unpricedWarnings(
+    run: Run,
+    governing: {
+      budget: BudgetPolicy;
+      checks: ReturnType<typeof evaluateBudget>['checks'];
+    }[],
+  ): string[] {
+    const costGates = governing.filter((gate) => gate.budget.limits.cost);
+    if (!costGates.length) return [];
+    const warnings: string[] = [];
+    const recordedUnpriced = new Set<string>();
+    const recordedModels = new Set<string>();
+    for (const gate of costGates) {
+      for (const check of gate.checks) {
+        if (check.metric !== 'cost' || !check.pricing?.unpriced.length)
+          continue;
+        for (const gap of check.pricing.unpriced) {
+          if (gap.reason === 'no_price' || gap.reason === 'no_table') {
+            recordedUnpriced.add(`${gap.provider}/${gap.model}`);
+            recordedModels.add(gap.model.toLowerCase());
+          }
+        }
+      }
+    }
+    if (recordedUnpriced.size) {
+      warnings.push(
+        `Cost limit does not cover unpriced usage from ${[...recordedUnpriced].sort().join(', ')}. Set a price with "interlock prices set-model", add a totalTokens/inputTokens/outputTokens limit, or set unknownUsage to "block".`,
+      );
+    }
+    const table = this.usage.prices.tableForRun(run.id);
+    const currencies = new Set(
+      costGates.map((gate) => gate.budget.limits.cost!.currency),
+    );
+    if (table) {
+      for (const currency of currencies) {
+        if (currency !== table.currency)
+          warnings.push(
+            `Captured price table uses ${table.currency}, so derived prices do not apply to ${currency} cost limits.`,
+          );
+      }
+    }
+    const definition = this.store.getVersion(
+      run.workflowId,
+      run.version,
+    )?.definition;
+    if (table && definition && currencies.has(table.currency)) {
+      const harnessProvider = (harness?: ExecutorProfile['harness']) =>
+        harness === 'claude-code'
+          ? 'anthropic'
+          : harness === 'codex'
+            ? 'openai'
+            : undefined;
+      const profileById = (id?: string | null) =>
+        id
+          ? this.store.get<ExecutorProfile>('executorProfiles', id)
+          : undefined;
+      const captures = run.modelAliasCaptures ?? [];
+      const aliasNames = new Set(
+        captures.flatMap((c) =>
+          [c.aliasId, c.name, c.reference]
+            .filter((v): v is string => Boolean(v))
+            .map((v) => v.toLowerCase()),
+        ),
+      );
+      const configuredUnpriced = new Set<string>();
+      const checkModel = (model?: string, provider?: string) => {
+        if (!model || aliasNames.has(model.toLowerCase())) return;
+        if (recordedModels.has(model.toLowerCase())) return;
+        if (!hasModelPrice(table, model, provider))
+          configuredUnpriced.add(provider ? `${provider}/${model}` : model);
+      };
+      const workflowProfile = profileById(definition.executor);
+      checkModel(
+        definition.agentModel,
+        harnessProvider(workflowProfile?.harness),
+      );
+      if (workflowProfile?.model)
+        checkModel(
+          workflowProfile.model,
+          harnessProvider(workflowProfile.harness),
+        );
+      for (const node of definition.nodes) {
+        if (node.kind !== 'agent' || node.executor === null) continue;
+        const profile = profileById(node.executor ?? definition.executor);
+        const provider = harnessProvider(profile?.harness);
+        if (node.executorMode !== 'preset') checkModel(node.model, provider);
+        if (profile?.model) checkModel(profile.model, provider);
+      }
+      for (const capture of captures) {
+        for (const candidate of capture.candidates) {
+          const profile = profileById(candidate.profileId);
+          checkModel(candidate.model, harnessProvider(profile?.harness));
+        }
+      }
+      if (configuredUnpriced.size) {
+        warnings.push(
+          `Cost limit may not cover configured model without a price: ${[...configuredUnpriced].sort().join(', ')}. Set a price with "interlock prices set-model", or add a totalTokens/inputTokens/outputTokens limit.`,
+        );
+      }
+    }
+    return warnings;
+  }
+
   read(runId: string) {
-    if (!this.store.get<Run>('runs', runId))
-      throw new InterlockError('Run not found');
+    const run = this.store.get<Run>('runs', runId);
+    if (!run) throw new InterlockError('Run not found');
     const local = this.store.get<BudgetRecord>(collection, runId);
+    const governing = this.evaluations(new Set([runId]))
+      .filter((evaluation) => evaluation.scope.has(runId))
+      .map(({ record, scope, result }) => ({
+        runId: record.id,
+        revision: record.revision,
+        budget: record.budget!,
+        includedRuns: scope.size,
+        ...result,
+      }));
+    const warnings = this.unpricedWarnings(run, governing);
     return {
       runId,
       revision: local?.revision ?? 0,
       budget: local?.budget ?? null,
-      governing: this.evaluations(new Set([runId]))
-        .filter((evaluation) => evaluation.scope.has(runId))
-        .map(({ record, scope, result }) => ({
-          runId: record.id,
-          revision: record.revision,
-          budget: record.budget!,
-          includedRuns: scope.size,
-          ...result,
-        })),
+      governing,
+      ...(warnings.length ? { warnings } : {}),
     };
   }
   set(input: SetBudgetInput) {
