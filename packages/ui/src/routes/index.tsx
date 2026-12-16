@@ -359,6 +359,15 @@ function useRunPage() {
       }),
     offset: runOffset(search.get('offset')),
     tags: runTagFilter(search.get('tags')),
+    showRoutine: search.get('routine') === '1',
+    onShowRoutineChange: (showRoutine: boolean) =>
+      setSearch((previous) => {
+        const next = new URLSearchParams(previous);
+        if (showRoutine) next.set('routine', '1');
+        else next.delete('routine');
+        next.delete('offset');
+        return next;
+      }),
     onTagsChange: (tags?: Record<string, string>) =>
       setSearch((previous) => {
         const next = new URLSearchParams(previous);
@@ -544,11 +553,19 @@ function runReturnParams(search: URLSearchParams) {
     mode: search.has('mode') ? runMode(search.get('mode')) : undefined,
     offset: runOffset(search.get('offset')),
     tags: runTagFilter(search.get('tags')),
+    routine: search.get('routine') === '1' || undefined,
   };
 }
 
 function runsReturnPath(
-  { workflowId, tab, mode, offset, tags }: ReturnType<typeof runReturnParams>,
+  {
+    workflowId,
+    tab,
+    mode,
+    offset,
+    tags,
+    routine,
+  }: ReturnType<typeof runReturnParams>,
   fallbackTab: RunTab = 'active',
 ) {
   const scopedTab = tab ?? 'active';
@@ -560,6 +577,7 @@ function runsReturnPath(
     globalTab === scopedTab ? offset : 0,
     tags,
     mode,
+    routine,
   );
 }
 

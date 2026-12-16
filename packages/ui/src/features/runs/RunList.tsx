@@ -66,6 +66,8 @@ export function RunList({
   workflowName,
   tags,
   onTagsChange,
+  showRoutine,
+  onShowRoutineChange,
   mode,
   onModeChange,
 }: {
@@ -80,6 +82,8 @@ export function RunList({
   workflowName?: string;
   tags?: Record<string, string>;
   onTagsChange?: (tags?: Record<string, string>) => void;
+  showRoutine?: boolean;
+  onShowRoutineChange?: (show: boolean) => void;
 }) {
   const tagFilterId = useId();
   const tagFilterTrigger = useRef<HTMLButtonElement>(null);
@@ -93,6 +97,21 @@ export function RunList({
       onOffsetChange(0);
     }
   };
+  const [localShowRoutine, setLocalShowRoutine] = useState(
+    Boolean(showRoutine),
+  );
+  const selectedShowRoutine = onShowRoutineChange
+    ? Boolean(showRoutine)
+    : localShowRoutine;
+  const changeShowRoutine = (next: boolean) => {
+    if (onShowRoutineChange) onShowRoutineChange(next);
+    else {
+      setLocalShowRoutine(next);
+      onOffsetChange(0);
+    }
+  };
+  const includeRoutine =
+    workflowId !== undefined ? undefined : selectedShowRoutine;
   const clearFilters: MouseEventHandler<HTMLButtonElement> = ({
     currentTarget,
   }) => {
@@ -115,7 +134,13 @@ export function RunList({
   };
   const returnTo = workflowId
     ? paths.workflowRuns(workflowId, tab, offset, selectedTags, selectedMode)
-    : paths.runs(tab, offset, selectedTags, selectedMode);
+    : paths.runs(
+        tab,
+        offset,
+        selectedTags,
+        selectedMode,
+        selectedShowRoutine || undefined,
+      );
   const runHref = (id: string, executionId?: string) =>
     paths.run(id, {
       workflowId,
@@ -124,6 +149,7 @@ export function RunList({
       offset,
       tags: selectedTags,
       mode: selectedMode,
+      routine: !workflowId && selectedShowRoutine ? true : undefined,
     });
   const queryTab = selectedMode === 'overview' ? 'active' : tab;
   const queryOffset = selectedMode === 'overview' ? 0 : offset;
@@ -134,6 +160,7 @@ export function RunList({
       tab: queryTab,
       workflowId,
       tags: selectedTags,
+      includeRoutine,
       offset: queryOffset,
       limit: pageSize,
     }),
@@ -144,6 +171,7 @@ export function RunList({
         tab: 'attention',
         workflowId,
         tags: selectedTags,
+        includeRoutine,
         offset: 0,
         limit: 6,
       },
@@ -157,6 +185,7 @@ export function RunList({
         status: 'completed',
         workflowId,
         tags: selectedTags,
+        includeRoutine,
         offset: 0,
         limit: 6,
       },
@@ -177,6 +206,8 @@ export function RunList({
   });
   const read = workspaceRead('runs', runs, tagFilterTrigger);
   const counts = page?.counts;
+  const hiddenRoutine =
+    workflowId === undefined ? (page?.hiddenRoutineCount ?? 0) : 0;
   const filtered = Object.keys(selectedTags ?? {}).length > 0;
   const preview: BoardPreview = {
     attention: attention.data,
@@ -236,6 +267,19 @@ export function RunList({
           onChange={changeTags}
         />
       )}
+      {!workflowId &&
+        selectedMode !== 'stages' &&
+        (selectedShowRoutine || hiddenRoutine > 0) && (
+          <Button
+            variant="secondary"
+            aria-pressed={selectedShowRoutine}
+            onClick={() => changeShowRoutine(!selectedShowRoutine)}
+          >
+            {selectedShowRoutine
+              ? 'Hide routine'
+              : `Show routine (${hiddenRoutine})`}
+          </Button>
+        )}
     </>
   );
   const tabItems = runViews.map((view) => ({
@@ -303,6 +347,7 @@ export function RunList({
                   )}
                   <small>
                     v{r.version} · {r.id.slice(0, 8)}
+                    {r.routine ? ' · routine' : ''}
                   </small>
                   <ComparisonContext comparison={r.comparison} />
                   <RunTags tags={r.tags} compact />
@@ -378,30 +423,48 @@ export function RunList({
         <EmptyState
           title={
             filtered
-              ? 'No runs match these tags.'
+              ? tab === 'history' && hiddenRoutine > 0
+                ? 'Only routine runs match these tags.'
+                : 'No runs match these tags.'
               : tab === 'active'
                 ? 'No active runs.'
                 : tab === 'attention'
                   ? 'No runs need your attention.'
-                  : 'No history yet.'
+                  : hiddenRoutine > 0
+                    ? 'Only routine runs in history.'
+                    : 'No history yet.'
           }
           description={
             filtered
-              ? undefined
+              ? tab === 'history' && hiddenRoutine > 0
+                ? `${hiddenRoutine} completed routine ${hiddenRoutine === 1 ? 'run is' : 'runs are'} hidden from the main Runs view.`
+                : undefined
               : tab === 'active'
                 ? workflowId
                   ? 'Choose Run above to start a published version of this workflow.'
                   : 'Open a published workflow and choose Run to start.'
                 : tab === 'attention'
                   ? 'Approval requests, questions, and recovery checks appear here.'
-                  : 'Completed, failed, and cancelled runs appear here.'
+                  : hiddenRoutine > 0
+                    ? `${hiddenRoutine} completed routine ${hiddenRoutine === 1 ? 'run is' : 'runs are'} hidden from the main Runs view.`
+                    : 'Completed, failed, and cancelled runs appear here.'
           }
         >
-          {filtered && (
-            <Button variant="secondary" onClick={clearFilters}>
-              Clear filters
-            </Button>
-          )}
+          <Group gap="xs">
+            {filtered && (
+              <Button variant="secondary" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            )}
+            {tab === 'history' && hiddenRoutine > 0 && (
+              <Button
+                variant="secondary"
+                onClick={() => changeShowRoutine(true)}
+              >
+                Show routine runs
+              </Button>
+            )}
+          </Group>
         </EmptyState>
       )}
       {selectedMode === 'list' &&

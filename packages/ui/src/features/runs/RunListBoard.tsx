@@ -58,6 +58,7 @@ function RunCard({
             {run.id.slice(0, 8)}
           </span>
           <span>v{run.version}</span>
+          {run.routine && <span>routine</span>}
         </span>
         <strong className={classes.cardTitle}>
           <Link className={stretched.link} to={runHref(run.id)}>
@@ -295,7 +296,9 @@ export function RunListBoard({
           <Text size="sm" c="dimmed">
             {onClearFilters
               ? 'No completed runs match these tags.'
-              : 'No completed runs yet.'}
+              : (preview.completed.hiddenRoutineCount ?? 0) > 0
+                ? `${preview.completed.hiddenRoutineCount} completed routine ${preview.completed.hiddenRoutineCount === 1 ? 'run is' : 'runs are'} hidden.`
+                : 'No completed runs yet.'}
           </Text>
         ) : null}
         <Button variant="ghost" onClick={() => onTabChange('history')}>

@@ -24,6 +24,7 @@ export const runSummaryQuerySchema = runQuerySchema
   .pick({ workflowId: true, status: true, tags: true })
   .extend({
     tab: z.enum(['active', 'attention', 'history']).optional(),
+    includeRoutine: z.boolean().optional(),
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
     limit: z.number().int().min(1).max(200).default(100),
   });

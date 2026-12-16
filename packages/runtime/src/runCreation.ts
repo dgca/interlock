@@ -66,7 +66,7 @@ export class RunCreation {
     batchNodeId?: string,
     comparison?: import('@interlock/core').ComparisonRunContext,
     continuedFrom?: Run,
-    startOptions?: RunStartOptions,
+    startOptions?: RunStartOptions & { routine?: boolean },
     schedule?: Run['schedule'],
     triggerChain?: string[],
     parallelBranch?: Run['parallelBranch'],
@@ -140,6 +140,9 @@ export class RunCreation {
         ? { startRequestId: startOptions.requestId }
         : {}),
       ...(startedBy ? { startedBy } : {}),
+      ...(continuedFrom?.routine || startOptions?.routine
+        ? { routine: true }
+        : {}),
       ...(startOptions?.externalTask
         ? { externalTask: startOptions.externalTask }
         : {}),

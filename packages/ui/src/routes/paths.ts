@@ -6,12 +6,14 @@ function runListSearch(
   offset: number,
   tags?: Record<string, string>,
   mode?: RunMode,
+  routine?: boolean,
 ) {
   const query = new URLSearchParams();
   if (mode === 'overview' || mode === 'stages') query.set('mode', mode);
   if (tab !== 'active') query.set('tab', tab);
   if (offset > 0) query.set('offset', String(offset));
   if (tags && Object.keys(tags).length) query.set('tags', JSON.stringify(tags));
+  if (routine) query.set('routine', '1');
   return query;
 }
 
@@ -130,8 +132,9 @@ export const paths = {
     offset = 0,
     tags?: Record<string, string>,
     mode?: RunMode,
+    routine?: boolean,
   ) => {
-    const query = runListSearch(tab, offset, tags, mode);
+    const query = runListSearch(tab, offset, tags, mode, routine);
     return `/runs${query.size ? `?${query}` : ''}`;
   },
   workflowRuns: (
@@ -153,6 +156,7 @@ export const paths = {
       offset = 0,
       tags,
       mode,
+      routine,
       returnTo,
     }: {
       workflowId?: string;
@@ -161,6 +165,7 @@ export const paths = {
       offset?: number;
       tags?: Record<string, string>;
       mode?: RunMode;
+      routine?: boolean;
       returnTo?: string;
     } = {},
   ) => {
@@ -173,6 +178,7 @@ export const paths = {
     if (offset > 0) query.set('offset', String(offset));
     if (tags && Object.keys(tags).length)
       query.set('tags', JSON.stringify(tags));
+    if (routine && !workflowId) query.set('routine', '1');
     return `/runs/${encodeURIComponent(id)}${query.size ? `?${query}` : ''}`;
   },
 };

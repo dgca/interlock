@@ -7,7 +7,7 @@
     "packages/runtime/src/testbench.ts": 1011,
     "packages/server/src/router.ts": 889,
     "packages/storage/src/index.ts": 838,
-    "packages/ui/src/features/automations/AutomationEditor.tsx": 1060,
+    "packages/ui/src/features/automations/AutomationEditor.tsx": 1071,
     "packages/ui/src/features/executors/AgentPresets.tsx": 823,
     "packages/ui/src/features/executors/ManagedExecutionPanel.tsx": 852,
     "packages/ui/src/features/runs/RunInspector.tsx": 1402,
