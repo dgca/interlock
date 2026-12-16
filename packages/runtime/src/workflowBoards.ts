@@ -276,6 +276,7 @@ export class WorkflowBoards {
       ...this.engine.projectRun(run.runId),
       attentionCount: open.length,
       request: open[0]?.target,
+      ...(open[0]?.reason ? { requestReason: open[0].reason } : {}),
       requestSummary: open
         .slice(0, 3)
         .map((request) => request.label)

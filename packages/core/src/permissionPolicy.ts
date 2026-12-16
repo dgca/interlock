@@ -140,20 +140,89 @@ export function policyApprovalContent(definition: PolicyScope) {
     : undefined;
 }
 
-/** Readable lines for approval content: one per rule, then the worktree. */
-export function describePolicyContent(command: string) {
-  const content = JSON.parse(command) as PolicyScope['permissionPolicy'] & {
-    workspace?: NonNullable<PolicyScope['workspace']>;
+interface PolicyApprovalHook {
+  name: 'afterCreate' | 'beforeRemove';
+  label: string;
+  language: 'bash' | 'javascript';
+  command: string;
+}
+
+export interface PolicyApprovalDetails {
+  rules: string[];
+  workspace?: {
+    repository: string;
+    baseRef: string;
+    branch: string;
+    hooks: PolicyApprovalHook[];
   };
-  const workspace = content.workspace;
-  return [
-    ...permissionPolicySchema
+}
+
+const hookLabels: Record<PolicyApprovalHook['name'], string> = {
+  afterCreate: 'After create hook',
+  beforeRemove: 'Before remove hook',
+};
+
+/** Parse stored permission-policy approval JSON into structured sections. */
+export function parsePolicyApproval(
+  command: string,
+): PolicyApprovalDetails | undefined {
+  try {
+    const content = JSON.parse(command) as PolicyScope['permissionPolicy'] & {
+      workspace?: {
+        repository: string;
+        baseRef: string;
+        branch: string;
+        hooks?: Record<string, { language?: string; command?: string }>;
+      };
+    };
+    const rules = permissionPolicySchema
       .parse({ allow: content.allow })
-      .allow.map(describeRule),
-    workspace
-      ? `Only in a worktree of ${workspace.repository} from ${workspace.baseRef} on branch ${workspace.branch}${workspace.hooks ? ', with its hooks' : ''}`
-      : 'No managed worktree: every action asks',
-  ].join('\n');
+      .allow.map(describeRule);
+    const ws = content.workspace;
+    if (!ws) return { rules };
+    const hooks: PolicyApprovalHook[] = [];
+    for (const name of ['afterCreate', 'beforeRemove'] as const) {
+      const hook = ws.hooks?.[name];
+      if (hook && typeof hook.command === 'string' && hook.command.length > 0) {
+        hooks.push({
+          name,
+          label: hookLabels[name],
+          language: hook.language === 'javascript' ? 'javascript' : 'bash',
+          command: hook.command,
+        });
+      }
+    }
+    return {
+      rules,
+      workspace: {
+        repository: ws.repository,
+        baseRef: ws.baseRef,
+        branch: ws.branch,
+        hooks,
+      },
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Readable lines for approval content: rules, worktree, and hook commands. */
+export function describePolicyContent(command: string) {
+  const details = parsePolicyApproval(command);
+  if (!details) return command;
+  const lines = [...details.rules];
+  if (!details.workspace) {
+    lines.push('No managed worktree: every action asks');
+    return lines.join('\n');
+  }
+  lines.push(
+    `Only in a worktree of ${details.workspace.repository} from ${details.workspace.baseRef} on branch ${details.workspace.branch}`,
+  );
+  for (const hook of details.workspace.hooks) {
+    lines.push(`${hook.label} (${hook.language}):`);
+    lines.push(hook.command);
+  }
+  return lines.join('\n');
 }
 
 /** One line per rule, as people read it in previews and approval requests. */

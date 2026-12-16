@@ -15,6 +15,7 @@ import {
   type Workflow,
   type WorkRequest,
   describePolicyContent,
+  parsePolicyApproval,
 } from '@interlock/core';
 import type { Store } from '@interlock/storage';
 import type { ExternalInputs } from './externalInputs.js';
@@ -288,6 +289,11 @@ export class Requests {
     const base = {
       target,
       card,
+      run: {
+        id: run.id,
+        title: runDisplayTitle(run),
+        workflowName: run.workflowName,
+      },
       executionLabel: execution?.label ?? 'Request',
       replacement: active ? undefined : replacement,
       remainingBlocker:
@@ -369,6 +375,10 @@ export class Requests {
       const script = new ScriptApprovals(this.store).step(run, execution);
       if (!script?.record)
         throw new InterlockError('Script approval request not found');
+      const policyDetails =
+        script.language === 'permission-policy'
+          ? parsePolicyApproval(script.command)
+          : undefined;
       return {
         ...base,
         target,
@@ -376,8 +386,11 @@ export class Requests {
         question: `Approve ${approvalSubject(script)}`,
         ...(script.language === 'permission-policy'
           ? {
-              context:
-                'This policy came from an import or an agent. Once approved, managed Agent sessions in this workflow run the listed actions inside the run workspace without asking. Other actions still ask. Approval applies to this exact policy in this workflow.',
+              context: policyDetails?.workspace?.hooks.length
+                ? 'This approval came from an import or an agent. Approving allows managed Agent sessions in this workflow to run the listed actions inside the managed worktree and approves the worktree configuration and hooks below. Other actions still ask. Approval applies to this exact configuration in this workflow.'
+                : policyDetails?.workspace
+                  ? 'This approval came from an import or an agent. Approving allows managed Agent sessions in this workflow to run the listed actions inside the managed worktree below. Other actions still ask. Approval applies to this exact policy and worktree in this workflow.'
+                  : 'This policy came from an import or an agent. Once approved, managed Agent sessions in this workflow run the listed actions inside the run workspace without asking. Other actions still ask. Approval applies to this exact policy in this workflow.',
             }
           : {
               context:
@@ -393,12 +406,13 @@ export class Requests {
         script: {
           label: script.label,
           language: script.language ?? 'bash',
-          // A policy reads as one allowed action per line, as in import review.
+          // A policy reads as structured lines (rules, worktree, hooks).
           command:
             script.language === 'permission-policy'
               ? describePolicyContent(script.command)
               : script.command,
         },
+        ...(policyDetails ? { policyDetails } : {}),
         actions: [],
       };
     }
@@ -516,6 +530,7 @@ export class Requests {
             recoveryKind: authHold
               ? ('auth' as const)
               : ('interrupted' as const),
+            harnessName: harnessDisplayName(record.profile.harness),
           }
         : {}),
       question:

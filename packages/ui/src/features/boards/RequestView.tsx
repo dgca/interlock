@@ -16,7 +16,6 @@ import {
   CopyButton,
   Group,
   Loader,
-  NativeSelect,
   Menu,
   ScrollArea,
   PageHeader,
@@ -37,16 +36,15 @@ import { ManagedRequestControls } from '../executors/ManagedExecutionPanel';
 import { ModelPicker } from '../executors/ModelPicker';
 import { ExternalTaskLink } from '../../components/ExternalTaskLink';
 import classes from './Boards.module.css';
-import { decision, RequestEvidence, ReviewText } from './RequestEvidence';
+import { MarkdownContent } from './MarkdownContent';
+import { decision, RequestEvidence } from './RequestEvidence';
+import {
+  HumanForm,
+  type HumanDetail,
+  type HumanDraft as Draft,
+} from './RequestHumanForm';
 
 type Detail = Awaited<ReturnType<typeof api.requests.get.query>>;
-type HumanDetail = Extract<Detail, { kind: 'human' }>;
-type Draft = {
-  choice?: string;
-  comment?: string;
-  text?: string;
-  submission?: Extract<HumanResponse, { action: 'answer' }>;
-};
 const drafts = new Map<string, Draft>();
 const pageSize = 100;
 
@@ -84,6 +82,15 @@ export function GlobalRequestRoute() {
   );
 }
 
+function splitQuestion(text: string): { title: string; body?: string } {
+  const normalized = text.replace(/\r\n?/g, '\n').trim();
+  const breakAt = normalized.indexOf('\n');
+  if (breakAt === -1) return { title: normalized };
+  const title = normalized.slice(0, breakAt).trim();
+  const body = normalized.slice(breakAt + 1).trim();
+  return { title: title || normalized, body: body || undefined };
+}
+
 export function RequestView({
   target,
   backLabel,
@@ -108,15 +115,32 @@ export function RequestView({
     executionId: target.executionId,
     returnTo: location.pathname + location.search,
   });
+  const activeRun = detail?.run ?? {
+    id: target.runId,
+    title: detail?.card.title ?? 'Request',
+    workflowName: detail?.card.workflowName ?? '',
+  };
+  const isChildRun = Boolean(detail && detail.card.id !== activeRun.id);
+  const hasEvidence = Boolean(
+    detail &&
+    (detail.kind === 'scriptApproval' ||
+      (detail.kind === 'human' && detail.evidence)),
+  );
+  const question = detail ? splitQuestion(detail.question) : undefined;
   return (
     <div className={workspacePage.page}>
       <PageHeader
-        title={detail?.card.title ?? 'Request'}
+        title={detail ? activeRun.title : 'Request'}
         subtitle={
           detail && (
             <Group gap="sm">
               <span>
-                {detail.card.workflowName} · Run {target.runId.slice(0, 8)}
+                {activeRun.workflowName &&
+                activeRun.workflowName !== activeRun.title
+                  ? `${activeRun.workflowName} · `
+                  : ''}
+                Run {activeRun.id.slice(0, 8)}
+                {isChildRun && ` · Part of ${detail.card.title}`}
               </span>
               <ExternalTaskLink task={detail.card.externalTask} />
             </Group>
@@ -129,7 +153,11 @@ export function RequestView({
         }
       />
       <div className={classes.requestScroll}>
-        <div className={classes.requestBody}>
+        <div
+          className={
+            hasEvidence ? classes.requestBodyWide : classes.requestBody
+          }
+        >
           <Group justify="space-between" className={classes.requestNav}>
             <Button variant="ghost" onClick={onBack}>
               <ArrowLeft size={16} /> {backLabel}
@@ -144,15 +172,54 @@ export function RequestView({
           </Group>
           {query.error && <ActionError message={errorMessage(query.error)} />}
           {query.isPending && <Loader aria-label="Loading request" />}
-          {detail && (
+          {detail && question && hasEvidence && (
+            <div className={classes.requestSplit}>
+              <Stack
+                gap="md"
+                className={`${classes.requestCard} ${classes.requestIntro}`}
+              >
+                <h2 ref={heading} tabIndex={-1}>
+                  {question.title}
+                </h2>
+                {question.body && (
+                  <MarkdownContent>{question.body}</MarkdownContent>
+                )}
+                {'context' in detail && detail.context && (
+                  <MarkdownContent>{detail.context}</MarkdownContent>
+                )}
+              </Stack>
+              <Stack
+                gap="md"
+                className={`${classes.requestCard} ${classes.requestDecision}`}
+              >
+                <h3 className={classes.decisionHeading}>
+                  {detail.kind === 'scriptApproval'
+                    ? 'Approval'
+                    : 'Your answer'}
+                </h3>
+                <RequestAnswer
+                  key={key}
+                  detail={detail}
+                  reload={query.refetch}
+                  requestHref={requestHref}
+                />
+              </Stack>
+              <div className={classes.requestEvidencePane}>
+                <RequestEvidence detail={detail} />
+              </div>
+            </div>
+          )}
+          {detail && question && !hasEvidence && (
             <Stack gap="md" className={classes.requestCard}>
               <h2 ref={heading} tabIndex={-1}>
-                {detail.question}
+                {question.title}
               </h2>
-              {'context' in detail && detail.context && (
-                <ReviewText>{detail.context}</ReviewText>
+              {question.body && (
+                <MarkdownContent>{question.body}</MarkdownContent>
               )}
-              <RequestEvidence detail={detail} />
+              {'context' in detail && detail.context && (
+                <MarkdownContent>{detail.context}</MarkdownContent>
+              )}
               <RequestAnswer
                 key={key}
                 detail={detail}
@@ -515,7 +582,11 @@ function RequestAnswer({
             <Checkbox
               checked={confirmed}
               onChange={(event) => setConfirmed(event.currentTarget.checked)}
-              label="I verified that the harness and its commands have stopped"
+              label={
+                detail.recoveryKind === 'auth'
+                  ? `I signed in to ${detail.harnessName ?? 'the harness'} and am ready to continue`
+                  : 'I verified that the harness and its commands have stopped'
+              }
               disabled={disabled}
             />
             <Group justify="flex-end">
@@ -534,7 +605,9 @@ function RequestAnswer({
                     );
                 }}
               >
-                Confirm stopped
+                {detail.recoveryKind === 'auth'
+                  ? 'Continue step'
+                  : 'Confirm stopped'}
               </Button>
             </Group>
           </>
@@ -638,151 +711,5 @@ function RequestAnswer({
         </Group>
       )}
     </>
-  );
-}
-
-function HumanForm({
-  detail,
-  draft,
-  change,
-  disabled,
-  respond,
-}: {
-  detail: HumanDetail;
-  draft: Draft;
-  change: (draft: Partial<Draft>) => void;
-  disabled: boolean;
-  respond: (value: Json) => void;
-}) {
-  const choices = detail.answer.kind === 'choice' ? detail.answer.choices : [];
-  const review =
-    choices.length === 2 &&
-    choices.some(
-      (choice) => choice.label === 'Approve' && !choice.requireComment,
-    ) &&
-    choices.some(
-      (choice) => choice.label === 'Request changes' && choice.requireComment,
-    );
-  const selected = choices.find((choice) => choice.value === draft.choice);
-  const choiceValue = (value: string) => ({
-    choice: value,
-    ...(draft.comment?.trim() ? { comment: draft.comment } : {}),
-  });
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (detail.answer.kind === 'text' && draft.text?.trim())
-          respond(draft.text);
-        else if (
-          selected &&
-          (!selected.requireComment || draft.comment?.trim())
-        )
-          respond(choiceValue(selected.value));
-      }}
-    >
-      <Stack gap="sm">
-        {detail.answer.kind === 'text' && (
-          <Textarea
-            label="Answer"
-            required
-            autosize
-            minRows={3}
-            maxRows={12}
-            disabled={disabled}
-            maxLength={20000}
-            value={draft.text ?? ''}
-            onChange={(event) => change({ text: event.currentTarget.value })}
-          />
-        )}
-        {detail.answer.kind === 'choice' && !review && (
-          <NativeSelect
-            label="Answer"
-            required
-            disabled={disabled}
-            value={draft.choice ?? ''}
-            onChange={(event) => change({ choice: event.currentTarget.value })}
-            data={[
-              { value: '', label: 'Choose an answer' },
-              ...choices.map((choice) => ({
-                value: choice.value,
-                label: choice.label,
-              })),
-            ]}
-          />
-        )}
-        {selected && (
-          <Textarea
-            label={review ? 'What needs to change?' : 'Comment'}
-            required={selected.requireComment}
-            disabled={disabled}
-            autosize
-            minRows={3}
-            maxRows={12}
-            maxLength={20000}
-            value={draft.comment ?? ''}
-            onChange={(event) => change({ comment: event.currentTarget.value })}
-          />
-        )}
-        <Group justify="flex-end">
-          {review && !selected ? (
-            <>
-              <Button
-                type="button"
-                disabled={disabled}
-                onClick={() =>
-                  change({
-                    choice: choices.find((choice) => choice.requireComment)
-                      ?.value,
-                  })
-                }
-              >
-                Request changes
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                disabled={disabled}
-                onClick={() =>
-                  respond({
-                    choice: choices.find((choice) => !choice.requireComment)!
-                      .value,
-                  })
-                }
-              >
-                Approve
-              </Button>
-            </>
-          ) : (
-            <>
-              {review && (
-                <Button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => change({ choice: undefined })}
-                >
-                  Cancel
-                </Button>
-              )}
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={
-                  disabled ||
-                  (detail.answer.kind === 'text'
-                    ? !draft.text?.trim()
-                    : !selected ||
-                      Boolean(
-                        selected.requireComment && !draft.comment?.trim(),
-                      ))
-                }
-              >
-                {review ? 'Request changes' : 'Submit answer'}
-              </Button>
-            </>
-          )}
-        </Group>
-      </Stack>
-    </form>
   );
 }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   definitionScripts,
   InterlockError,
+  parsePolicyApproval,
   policyApprovalContent,
   type NodeExecution,
   type Run,
@@ -59,13 +60,20 @@ export function waitingApprovalContent(
 
 /** What an approval is for, in every view that names it. */
 export function approvalSubject(
-  content: { nodeId: string; language?: string } | undefined,
+  content: { nodeId: string; language?: string; command?: string } | undefined,
 ) {
-  return content?.language === 'permission-policy'
-    ? 'permission policy'
-    : content?.nodeId.startsWith('workspace.')
-      ? 'workspace hook'
-      : 'imported Script';
+  if (content?.language === 'permission-policy') {
+    const parsed = content.command
+      ? parsePolicyApproval(content.command)
+      : undefined;
+    if (parsed?.workspace?.hooks.length)
+      return 'permission policy, worktree, and hooks';
+    if (parsed?.workspace) return 'permission policy and worktree';
+    return 'permission policy';
+  }
+  return content?.nodeId.startsWith('workspace.')
+    ? 'workspace hook'
+    : 'imported Script';
 }
 
 /**
