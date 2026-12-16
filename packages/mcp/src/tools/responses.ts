@@ -13,6 +13,8 @@ import {
   resultRulesSchema,
   mutationSummarySchema,
   submissionSummarySchema,
+  chainSummarySchema,
+  runChainLinkSchema,
   mutationDetailSchema,
   nextCallSchema,
   authoringSummarySchema,
@@ -28,7 +30,7 @@ import {
 export const mcpMutationDetailSchema = mutationDetailSchema
   .default('summary')
   .describe(
-    'summary (default) returns run status, bounded next work, a wait cursor and suggested next call. full includes the workflow definition, execution history and input/output payloads. Read selected values with get_run_result, or inspect an existing run with get_run instead of starting it again.',
+    'summary (default) returns run status, bounded next work, a wait cursor and suggested next call. full includes the workflow definition, execution history and input/output payloads. Read selected values with get_run_result, or inspect an existing run with get_run.',
   );
 
 export { withNextCall } from '@interlock/core';
@@ -62,10 +64,13 @@ const inspectionFields = {
   children: z.array(z.record(z.unknown())).optional(),
 };
 
+const chainField = z.union([runChainLinkSchema, chainSummarySchema]).optional();
+
 export const startResponseSchema = z
   .object({
     ...inspectionFields,
     ...mutationSummarySchema.partial().shape,
+    chain: chainField,
     nextCall: nextCallSchema.optional(),
     costProjection: startCostProjectionSchema
       .optional()
@@ -81,6 +86,7 @@ export const submitResponseSchema = z
   .object({
     ...inspectionFields,
     ...submissionSummarySchema.partial().shape,
+    chain: chainField,
     resultCheck: resultCheckSchema.optional(),
     nextCall: nextCallSchema.optional(),
   })

@@ -48,9 +48,6 @@ import {
   setRunVersionPolicySchema,
   runVersionPreviewSchema,
   runVersionApplySchema,
-  cancelRunSchema,
-  previewRunCancellationSchema,
-  cancelRunTreeSchema,
   InterlockError,
   briefingQuerySchema,
   waitQuerySchema,
@@ -105,6 +102,8 @@ import { launcherRouter } from './launcherRouter.js';
 import { runnersRouter } from './runnerProcedures.js';
 import { evaluationProcedures } from './evaluationProcedures.js';
 import { runReadProcedures } from './runReadProcedures.js';
+import { runControlProcedures } from './runControlProcedures.js';
+import { workMutationProcedures } from './workMutationProcedures.js';
 import { reportRouter, systemReport } from './reportProcedures.js';
 import { id, inputMutation, p, t } from './trpc.js';
 import { boardTypesRouter, boardsRouter } from './boardProcedures.js';
@@ -780,16 +779,7 @@ export const appRouter = t.router({
             startedBy: ctx.principal?.name,
           }),
       ),
-    previewCancellation: p
-      .input(previewRunCancellationSchema)
-      .query(({ ctx, input }) => ctx.engine.previewRunCancellation(input)),
-    cancelTree: p
-      .input(cancelRunTreeSchema)
-      .mutation(({ ctx, input }) => ctx.engine.cancelRunTree(input)),
-    cancel: p
-      .input(cancelRunSchema)
-      .mutation(({ ctx, input }) => ctx.engine.cancel(input.id, input.scope)),
-    retry: p.input(id).mutation(({ ctx, input }) => ctx.engine.retry(input.id)),
+    ...runControlProcedures,
   }),
   pauses: t.router({
     list: p
@@ -818,18 +808,7 @@ export const appRouter = t.router({
     reportUsage: p
       .input(reportUsageSchema)
       .mutation(({ ctx, input }) => ctx.engine.usage.report(input)),
-    submitSummary: p
-      .input(
-        claim.extend({ output: jsonSchema, limit: continuationLimitSchema }),
-      )
-      .mutation(({ ctx, input }) =>
-        ctx.engine.submitSummary(
-          input.workId,
-          input.token,
-          input.output,
-          input.limit,
-        ),
-      ),
+    ...workMutationProcedures,
     summaries: p
       .input(z.object({ runId: z.string().optional() }).default({}))
       .query(({ ctx, input }) => ctx.engine.workSummaries(input.runId)),
@@ -866,16 +845,6 @@ export const appRouter = t.router({
       .input(claim.extend({ output: jsonSchema }))
       .query(({ ctx, input }) =>
         ctx.engine.preflightResult(input.workId, input.token, input.output),
-      ),
-    submit: p
-      .input(claim.extend({ output: jsonSchema }))
-      .mutation(({ ctx, input }) =>
-        ctx.engine.submit(input.workId, input.token, input.output),
-      ),
-    fail: p
-      .input(claim.extend({ error: z.string().min(1) }))
-      .mutation(({ ctx, input }) =>
-        ctx.engine.reportFailure(input.workId, input.token, input.error),
       ),
   }),
   report: reportRouter,

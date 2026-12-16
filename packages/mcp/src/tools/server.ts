@@ -28,9 +28,6 @@ import {
   setRunVersionPolicySchema,
   runVersionPreviewSchema,
   runVersionApplySchema,
-  cancelRunSchema,
-  previewRunCancellationSchema,
-  cancelRunTreeSchema,
   workflowEditsSchema,
   briefingQuerySchema,
   waitQuerySchema,
@@ -75,6 +72,7 @@ import { registerBoardTools } from './boards.js';
 import { registerPauseTools } from './pauses.js';
 import { registerProposalTools } from './proposals.js';
 import { registerMemoryTools } from './memory.js';
+import { registerRunControlTools } from './runControl.js';
 import { workflowBundleSchema } from '@interlock/core/transfer';
 import {
   publishSchemaResources,
@@ -612,12 +610,6 @@ export function createMcpServer(
     (input) => client.runs.find(input),
   );
   tool(
-    'retry_run',
-    'Retry a failed step after inspecting side effects that would repeat. Captures and budgets persist, bindings resolve again, and successful Batch items and Parallel branches are kept. Retry Parallel from the parent run after confirming that any revoked attempts stopped. Uncertain background Scripts need manage_script reconciliation with stopped:true, and Fetch transport failures require a confirmed remote stop before resources are reused. Managed Git trials cannot retry. Ordinary children retry through terminal parents; a failed detached child retries directly; handled failures need recovery in the parent. Completed and cancelled runs cannot retry, and completed dispatch never replays. Missing definitions must be restored first. Comparison retries require capacity and keep observations. An Agent retry resets failure and expiry allowances, not usage or claim gates.',
-    { id: z.string() },
-    (input) => client.runs.retry(input),
-  );
-  tool(
     'manage_run_version',
     'Manage which published version one run uses. Read paged history, policy, revision and blocker; set the policy with expectedRevision; preview a move to a newer published version; or apply it with the exact confirmation and a reason. Reads and previews never mutate. History defaults to 20 and caps at 100, without definitions or payloads. Runs are pinned by default; latest-compatible checks for a move before new executions. Missing nodes, invalid target input or captures, or an active execution block a move. Available and claimed assignments and active Wait, child and group visits finish unchanged, and Parallel branches stay on the version they were invoked with. A changed preview state rejects apply. recapturePrompts defaults to false; true honors target publish pins and otherwise captures current revisions. Budgets, continuity and child lifetimes persist. get_run reads execution versions.',
     {
@@ -772,9 +764,18 @@ export function createMcpServer(
   registerAssignmentTools(tool, client);
   tool(
     'fail_work',
-    'Report a failed assignment attempt. Use manage_work_hold for recoverable blockers. Consumes failureCount against maxAttempts budget. Executors must stop using resources and stop subprocesses before reporting failure. If retry attempts remain, work becomes available with a fresh timeout interval; otherwise exhausted attempts fail the run.',
-    { workId: z.string(), token: z.string(), error: z.string() },
-    (input) => client.work.fail(input),
+    'Report a failed assignment attempt. Use manage_work_hold for recoverable blockers. Consumes failureCount against maxAttempts budget. Executors must stop using resources and stop subprocesses before reporting failure. If retry attempts remain, work becomes available with a fresh timeout interval; otherwise exhausted attempts fail the run. Defaults to detail:"summary" with workId, workRunId, continuation runId, bounded nextWork and nextCall; detail:"full" returns the work-owning run inspection.',
+    {
+      detail: mcpMutationDetailSchema,
+      limit: continuationLimitSchema,
+      workId: z.string(),
+      token: z.string(),
+      error: z.string(),
+    },
+    ({ detail, limit, ...input }) =>
+      detail === 'summary'
+        ? client.work.failSummary({ ...input, limit }).then(withNextCall)
+        : client.work.fail(input),
   );
   tool(
     'manage_script',
@@ -782,23 +783,6 @@ export function createMcpServer(
     { request: scriptOperationSchema },
     ({ request }) => client.runs.script(request),
   );
-  tool(
-    'preview_run_cancellation',
-    'Preview, read-only, which active descendants cancel_run_tree would cancel, following terminal parents and forward chains. includeDetached defaults to false; true crosses detached boundaries. Ancestors and siblings are never included. Returns compact items, total, truncated and nextOffset; limit defaults to 20 and caps at 100, offset defaults to 0. Does not advance work. cancel_run_tree recomputes membership when it runs.',
-    previewRunCancellationSchema.shape,
-    (input) => client.runs.previewCancellation(input),
-  );
-  tool(
-    'cancel_run_tree',
-    'Atomically cancel active descendants, following terminal parents and forward chains. includeDetached defaults to false; true crosses detached boundaries. The required reason is recorded on each cancelled run and event. Terminal outcomes stay as they are. Selected chains cannot roll over or retry. External stops follow the commit; uncertain ownership requires stop reconciliation for the exact attempt. Preview first with preview_run_cancellation. Returns cancelled:{items,total,truncated}; limit (default 20, max 100) bounds only the response.',
-    cancelRunTreeSchema.shape,
-    (input) => client.runs.cancelTree(input),
-  );
-  tool(
-    'cancel_run',
-    'Cancel a queued or admitted run and its ordinary active descendants. scope:"chain" cancels the latest successor from any chain member and prevents rollover and retry. Both stop at detached boundaries; use cancel_run_tree with includeDetached:true to cross them. Timers never resume. Stop background Scripts with manage_script. Revoked claims and resources require exact stopped reconciliation through manage_work_resources; a terminal run is not necessarily quiescent. Trial cleanup also requires update_workflow_comparison cleanup_trial confirmation.',
-    cancelRunSchema.shape,
-    (input) => client.runs.cancel(input),
-  );
+  registerRunControlTools(tool, client);
   return server;
 }

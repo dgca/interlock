@@ -2837,7 +2837,7 @@ it.each(['stdio', 'http'])(
             await call('list_work', { fields: 'full', runId: timerRun.run.id }),
           ).toEqual([]);
           expect(
-            (await call('cancel_run', { id: timerRun.run.id })).run.status,
+            (await call('cancel_run', { id: timerRun.run.id })).runStatus,
           ).toBe('cancelled');
         } else {
           expect(timerState.run.status).toBe('completed');

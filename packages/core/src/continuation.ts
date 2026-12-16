@@ -288,6 +288,36 @@ export const submissionSummarySchema = mutationSummarySchema.extend({
       'Run owning the submitted assignment. May differ from the continuation runId.',
     ),
 });
+export const failureSummarySchema = mutationSummarySchema.extend({
+  workId: z.string(),
+  workRunId: z
+    .string()
+    .describe(
+      'Run owning the failed assignment. May differ from the continuation runId.',
+    ),
+});
+const retriedStepSchema = z.object({
+  nodeId: z.string(),
+  label: z.string().optional(),
+  kind: z.string().optional(),
+  previousExecutionId: z.string().optional(),
+});
+export type RetriedStep = z.infer<typeof retriedStepSchema>;
+export const retrySummarySchema = mutationSummarySchema.extend({
+  retriedStep: retriedStepSchema.optional(),
+});
+export const chainSummarySchema = z.object({
+  id: z.string(),
+  latestRunId: z.string(),
+  latestStatus: mutationSummarySchema.shape.runStatus,
+  runCount: z.number().int().positive(),
+  maxRuns: z.number().int().positive(),
+  cancelledAt: z.string().optional(),
+});
+export const cancelSummarySchema = mutationSummarySchema.extend({
+  scope: z.enum(['run', 'chain']),
+  chainState: chainSummarySchema.optional(),
+});
 
 export const nextCallSchema = z
   .discriminatedUnion('tool', [

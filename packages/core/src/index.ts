@@ -149,6 +149,11 @@ export {
   mutationDetailSchema,
   mutationSummarySchema,
   submissionSummarySchema,
+  failureSummarySchema,
+  retrySummarySchema,
+  chainSummarySchema,
+  cancelSummarySchema,
+  type RetriedStep,
 } from './continuation.js';
 export {
   promptContentSchema,

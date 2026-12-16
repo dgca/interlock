@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   checkAgentResult,
+  continuationLimitSchema,
+  failureSummarySchema,
   InterlockError,
   modelSelectionSchema,
   type Json,
@@ -14,6 +16,7 @@ import {
 import type { Store } from '@interlock/storage';
 import type { Budgets } from './budgets.js';
 import type { ContextContinuityGroups } from './contextContinuity.js';
+import type { Continuation } from './continuation.js';
 import { message, now } from './engineHelpers.js';
 import { ResultProcessingError, type Worker } from './engineTypes.js';
 import type { ExecutorManager } from './executors/manager.js';
@@ -62,6 +65,7 @@ export class WorkClaims {
     private readonly usage: Usage,
     private readonly stalls: Stalls,
     private readonly inspection: RunInspection,
+    private readonly continuation: Continuation,
   ) {}
   claim(workId: string, worker: Worker, leaseSeconds?: number) {
     const modelSelection =
@@ -344,7 +348,7 @@ export class WorkClaims {
     this.store.put('work', work);
     if (reason === 'deadline') this.executors.deadlineRevoked(work);
   }
-  reportFailure(id: string, token: string, error: string) {
+  private failWork(id: string, token: string, error: string) {
     const runId = this.withClaim(id, token, (work) => {
       if (work.status === 'completed')
         throw new InterlockError('Work already completed');
@@ -352,6 +356,21 @@ export class WorkClaims {
       return work.runId;
     });
     this.pump();
-    return this.inspect(runId);
+    return runId;
+  }
+  reportFailure(id: string, token: string, error: string) {
+    return this.inspect(this.failWork(id, token, error));
+  }
+  reportFailureSummary(id: string, token: string, error: string, limit = 20) {
+    const bounded = continuationLimitSchema.parse(limit);
+    const workRunId = this.failWork(id, token, error);
+    return failureSummarySchema.parse({
+      ...this.continuation.summary(
+        this.inspection.lifecycleRunId(workRunId),
+        bounded,
+      ),
+      workId: id,
+      workRunId,
+    });
   }
 }

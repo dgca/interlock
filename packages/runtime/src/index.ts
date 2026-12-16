@@ -167,9 +167,9 @@ export class Engine {
   private readonly scriptControl: BackgroundScriptControl;
   private readonly completion: StepCompletion;
   private readonly creation: RunCreation;
-  private readonly cancellation: RunCancellation;
-  private readonly retries: RunRetry;
-  private readonly claims: WorkClaims;
+  readonly cancellation: RunCancellation;
+  readonly retries: RunRetry;
+  readonly claims: WorkClaims;
   private readonly operationJobs: OperationJobs;
   private readonly childRuns: ChildRuns;
   private readonly agentWork: AgentWork;
@@ -228,7 +228,8 @@ export class Engine {
       event: (run, type, text) => this.event(run, type, text),
       fail: (run, execution, error) => this.fail(run, execution, error),
       withClaim: (id, token, action) => this.withClaim(id, token, action),
-      cancel: (run, reason) => this.cancelOne(run, undefined, reason),
+      cancel: (run, reason) =>
+        this.cancellation.cancelOne(run, undefined, reason),
       paused: (run) => this.pauses.applicable(run.workflowId).length > 0,
     });
     this.continuation = new Continuation(
@@ -532,6 +533,7 @@ export class Engine {
       this.holds,
       this.chains,
       this.inspection,
+      this.continuation,
     );
     this.retries = new RunRetry(
       store,
@@ -544,6 +546,7 @@ export class Engine {
       this.inspection,
       this.versions,
       this.testbench,
+      this.continuation,
     );
     this.claims = new WorkClaims(
       store,
@@ -565,6 +568,7 @@ export class Engine {
       this.usage,
       this.stalls,
       this.inspection,
+      this.continuation,
     );
     this.operationJobs = new OperationJobs(
       store,
@@ -599,7 +603,7 @@ export class Engine {
       (...args) => this.finish(...args),
       (...args) => this.failWorkflow(...args),
       (...args) => this.cancelTree(...args),
-      (run) => this.resumeStep(run),
+      (run) => this.retries.resumeStep(run),
     );
     this.agentWork = new AgentWork(
       store,
@@ -1274,7 +1278,7 @@ export class Engine {
             'work.execution_timed_out',
             `${work.label}: maximum active execution duration reached`,
           );
-          this.releaseFailure(
+          this.claims.releaseFailure(
             work,
             'Maximum active execution duration reached',
             'deadline',
@@ -1288,7 +1292,7 @@ export class Engine {
               attempt: work.attempt,
             },
           ];
-          this.releaseFailure(work, 'Worker lease expired', 'expiry');
+          this.claims.releaseFailure(work, 'Worker lease expired', 'expiry');
         }
       }
       this.toolCalls.tick();
@@ -1554,9 +1558,6 @@ export class Engine {
     this.pump();
     return runId;
   }
-  private releaseFailure(...args: Parameters<WorkClaims['releaseFailure']>) {
-    return this.claims.releaseFailure(...args);
-  }
   reportFailure(id: string, token: string, error: string) {
     return this.claims.reportFailure(id, token, error);
   }
@@ -1571,9 +1572,6 @@ export class Engine {
   private cancelTree(...args: Parameters<RunCancellation['cancelTree']>) {
     return this.cancellation.cancelTree(...args);
   }
-  private cancelOne(...args: Parameters<RunCancellation['cancelOne']>) {
-    return this.cancellation.cancelOne(...args);
-  }
   previewRunCancellation(input: RunCancellationPreview) {
     return this.inspection.previewRunCancellation(input);
   }
@@ -1582,9 +1580,6 @@ export class Engine {
   }
   cancel(id: string, scope: 'run' | 'chain' = 'run') {
     return this.cancellation.cancel(id, scope);
-  }
-  private resumeStep(...args: Parameters<RunRetry['resumeStep']>) {
-    return this.retries.resumeStep(...args);
   }
   retry(id: string) {
     return this.retries.retry(id);
