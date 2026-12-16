@@ -29,6 +29,17 @@ import type { InterlockTools } from './interlockTools.js';
 /** The in-process MCP server name; distinct from a configured Interlock server. */
 const serverName = 'interlock_assignment';
 const ownName = (name: string) => `mcp__${serverName}__${name}`;
+/** Native Claude Code tools allowed when a profile runs in Read only mode. */
+const readOnlyTools = new Set([
+  'Read',
+  'Glob',
+  'Grep',
+  'WebSearch',
+  'WebFetch',
+  'AskUserQuestion',
+  // Synthetic tool used by the Agent SDK for outputFormat: json_schema.
+  'StructuredOutput',
+]);
 
 /**
  * Interlock's tools as an in-process SDK MCP server. Calls run in Interlock
@@ -239,6 +250,9 @@ export const claudeAdapter: HarnessAdapter = {
           },
           canUseTool: async (name, parameters) => {
             taskStarted = true;
+            // StructuredOutput carries the assignment's json_schema result.
+            if (name === 'StructuredOutput')
+              return { behavior: 'allow', updatedInput: parameters };
             // Interlock's own tools, confirmed attached, never ask: the
             // workflow's author granted the tool steps they run.
             if (ownTools.has(name))
@@ -250,14 +264,7 @@ export const claudeAdapter: HarnessAdapter = {
               };
             if (
               input.profile.permissions === 'read-only' &&
-              ![
-                'Read',
-                'Glob',
-                'Grep',
-                'WebSearch',
-                'WebFetch',
-                'AskUserQuestion',
-              ].includes(name)
+              !readOnlyTools.has(name)
             )
               return {
                 behavior: 'deny',
@@ -312,14 +319,7 @@ export const claudeAdapter: HarnessAdapter = {
                     {
                       hooks: [
                         async (event: any) =>
-                          [
-                            'Read',
-                            'Glob',
-                            'Grep',
-                            'WebSearch',
-                            'WebFetch',
-                            'AskUserQuestion',
-                          ].includes(event.tool_name)
+                          readOnlyTools.has(event.tool_name)
                             ? {}
                             : {
                                 hookSpecificOutput: {

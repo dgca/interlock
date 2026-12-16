@@ -221,6 +221,11 @@ export function policyRequests(
     };
     return { request };
   };
+  if (record.profile.permissions === 'read-only')
+    return skip(
+      'unavailable',
+      'A permission policy applies only under Standard permissions; Read only is unchanged',
+    );
   if (engine.scriptApprovals.pendingPolicy(run.workflowId, definition))
     return skip(
       'awaiting_approval',

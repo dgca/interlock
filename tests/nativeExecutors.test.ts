@@ -242,7 +242,7 @@ it.each([
 ])(
   'handles Codex %s with complete, scoped approval details',
   async (model) => {
-    const requests: any[] = [];
+    const requests: Array<{ detail?: string }> = [];
     const result = await codexAdapter.run({
       command,
       cwd: process.cwd(),
@@ -348,7 +348,7 @@ it.each(
   'maps $adapter.id $permissions into native controls',
   async ({ adapter, permissions }) => {
     const mode = permissions ?? 'standard';
-    const requests: any[] = [];
+    const requests: unknown[] = [];
     const result = await adapter.run({
       command,
       cwd: process.cwd(),
@@ -380,6 +380,50 @@ it.each(
   },
   15000,
 );
+
+it('allows Claude Code StructuredOutput while denying Bash in read-only mode', async () => {
+  const requests: unknown[] = [];
+  const result = await claudeAdapter.run({
+    command,
+    cwd: process.cwd(),
+    work: {
+      ...work,
+      outputSchema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          bashHookDenied: { type: 'boolean' },
+          bashCanUseDenied: { type: 'boolean' },
+          structuredHookAllowed: { type: 'boolean' },
+          structuredCanUseAllowed: { type: 'boolean' },
+        },
+        required: ['ok'],
+      },
+    },
+    profile: executorProfileSchema.parse({
+      id: 'claude-code',
+      harness: 'claude-code',
+      name: 'Claude Code',
+      permissions: 'read-only',
+      model: 'read-only-structured-output',
+    }),
+    signal: new AbortController().signal,
+    onSession: () => {},
+    onProgress: () => {},
+    request: (request) => {
+      requests.push(request);
+      return Promise.resolve({ allow: true });
+    },
+  });
+  expect(requests).toHaveLength(0);
+  expect(result.output).toEqual({
+    ok: true,
+    bashHookDenied: true,
+    bashCanUseDenied: true,
+    structuredHookAllowed: true,
+    structuredCanUseAllowed: true,
+  });
+}, 15000);
 
 it.each([claudeAdapter, codexAdapter])(
   'passes explicit effort through $id native protocol',
