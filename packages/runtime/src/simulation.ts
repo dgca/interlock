@@ -489,8 +489,9 @@ export class Simulations {
             throw new InterlockError(
               `${run.error ? run.error.slice(0, 256) + '. ' : ''}${fixtures.length - used.size} unused fixtures starting at index ${first()}`,
             );
+          const expectedStatus = r.capture.case.expectedStatus ?? 'completed';
           r.state =
-            run.status === 'completed' &&
+            run.status === expectedStatus &&
             r.checks.every((c) => c.status === 'pass')
               ? 'passed'
               : 'failed';

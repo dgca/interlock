@@ -764,16 +764,53 @@ export function NodeInspector({
         )}
         {node.kind === 'exit' && (
           <NodeSection name="work">
+            <NativeSelect
+              mb="md"
+              label="Outcome"
+              value={node.outcome ?? 'completed'}
+              disabled={!!node.continueAsNew}
+              data={[
+                { value: 'completed', label: 'Completed' },
+                { value: 'failed', label: 'Failed' },
+              ]}
+              onChange={(e) => {
+                const failed = e.currentTarget.value === 'failed';
+                patch({
+                  outcome: failed ? 'failed' : undefined,
+                  error: failed ? node.error : undefined,
+                  continueAsNew: failed ? undefined : node.continueAsNew,
+                });
+              }}
+            />
+            {node.outcome === 'failed' && (
+              <TextInput
+                mb="md"
+                label="Failure message"
+                placeholder={node.label || 'Workflow failed'}
+                description="Shown in Runs and alerts; keeps the workflow result and failed-run worktree."
+                value={node.error ?? ''}
+                onChange={(e) =>
+                  patch({
+                    error: e.currentTarget.value.trim()
+                      ? e.currentTarget.value
+                      : undefined,
+                  })
+                }
+              />
+            )}
             <Switch
               mb="md"
               label="Continue as new"
               checked={!!node.continueAsNew}
+              disabled={node.outcome === 'failed'}
               description="Start a standalone successor with this checkpoint, the same version and captured prompts. Budgets count the whole chain."
               onChange={(e) =>
                 patch({
                   continueAsNew: e.currentTarget.checked
                     ? { maxRuns: 100 }
                     : undefined,
+                  outcome: e.currentTarget.checked ? undefined : node.outcome,
+                  error: e.currentTarget.checked ? undefined : node.error,
                 })
               }
             />
@@ -809,7 +846,9 @@ export function NodeInspector({
                 ? 'Entry passes the workflow input through unchanged. This contract is shared with Workflow settings.'
                 : node.continueAsNew
                   ? 'This checkpoint must match the workflow input contract. A continuing Exit does not produce a final workflow result.'
-                  : 'Exit returns the workflow output unchanged. This contract is shared with Workflow settings.'}
+                  : node.outcome === 'failed'
+                    ? 'This Exit ends the run as failed while returning the workflow output unchanged. This contract is shared with Workflow settings.'
+                    : 'Exit returns the workflow output unchanged. This contract is shared with Workflow settings.'}
             </p>
             <ContractEditor
               label={

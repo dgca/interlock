@@ -95,6 +95,7 @@ export class RunRetry {
     const execution = run.executions.at(-1);
     run.status = 'running';
     run.error = undefined;
+    run.output = undefined;
     if (!execution) {
       this.save(run);
       return;

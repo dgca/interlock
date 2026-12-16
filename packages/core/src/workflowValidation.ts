@@ -109,8 +109,18 @@ export function validateDefinition(input: unknown): WorkflowDefinition {
         `${node.label}: saved prompt IDs must be unique`,
       );
   for (const node of d.nodes) {
-    if (node.kind === 'exit' && node.continueAsNew && node.batchId)
-      throw new InterlockError('Continue as new is unavailable inside a Batch');
+    if (node.kind === 'exit') {
+      if (node.continueAsNew && node.batchId)
+        throw new InterlockError(
+          'Continue as new is unavailable inside a Batch',
+        );
+      if (node.outcome === 'failed' && node.continueAsNew)
+        throw new InterlockError('A failing Exit cannot continue as new');
+      if (node.error && node.outcome !== 'failed')
+        throw new InterlockError(
+          `${node.label}: failure message applies only when Exit outcome is failed`,
+        );
+    }
     if (node.kind !== 'agent') continue;
     if (node.executorMode === 'harness' && !node.executor)
       throw new InterlockError(

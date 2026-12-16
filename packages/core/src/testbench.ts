@@ -73,6 +73,7 @@ export const testCaseSchema = z
     input: z.lazy(() => jsonSchema).optional(),
     sourceRunId: id.optional(),
     fixtures: z.array(simulationFixtureSchema).max(1000).optional(),
+    expectedStatus: z.enum(['completed', 'failed']).optional(),
     assertions: z.array(testAssertionSchema).max(50).default([]),
     qualityGuidance: z.string().max(4000).default(''),
   })
@@ -458,10 +459,15 @@ export function evaluateAssertions(
         execution.kind === 'fetch' ||
         execution.kind === 'workflow') &&
       execution.port === 'failed';
+    const failedExit =
+      execution?.kind === 'exit' &&
+      execution.status === 'failed' &&
+      Object.hasOwn(execution, 'output');
     if (
       execution &&
       execution.status !== 'completed' &&
-      !(a.kind === 'route' && routedFailure)
+      !(a.kind === 'route' && routedFailure) &&
+      !(a.kind === 'output' && failedExit)
     )
       return result('unknown', `Node visit is ${execution.status}`);
     if (a.kind === 'route') {

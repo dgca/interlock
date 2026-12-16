@@ -1387,16 +1387,18 @@ export function RunInspector({
                 </div>
               ))}
             </details>
-            {run.status === 'completed' && !run.chain?.nextRunId && (
-              <section id="workflow-result" className={styles.result}>
-                <h3>Workflow result</h3>
-                {typeof run.output === 'string' ? (
-                  <pre>{run.output}</pre>
-                ) : (
-                  <JsonEditor label="Output" value={run.output} />
-                )}
-              </section>
-            )}
+            {(run.status === 'completed' ||
+              (run.status === 'failed' && run.output !== undefined)) &&
+              !run.chain?.nextRunId && (
+                <section id="workflow-result" className={styles.result}>
+                  <h3>Workflow result</h3>
+                  {typeof run.output === 'string' ? (
+                    <pre>{run.output}</pre>
+                  ) : (
+                    <JsonEditor label="Output" value={run.output} />
+                  )}
+                </section>
+              )}
           </div>
           <RunUsage id={id} />
         </section>

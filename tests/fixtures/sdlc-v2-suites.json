@@ -1262,8 +1262,15 @@
             "nodeId": "publishPr",
             "visit": 1,
             "port": "fallback"
+          },
+          {
+            "kind": "route",
+            "nodeId": "result",
+            "visit": 1,
+            "port": "blocked"
           }
-        ]
+        ],
+        "expectedStatus": "failed"
       },
       {
         "id": "pr-fallback-push-rejected",
@@ -1632,8 +1639,15 @@
             "nodeId": "publishPr",
             "visit": 1,
             "port": "done"
+          },
+          {
+            "kind": "route",
+            "nodeId": "result",
+            "visit": 1,
+            "port": "blocked"
           }
-        ]
+        ],
+        "expectedStatus": "failed"
       },
       {
         "id": "pr-blocked-base-branch",
@@ -1813,8 +1827,15 @@
             "nodeId": "publishPr",
             "visit": 1,
             "port": "done"
+          },
+          {
+            "kind": "route",
+            "nodeId": "result",
+            "visit": 1,
+            "port": "blocked"
           }
-        ]
+        ],
+        "expectedStatus": "failed"
       },
       {
         "id": "replan-then-plan-review-blocked",

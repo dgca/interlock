@@ -66,13 +66,13 @@ Review rounds and question rounds share one checkpoint, **Continue past the limi
 
 `outcome` says what was delivered and `verification` what was proven:
 
-| Field                      | Values                                                                                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `outcome`                  | `local_complete`, `pr_created`, `delivery_blocked` (a pull request was requested but not opened) or `stopped`.                              |
-| `verification`             | `passed` when the reviewed commit passed review, `incomplete` when the change stopped first.                                                |
-| `branch`, `reviewedCommit` | Where the reviewed change is.                                                                                                               |
-| `prUrl`                    | The pull request, or `null`.                                                                                                                |
-| `limitations`              | Minor findings left open, missing checks, "The pull request's own CI had not finished when this workflow ended.", and the reviewer's notes. |
+| Field                      | Values                                                                                                                                       |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `outcome`                  | `local_complete`, `pr_created`, `delivery_blocked` (ends the run as `failed` when a pull request was requested but not opened) or `stopped`. |
+| `verification`             | `passed` when the reviewed commit passed review, `incomplete` when the change stopped first.                                                 |
+| `branch`, `reviewedCommit` | Where the reviewed change is.                                                                                                                |
+| `prUrl`                    | The pull request, or `null`.                                                                                                                 |
+| `limitations`              | Minor findings left open, missing checks, "The pull request's own CI had not finished when this workflow ended.", and the reviewer's notes.  |
 
 ## Open the pull request
 
@@ -99,7 +99,7 @@ The Script hands delivery to the agent in these cases:
 
 ### When delivery is blocked
 
-These end with `outcome: "delivery_blocked"` and the reason in `limitations`. Nothing is pushed, and the agent does not take over:
+These route to the **Delivery blocked** Exit (`outcome: "failed"`), so the run ends as `failed` in **Runs**, keeps its structured output (`outcome: "delivery_blocked"` and the reason in `limitations`), and keeps its worktree when worktree retention is set to keep on failure. Nothing is pushed, and the agent does not take over:
 
 - The branch is the pull request's base branch, the remote's default branch, or, without a worktree of its own or its caller's, the branch the run started on.
 - The remote's URL or push URL changed after the run started. Setup records them before any agent runs.

@@ -40,7 +40,10 @@ export class EventTriggers {
         if (
           !version ||
           !version.definition.nodes.some(
-            (n) => n.kind === 'exit' && n.id === config.exitNodeId,
+            (n) =>
+              n.kind === 'exit' &&
+              n.id === config.exitNodeId &&
+              n.outcome !== 'failed',
           )
         )
           throw new InterlockError(

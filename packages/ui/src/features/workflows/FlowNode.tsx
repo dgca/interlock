@@ -279,7 +279,9 @@ function FlowNodeBody({ data, selected }: NodeProps<CanvasNode>) {
                   : n.kind === 'exit'
                     ? n.continueAsNew
                       ? `Continue as new · ${n.continueAsNew.maxRuns} run limit`
-                      : 'Return workflow result'
+                      : n.outcome === 'failed'
+                        ? 'End run as failed'
+                        : 'Return workflow result'
                     : undefined;
   const progressClass = data.progress
     ? styles[`run_${data.progress.state}`]
