@@ -508,6 +508,7 @@ export class ExecutorManager {
     const failed = this.errors.handler;
     for (const [workId, session] of this.launchedWork.entries()) {
       const current = this.engine.store.get<WorkRequest>('work', workId);
+      if (this.launcher.releaseEndedSession(session, current)) continue;
       const run = this.engine.store.get<import('@interlock/core').Run>(
         'runs',
         session.runId,

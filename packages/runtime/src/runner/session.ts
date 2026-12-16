@@ -426,7 +426,6 @@ export function sleepAbortable(
       resolvePromise();
     };
     const timer = setTimeout(done, ms);
-    timer.unref?.();
     signal?.addEventListener('abort', done, { once: true });
   });
 }

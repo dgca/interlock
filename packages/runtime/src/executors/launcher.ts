@@ -4,11 +4,9 @@ import type {
   ManagedExecution,
   RecoveryEvent,
   Run,
-  TranscriptEvent,
   WorkRequest,
 } from '@interlock/core';
 import type { Engine } from '../index.js';
-import type { SchedulerErrors } from '../log.js';
 import { errorText } from './configuration.js';
 import { HarnessCleanupError, HarnessRequestError } from './contracts.js';
 import {
@@ -25,67 +23,15 @@ import {
   pullStatus,
   runnerLaunchExtras,
 } from './pullLaunchers.js';
+import {
+  releaseEndedLauncherSession,
+  type ClaimTicket,
+  type LauncherHost,
+  type LauncherSession,
+  type LauncherState,
+} from './launcherSession.js';
 
-export interface LauncherSession {
-  idempotencyKey: string;
-  workId: string;
-  runId: string;
-  profile: ExecutorProfile;
-  claimTicket: string;
-  sessionId: string;
-  sessionName?: string;
-  resumeCommand?: string;
-  deepLink?: string;
-  cwd: string;
-  /** `unknown`: a pull client did not answer, so recovery must not assume idle. */
-  status: 'working' | 'idle' | 'needs_attention' | 'ended' | 'unknown';
-  launchedAt: string;
-  lastStatusAt: number;
-  archived: boolean;
-  cleanupFailed?: boolean;
-}
-
-export interface ClaimTicket {
-  ticket: string;
-  workId: string;
-  runId: string;
-  profileId: string;
-  idempotencyKey: string;
-  issuedAt: string;
-  used: boolean;
-}
-
-/** Launch state the manager owns and reads; the supervisor updates it in place. */
-export interface LauncherState {
-  claimTickets: Map<string, ClaimTicket>;
-  launchedWork: Map<string, LauncherSession>;
-  launchIdempotency: Map<string, LauncherSession>;
-  launcherStops: Map<string, Promise<void>>;
-  launcherCommands: Map<string, Map<string, Promise<string>>>;
-  customCommands: Set<{ abort: AbortController; done: Promise<string> }>;
-}
-
-/** Supervision operations the launcher shares with native executions. */
-export interface LauncherHost {
-  readonly errors: SchedulerErrors;
-  stopped(): boolean;
-  mcpUrl(): string | undefined;
-  publicMcpUrl(): string | undefined;
-  apiToken(): string | undefined;
-  latest(workId: string): ManagedExecution | undefined;
-  write(record: ManagedExecution): void;
-  log(record: ManagedExecution, message: string): void;
-  interrupted(record: ManagedExecution, reason: string): void;
-  recordRecoveryEvent(record: ManagedExecution, event: RecoveryEvent): void;
-  resolveSessionName(work: WorkRequest, profile: ExecutorProfile): string;
-  stopExecution(executionId: string): unknown;
-  schedule(): void;
-  appendTranscript(
-    profileId: string,
-    workId: string,
-    events: TranscriptEvent[],
-  ): number;
-}
+export type { ClaimTicket, LauncherHost, LauncherSession, LauncherState };
 
 /** Delegated launcher sessions: launch, status polling, idle recovery, messages, archive and stop. */
 export class LauncherSupervisor {
@@ -445,6 +391,13 @@ export class LauncherSupervisor {
     ) {
       session.status = newStatus as
         'working' | 'idle' | 'needs_attention' | 'ended';
+      if (newStatus === 'ended') {
+        const current = this.engine.store.get<WorkRequest>(
+          'work',
+          session.workId,
+        );
+        if (this.releaseEndedSession(session, current, true)) return;
+      }
       const record = this.latest(session.workId);
       if (record) {
         if (newStatus === 'ended' && record.state === 'running') {
@@ -456,6 +409,19 @@ export class LauncherSupervisor {
         }
       }
     }
+  }
+  releaseEndedSession(
+    session: LauncherSession,
+    current?: WorkRequest,
+    schedule = false,
+  ): boolean {
+    return releaseEndedLauncherSession(
+      { claimTickets: this.claimTickets, launchedWork: this.launchedWork },
+      this.host,
+      session,
+      current,
+      schedule,
+    );
   }
   async recoverIdleLauncher(session: LauncherSession, captured: WorkRequest) {
     if (this.stopped || this.idleRecovering.has(captured.id)) return;
