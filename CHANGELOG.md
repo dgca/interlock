@@ -1,5 +1,40 @@
 # @type_of/interlock
 
+## 0.3.2
+
+### Patch Changes
+
+- 1c35bf3: Allow setting `permissions` (`read-only`, `standard`, or `full-access`) on individual Agent steps so a single workflow can mix read-only and write-capable managed steps without splitting into separate child workflows.
+- 2821916: Improve approval and plan gate request screens and SDLC plan gate wording:
+
+  - Label Runs and Board links for script, workspace hook, and permission policy approvals as **Review request** instead of **Review recovery**.
+  - Title and subtitle the Request page with the actual run requesting attention (noting the parent run when it belongs to a child workflow).
+  - Show permission policy approvals as structured sections listing allowed actions, managed worktree settings, and each workspace hook's exact command, with a title that names what is being approved.
+  - Render human-input Markdown evidence and context cleanly, preserve line breaks in multi-line questions, shorten 64-character SHA-256 revision hashes to `Rev <8 chars>` with a copy control, and place the answer controls beside the evidence on desktop (and before it on narrow screens).
+  - Update the SDLC v2 starter's plan gate to emit a concise question with structured Markdown open decisions and avoid repeating open decisions in `plan.md`.
+  - Display sign-in recovery copy (`Sign in to continue` / `Continue step`) and hide **Stop agent** for ended harness sign-in holds.
+
+- 4c90670: Fix `"Script approval request not found"` shown after approving a permission policy or workspace hook on a run's entry step by preserving the approved content hash on the entry execution for request readback, and advance multi-hook entry holds cleanly after approving the first hook.
+- 2fdadf8: Add an optional `outcome: "failed"` mode (and optional `error` message) on Exit nodes so workflows can end a run as failed while keeping its validated output and failed-run worktree, and route blocked deliveries in the SDLC starter to a failing **Delivery blocked** Exit.
+- 508def2: Pause managed Claude Code, Codex, and Pi steps in a person-facing `credentials` hold (`"Sign in to <harness>"`) without spending a failure attempt when a native harness reports an authentication or sign-in failure, and report auth-held steps and sign-in probe failures in `doctor`.
+- 8ea158e: Return bounded continuation summaries by default from MCP `retry_run`, `cancel_run`, and `fail_work` (`detail: "summary"`, with `detail: "full"` available for full run inspection), including `retriedStep` on retries and `chainState` on chain cancellations.
+- 6948080: Allow Claude Code's internal `StructuredOutput` tool in Read only mode so Read only sessions with a result schema return their structured assignment result instead of failing. Report workflow permission policies as `unavailable` under Read only permissions to make explicit that a permission policy never widens Read only.
+- b858006: Allow failed runs to move to a fixed published workflow version before retrying:
+
+  - `manage_run_version` (`preview`, `apply`, and `policy`), `interlock run-version`, and the **Run version** dialog now support failed runs (including failed child runs before retrying their parent), validating the failed step's original input against the target version and preserving earlier execution versions.
+  - Retrying a failed run with `versionPolicy: "latest-compatible"` also automatically upgrades to the latest compatible version before re-running the failed step.
+  - Failed runs whose failure was already handled by a parent's Failed route, or whose failed Batch/Parallel/Workflow step already dispatched children, remain blocked from moving versions; completed and cancelled runs stay read-only.
+
+- d760520: Add a `routine` setting (**Mark runs as routine**) on schedule and event triggers so completed runs from polling or routine automations are hidden from the main **Runs** view by default (with a **Show routine** toggle), while failed runs, runs needing attention, and the workflow's own **Runs** tab always stay visible.
+- 444efb6: Fit Script automatic retry classification to script output and add `retryExitCodes`:
+
+  - Added optional `retryExitCodes` (1–255, up to 32 entries) on Script `transientRetry` so authors can explicitly retry specific tool exit codes (such as `curl` exit 28) in every `retryOn` mode, along with a **Retry exit codes** field in the Script editor's Execution settings.
+  - Replaced the shared model-provider failure pattern list for Script nodes with a Script-specific bottom-up line classifier that matches concrete network, HTTP 408/429/5xx, and lock contention errors as transient and HTTP 400/401/403 as permanent, dropping bare-word and model-provider-only matches while leaving Agent retry classification unchanged.
+
+- 7704709: Show named harness profiles created over the CLI or MCP on **AI Settings → Harnesses** with their backing harness, configuration ID, default model, enabled toggle, and editable defaults.
+- ff7064a: Support run budgets for unattended starts: accept `budget` on `POST /api/runs`, allow schedule and event triggers to set `config.budget`, allow workflows to declare `defaultBudget`, and allow the GitHub issue intake starter to forward optional `targetBudget`.
+- 3c2bd32: Warn when a run's cost budget does not cover unpriced usage or configured unpriced models (across budget reads/writes, MCP, CLI, and the Run Inspector UI), add a price-independent `totalTokens` budget limit, and add `interlock prices set-model` / `remove-model` CLI commands for updating individual model prices.
+
 ## 0.3.1
 
 ### Patch Changes
