@@ -519,3 +519,48 @@ it('advances multi-hook entry holds and keeps approved workspace hook requests r
     script: { command: 'echo cleanup' },
   });
 });
+
+it('keeps an approved entry policy readable after the run advances to a newer version', async () => {
+  const { engine, person, agent } = setup();
+  const created = await agent.workflows.create({
+    name: 'Version move policy readback',
+    definition: {
+      ...blankDefinition(),
+      permissionPolicy: {
+        allow: [{ kind: 'command', pattern: 'git status' }],
+      },
+    },
+  });
+  engine.publish(created.id);
+  const run = engine.start(created.id, {}, undefined, undefined, {
+    versionPolicy: 'latest-compatible',
+  }).run;
+  await vi.waitFor(() =>
+    expect(latest(engine, run.id)).toMatchObject({
+      kind: 'entry',
+      scriptApproval: { hash: expect.any(String) as string },
+    }),
+  );
+  const held = latest(engine, run.id);
+  const [request] = engine.requests.current();
+
+  // Publish v2 without the permission policy while v1's entry is still held.
+  await person.workflows.update({
+    id: created.id,
+    draft: blankDefinition(),
+    draftRevision: engine.workflow(created.id).draftRevision,
+  });
+  engine.publish(created.id);
+
+  // Approving releases v1's entry step and latest-compatible advances run.version to 2.
+  await person.scripts.approve({ runId: run.id, executionId: held.id });
+  await vi.waitFor(() => expect(engine.run(run.id).version).toBe(2));
+
+  // Reading the v1 approval request still resolves against execution.version (1).
+  expect(await person.requests.get(request.target)).toMatchObject({
+    kind: 'scriptApproval',
+    state: 'accepted',
+    question: 'Approve permission policy',
+    script: { language: 'permission-policy' },
+  });
+});
