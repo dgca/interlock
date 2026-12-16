@@ -351,8 +351,9 @@ export function scheduleInput(
 const triggerBudgetDiscoverySchema = z
   .record(z.unknown())
   .optional()
+  .pipe(budgetPolicySchema.optional())
   .describe(
-    'Optional run budget policy (same shape as set_run_budget.budget).',
+    'Optional run budget policy: {scope:"run"|"lifecycle"|"tree", unknownUsage?:"allow"|"block", limits:{claims?, inputTokens?, outputTokens?, cost?}} (omit to clear on update).',
   );
 const triggerConfigDiscoverySchema = z.union([
   scheduleConfigSchema

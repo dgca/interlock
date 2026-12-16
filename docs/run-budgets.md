@@ -39,9 +39,9 @@ This run may make 20 Agent claims, use 500,000 input and 100,000 output tokens, 
 
 MCP `start_run` and the HTTP API (`POST /api/runs`) accept the same `budget` and install it together with the start.
 
-To protect unattended runs, you can also declare a default budget in two places:
+To protect unattended runs, you can also configure budgets in three places:
 
-- **Workflow `defaultBudget`**: set `defaultBudget` on a workflow definition (for example through `edit_workflow` `set_settings` or raw JSON). Every top-level run started for that published version installs `defaultBudget` automatically unless the caller or trigger supplies an explicit `budget`.
+- **Workflow `defaultBudget`**: set `defaultBudget` on a workflow definition (for example through `edit_workflow` `update_settings` or raw JSON). Every top-level run started for that published version installs `defaultBudget` automatically unless the caller or trigger supplies an explicit `budget`.
 - **Trigger `config.budget`**: set `budget` on a schedule or event trigger (`manage_workflow_triggers` or `interlock triggers manage`). Every run that trigger starts installs that budget, overriding any workflow `defaultBudget`.
 - **GitHub issue intake starter**: pass optional `targetBudget` in the starter's input to forward `budget` on each `POST /api/runs` call it makes.
 

@@ -1,13 +1,16 @@
 import { createServer } from 'node:http';
 import { serve } from '@hono/node-server';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   applyWorkflowEdits,
   blankDefinition,
   compareWorkflow,
+  scheduleManageInputSchema,
   type BudgetPolicy,
 } from '@interlock/core';
-import { wideningChanges } from '../packages/core/src/proposalRisks';
+import { wideningChanges } from '@interlock/core/proposals';
 import { Store } from '@interlock/storage';
 import { Engine } from '@interlock/runtime';
 import { createApp } from '../packages/server/src/app';
@@ -142,6 +145,10 @@ describe('budgets for HTTP API, triggers, workflows, and intake starter (#558)',
       { op: 'update_settings', set: { defaultBudget: claimBudget(10) } },
     ]).definition!;
     expect(edited.defaultBudget).toEqual(claimBudget(10));
+    const cleared = applyWorkflowEdits(edited, [
+      { op: 'update_settings', unset: ['defaultBudget'] },
+    ]).definition!;
+    expect(cleared.defaultBudget).toBeUndefined();
     expect(
       compareWorkflow(edited, def).workflow.some(
         (s) => s.title === 'Default run budget',
@@ -150,6 +157,54 @@ describe('budgets for HTTP API, triggers, workflows, and intake starter (#558)',
     expect(
       wideningChanges(def, edited).some((c) => c.field === 'defaultBudget'),
     ).toBe(true);
+
+    // MCP author profile keeps a self-contained config.budget description and
+    // scheduleManageInputSchema.safeParse rejects malformed budgets cleanly.
+    const mcpClient = new Client({ name: 'author-check', version: '1' });
+    await mcpClient.connect(
+      new StreamableHTTPClientTransport(new URL(`${url}/mcp/author`)),
+    );
+    cleanups.push(() => mcpClient.close());
+    const triggerTool = (await mcpClient.listTools()).tools.find(
+      (t) => t.name === 'manage_workflow_triggers',
+    );
+    expect(triggerTool).toBeTruthy();
+    const requestProps = (
+      triggerTool!.inputSchema as {
+        properties?: {
+          request?: {
+            properties?: {
+              config?: {
+                anyOf?: {
+                  properties?: {
+                    budget?: { description?: string; $ref?: string };
+                  };
+                }[];
+              };
+            };
+          };
+        };
+      }
+    ).properties?.request?.properties?.config?.anyOf;
+    expect(requestProps?.length).toBeGreaterThanOrEqual(2);
+    expect(requestProps?.[0]?.properties?.budget?.description).toContain(
+      'scope',
+    );
+    expect(
+      requestProps?.[1]?.properties?.budget?.description ??
+        requestProps?.[1]?.properties?.budget?.$ref,
+    ).toBeTruthy();
+    const invalidParse = scheduleManageInputSchema.safeParse({
+      action: 'create',
+      workflowId: wf.id,
+      config: {
+        kind: 'schedule',
+        name: 'Bad budget',
+        timing: { type: 'interval', intervalMs: 60_000 },
+        budget: { scope: 'run', limits: {} },
+      },
+    });
+    expect(invalidParse.success).toBe(false);
 
     // Direct start without explicit budget inherits workflow defaultBudget.
     const inherited = engine.start(wf.id, {});
@@ -192,7 +247,8 @@ describe('budgets for HTTP API, triggers, workflows, and intake starter (#558)',
     const target = engine.create('Scheduled target', '', targetDef);
     engine.publish(target.id);
 
-    // 1. Schedule trigger with explicit budget overrides workflow defaultBudget.
+    // 1. Schedule trigger with explicit budget overrides workflow defaultBudget;
+    //    a second schedule trigger with no explicit budget inherits defaultBudget.
     const createdSchedule = engine.triggers.mutate({
       action: 'create',
       workflowId: target.id,
@@ -208,6 +264,20 @@ describe('budgets for HTTP API, triggers, workflows, and intake starter (#558)',
       id: createdSchedule.id,
       expectedRevision: createdSchedule.revision,
     }).trigger!;
+    const createdInheritedSchedule = engine.triggers.mutate({
+      action: 'create',
+      workflowId: target.id,
+      config: {
+        kind: 'schedule',
+        name: 'Inherited schedule',
+        timing: { type: 'interval', intervalMs: 60_000 },
+      },
+    }).trigger!;
+    const inheritedSchedule = engine.triggers.mutate({
+      action: 'enable',
+      id: createdInheritedSchedule.id,
+      expectedRevision: createdInheritedSchedule.revision,
+    }).trigger!;
     const storedSchedule = store.get<{ nextFireAt: string }>(
       'workflowTriggers',
       schedule.id,
@@ -222,6 +292,13 @@ describe('budgets for HTTP API, triggers, workflows, and intake starter (#558)',
       claimBudget(0),
     );
     expect(engine.projectRun(scheduledRuns[0].id).waiting?.kind).toBe('budget');
+    const inheritedScheduledRuns = store
+      .runs()
+      .filter((r) => r.schedule?.triggerId === inheritedSchedule.id);
+    expect(inheritedScheduledRuns).toHaveLength(1);
+    expect(engine.budgets.read(inheritedScheduledRuns[0].id).budget).toEqual(
+      claimBudget(3),
+    );
 
     // 2. Event trigger with no explicit budget inherits workflow defaultBudget;
     //    a second event trigger with explicit budget overrides it.
