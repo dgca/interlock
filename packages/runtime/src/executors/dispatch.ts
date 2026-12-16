@@ -21,6 +21,7 @@ import {
   type Session,
 } from './supervision.js';
 import { HarnessCleanupError, type HarnessAdapter } from './contracts.js';
+import { isRunnerCwdRejection } from '../runner/cwd.js';
 import { evaluateCommandOrUrlTemplate, sanitizeDeepLink } from './templates.js';
 
 /** Dispatch state the manager owns and reads; dispatch updates it in place. */
@@ -324,16 +325,20 @@ export class ExecutorDispatch {
             if (
               configured.transport === 'pull' &&
               configured.runner &&
-              /outside runner root/i.test(errorMsg)
+              isRunnerCwdRejection(errorMsg)
             ) {
               const latestWork = this.engine.store.get<WorkRequest>(
                 'work',
                 offered.id,
               );
-              if (latestWork && latestWork.status === 'available') {
+              if (
+                latestWork &&
+                latestWork.status === 'available' &&
+                latestWork.attempt === offered.attempt
+              ) {
                 latestWork.cwdBlocked = {
                   reason: `Managed executor "${configured.id}": ${errorMsg}`,
-                  path: cwd,
+                  ...(cwd ? { path: cwd } : {}),
                 };
                 this.engine.store.put('work', latestWork);
               }

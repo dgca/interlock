@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
@@ -189,7 +189,7 @@ describe('sleepAbortable keepalive', () => {
         console.log(JSON.stringify({ elapsed: Date.now() - started, completed: true }));
         `,
       ],
-      { cwd: process.cwd(), encoding: 'utf8' },
+      { cwd: process.cwd(), encoding: 'utf8', timeout: 10_000 },
     );
     const parsed = JSON.parse(out.trim()) as {
       elapsed: number;
@@ -275,19 +275,35 @@ describe('remote runner recovery and containment', () => {
     expect(workAfterExpiry.status).toBe('available');
     expect(workAfterExpiry.attempt).toBe(1);
 
-    // Restart runner 2; force the status poll for the old session so it confirms ended
-    // and triggers relaunch of attempt 2.
+    // Restart runner 2 and wait until it has established a fresh poll before
+    // forcing the status check (ensures runner 1's aborted socket has closed).
+    let runner2Polled!: () => void;
+    const runner2Ready = new Promise<void>((resolve) => {
+      runner2Polled = resolve;
+    });
     const runner2 = new RemoteRunner({
       configPath,
       adapters: [adapter],
       pollWaitMs: 250,
       retryDelayMs: 50,
+      fetchImpl: (inputUrl, init) => {
+        const target =
+          typeof inputUrl === 'string'
+            ? inputUrl
+            : inputUrl instanceof URL
+              ? inputUrl.toString()
+              : inputUrl.url;
+        if (target.endsWith('/poll')) runner2Polled();
+        return fetch(inputUrl, init);
+      },
     });
     const runner2Done = runner2.start();
     cleanups.push(async () => {
       await runner2.stop();
       await runner2Done;
     });
+    await runner2Ready;
+    await new Promise((resolve) => setTimeout(resolve, 25));
     const executorsInternal = srv.engine.executors as unknown as {
       launchedWork: Map<string, { lastStatusAt: number }>;
       checkJobs(): void;
@@ -370,17 +386,33 @@ describe('remote runner recovery and containment', () => {
     await runner1Done;
 
     // Restart runner 2 BEFORE lease expires, and confirm status=ended while still claimed.
+    let runner2Polled!: () => void;
+    const runner2Ready = new Promise<void>((resolve) => {
+      runner2Polled = resolve;
+    });
     const runner2 = new RemoteRunner({
       configPath,
       adapters: [adapter],
       pollWaitMs: 250,
       retryDelayMs: 50,
+      fetchImpl: (inputUrl, init) => {
+        const target =
+          typeof inputUrl === 'string'
+            ? inputUrl
+            : inputUrl instanceof URL
+              ? inputUrl.toString()
+              : inputUrl.url;
+        if (target.endsWith('/poll')) runner2Polled();
+        return fetch(inputUrl, init);
+      },
     });
     const runner2Done = runner2.start();
     cleanups.push(async () => {
       await runner2.stop();
       await runner2Done;
     });
+    await runner2Ready;
+    await new Promise((resolve) => setTimeout(resolve, 25));
     const workId = srv.engine.inspect(run.id).work[0].id;
     const executorsInternal = srv.engine.executors as unknown as {
       launchedWork: Map<string, { lastStatusAt: number; status: string }>;
@@ -408,6 +440,13 @@ describe('remote runner recovery and containment', () => {
       { timeout: 10_000 },
     );
     expect(attemptCalls).toBe(2);
+    const history = srv.engine.executors.inspect(workId).history;
+    expect(history).toContainEqual(
+      expect.objectContaining({
+        id: `${workId}:1`,
+        state: 'failed',
+      }),
+    );
 
     await runner2.stop();
     await runner2Done;
@@ -468,6 +507,83 @@ describe('remote runner recovery and containment', () => {
     // Confirm scan does not enter a tight relaunch loop once cwdBlocked is recorded.
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(launchFailCount).toBe(1);
+    expect(runSpy).not.toHaveBeenCalled();
+
+    await runner.stop();
+    await runnerDone;
+  });
+
+  it('marks work.cwdBlocked and stops relaunching for nonexistent and non-directory paths inside --root', async () => {
+    const srv = await startServer();
+    const workDir = tempDir('interlock-runner-cwdinvalid-');
+    const rootDir = join(workDir, 'root');
+    const regularFile = join(rootDir, 'README.md');
+    const missingDir = join(rootDir, 'does-not-exist');
+    const configPath = join(workDir, 'runner.json');
+    mkdirSync(rootDir, { recursive: true });
+    writeFileSync(regularFile, '# test\n', 'utf8');
+
+    const runSpy = vi.fn(() => Promise.resolve({ output: { ok: true } }));
+    const adapter = makeFakeAdapter(runSpy);
+    const paired = await pairTestRunner(srv, rootDir, configPath, adapter);
+
+    let launchFailCount = 0;
+    const runner = new RemoteRunner({
+      configPath,
+      adapters: [adapter],
+      pollWaitMs: 250,
+      retryDelayMs: 50,
+      fetchImpl: (inputUrl, init) => {
+        const target =
+          typeof inputUrl === 'string'
+            ? inputUrl
+            : inputUrl instanceof URL
+              ? inputUrl.toString()
+              : inputUrl.url;
+        if (target.endsWith('/fail')) launchFailCount += 1;
+        return fetch(inputUrl, init);
+      },
+    });
+    const runnerDone = runner.start();
+    cleanups.push(async () => {
+      await runner.stop();
+      await runnerDone;
+    });
+
+    const wfMissing = createRunnerWorkflow(srv.engine, paired.profileId, {
+      cwd: missingDir,
+      maxAttempts: 1,
+    });
+    const runMissing = srv.engine.start(wfMissing.id, {}).run;
+    await vi.waitFor(
+      () => {
+        const work = srv.store.get<WorkRequest>(
+          'work',
+          srv.engine.inspect(runMissing.id).work[0].id,
+        );
+        expect(work?.cwdBlocked?.reason).toMatch(/does not exist/i);
+      },
+      { timeout: 10_000 },
+    );
+
+    const wfFile = createRunnerWorkflow(srv.engine, paired.profileId, {
+      cwd: regularFile,
+      maxAttempts: 1,
+    });
+    const runFile = srv.engine.start(wfFile.id, {}).run;
+    await vi.waitFor(
+      () => {
+        const work = srv.store.get<WorkRequest>(
+          'work',
+          srv.engine.inspect(runFile.id).work[0].id,
+        );
+        expect(work?.cwdBlocked?.reason).toMatch(/is not a directory/i);
+      },
+      { timeout: 10_000 },
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(launchFailCount).toBe(2);
     expect(runSpy).not.toHaveBeenCalled();
 
     await runner.stop();
