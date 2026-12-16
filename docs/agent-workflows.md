@@ -109,7 +109,7 @@ For managed Agent nodes, use `executorMode: "harness"` with an enabled local pro
 
 ## Manage an existing run's version
 
-By default a run stays on its starting version. `start_run.versionPolicy: "latest-compatible"` opts into compatibility checks before each new execution. Use `manage_run_version` with `request.action: "read"` for the current version, policy revision, blocker, and bounded change history. Use `"policy"` with `expectedRevision` to change that run's policy. Policy updates do not replace available or claimed assignments.
+By default a run stays on its starting version. `start_run.versionPolicy: "latest-compatible"` opts into compatibility checks before each new execution, including when retrying a failed step. Use `manage_run_version` with `request.action: "read"` for the current version, policy revision, blocker, and bounded change history, or `"preview"` and `"apply"` on an active or failed run to move it to a fixed published version before `retry_run`. Use `"policy"` with `expectedRevision` to change that run's policy. Policy updates do not replace available or claimed assignments.
 
 For an explicit move, use `request.action: "preview"` with `runId` and an exact newer `version`, then `"apply"` with the same request, returned `confirmation`, and a reason. Preview is read-only; apply rejects stale state or blockers atomically. Available assignments, timers, input waits, active Batches, and waited calls are active executions rather than safe boundaries. Enable policy while they finish, or use a named pause to retain the next boundary for explicit apply.
 

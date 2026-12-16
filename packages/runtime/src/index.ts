@@ -292,14 +292,14 @@ export class Engine {
     );
     this.versions = new VersionCleanup(store);
     this.runVersions = new RunVersions(store, {
-      input: (run, definition) => {
+      input: (run, definition, value) => {
         const node = definition.nodes.find((node) => node.id === run.cursor)!;
         return node.inputBindings
           ? resolveBindingFields(
               node.inputBindings,
-              this.bindingSource(run, run.value),
+              this.bindingSource(run, value),
             )
-          : run.value;
+          : value;
       },
       prompts: (definition, pins) => this.prompts.capture(definition, pins),
       validateCaptures: (run, definition) => {
@@ -337,6 +337,8 @@ export class Engine {
       save: (run) => this.save(run),
       event: (run, type, message) => this.event(run, type, message),
       assertRunnable: (run) => this.versions.assertRunnable(run, true),
+      handledWorkflowFailure: (run) =>
+        Boolean(this.inspection.handledWorkflowFailure(run)),
     });
     this.ownership = new Ownership(store);
     this.usage = new Usage(store, (runId) => {

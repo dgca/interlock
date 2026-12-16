@@ -15,7 +15,7 @@ import {
 
 import { useEffect, useState } from 'react';
 
-import type { RunVersionPolicy } from '@interlock/core';
+import type { RunStatus, RunVersionPolicy } from '@interlock/core';
 
 import styles from './RunForms.module.css';
 import { api, errorMessage } from '../../lib/api';
@@ -27,17 +27,22 @@ export function RunVersionDialog({
   runId,
   workflowId,
   active,
+  status,
   onClose,
   onChanged,
   returnFocusTo,
 }: {
   runId: string;
   workflowId: string;
-  active: boolean;
+  active?: boolean;
+  status?: RunStatus;
   onClose: () => void;
   onChanged: () => void;
   returnFocusTo?: () => HTMLElement | null;
 }) {
+  const failed = status === 'failed';
+  const editable =
+    active ?? ['queued', 'running', 'waiting', 'failed'].includes(status ?? '');
   const [data, setData] = useState<VersionState>();
   const [versions, setVersions] = useState<
     { version: number; publishedBy?: string }[]
@@ -121,7 +126,7 @@ export function RunVersionDialog({
                   data-autofocus
                   label="Version policy"
                   value={policy}
-                  disabled={busy || !active}
+                  disabled={busy || !editable}
                   onChange={(event) => {
                     setPolicy(event.currentTarget.value as RunVersionPolicy);
                     setPreview(undefined);
@@ -136,12 +141,13 @@ export function RunVersionDialog({
                   ]}
                 />
                 <Text size="sm" c="dimmed">
-                  Available assignments and steps already executing finish on
-                  their captured version. Policy changes affect future steps.
+                  {failed
+                    ? 'Moving a failed run updates the version used when you retry the failed step.'
+                    : 'Available assignments and steps already executing finish on their captured version. Policy changes affect future steps.'}
                 </Text>
                 <Group justify="flex-end">
                   <Button
-                    disabled={busy || !active || policy === data.policy}
+                    disabled={busy || !editable || policy === data.policy}
                     onClick={() =>
                       void perform(async () => {
                         const next = await api.runs.setVersionPolicy.mutate({
@@ -173,7 +179,7 @@ export function RunVersionDialog({
                   </div>
                 )}
               </Stack>
-              {active && (
+              {editable && (
                 <>
                   <Divider className={styles.divider} />
                   <Stack gap="sm">
@@ -279,7 +285,11 @@ export function RunVersionDialog({
                                 setPreview(undefined);
                                 setReason('');
                                 setOffset(0);
-                                setNotice('Run version changed.');
+                                setNotice(
+                                  failed
+                                    ? `Moved to version ${preview.toVersion}. Retry the failed step to run it on this version.`
+                                    : 'Run version changed.',
+                                );
                                 onChanged();
                               })
                             }

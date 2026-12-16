@@ -18,6 +18,7 @@ import { fingerprint } from './versionIdentity.js';
 
 const active = (status: string) =>
   ['queued', 'running', 'waiting'].includes(status);
+const movable = (status: string) => active(status) || status === 'failed';
 const chainConfig = (definition: WorkflowDefinition) =>
   Object.fromEntries(
     definition.nodes.flatMap((node) =>
@@ -32,7 +33,7 @@ export class RunVersions {
   constructor(
     private store: Store,
     private hooks: {
-      input: (run: Run, definition: WorkflowDefinition) => Json;
+      input: (run: Run, definition: WorkflowDefinition, value: Json) => Json;
       prompts: (
         definition: WorkflowDefinition,
         pins?: Record<string, number>,
@@ -41,6 +42,7 @@ export class RunVersions {
       save: (run: Run) => void;
       event: (run: Run, type: string, message: string) => void;
       assertRunnable: (run: Pick<Run, 'workflowId' | 'version'>) => void;
+      handledWorkflowFailure?: (run: Run) => boolean;
     },
   ) {}
 
@@ -70,8 +72,14 @@ export class RunVersions {
     const q = setRunVersionPolicySchema.parse(input);
     return this.store.transaction(() => {
       const run = this.run(q.runId);
-      if (!active(run.status))
-        throw new InterlockError('Version policy requires an active run');
+      if (!movable(run.status))
+        throw new InterlockError(
+          'Version policy requires an active or failed run',
+        );
+      if (run.status === 'failed' && this.hooks.handledWorkflowFailure?.(run))
+        throw new InterlockError(
+          'This child failure was handled by its Workflow Failed route and cannot be retried',
+        );
       if (run.parallelBranch)
         throw new InterlockError(
           'Parallel branches retain the version of their invocation',
@@ -106,7 +114,12 @@ export class RunVersions {
     const add = (reason: string) => {
       if (blockers.length < 32) blockers.push(reason.slice(0, 1000));
     };
-    if (!active(run.status)) add('Only active runs can move versions');
+    if (!movable(run.status))
+      add('Only active or failed runs can move versions');
+    if (run.status === 'failed' && this.hooks.handledWorkflowFailure?.(run))
+      add(
+        'This child failure was handled by its Workflow Failed route and cannot be retried',
+      );
     if (run.parallelBranch)
       add('Parallel branches retain the version of their invocation');
     if (run.comparison)
@@ -118,6 +131,19 @@ export class RunVersions {
     if (execution && active(execution.status))
       add(
         'The current execution must finish before moving, including available or claimed assignments',
+      );
+    if (
+      run.status === 'failed' &&
+      execution &&
+      execution.nodeId === run.cursor &&
+      execution.status === 'failed' &&
+      (execution.kind === 'batch' ||
+        execution.kind === 'workflow' ||
+        execution.kind === 'parallel') &&
+      execution.childRunIds.length > 0
+    )
+      add(
+        'The failed group or child call already dispatched children and must resume on its current version',
       );
     let snapshots = run.promptSnapshots;
     if (target && current) {
@@ -162,7 +188,16 @@ export class RunVersions {
           batchId = previousBatch?.batchId;
         }
         try {
-          const input = this.hooks.input(run, target.definition);
+          const raw =
+            run.status === 'failed' &&
+            execution &&
+            execution.nodeId === run.cursor &&
+            execution.status !== 'completed'
+              ? Object.hasOwn(execution, 'originalInput')
+                ? execution.originalInput!
+                : execution.input
+              : run.value;
+          const input = this.hooks.input(run, target.definition, raw);
           const assertInput =
             node.kind === 'parallel'
               ? assertOwnPropertyContract
