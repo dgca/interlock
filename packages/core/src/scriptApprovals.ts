@@ -199,11 +199,9 @@ function importedAgentPermissions(
     ].flatMap((definition) => {
       const agents = definition.nodes.filter((n) => n.kind === 'agent');
       if (!agents.length) return [];
-      const own =
-        definition.executor ??
-        agents.find((n) => typeof n.executor === 'string')?.executor ??
-        null;
-      const inherited = !own && !!ownerHarness;
+      const inheritingManaged = agents.filter(
+        (n) => !n.permissions && n.executor !== null,
+      );
       const entries: {
         workflowName: string;
         nodeLabel?: string;
@@ -217,7 +215,19 @@ function importedAgentPermissions(
         seen.add(key);
         entries.push(entry);
       };
-      if (agents.some((n) => !n.permissions || n.executor === null)) {
+      if (
+        inheritingManaged.length > 0 ||
+        agents.every((n) => n.executor === null)
+      ) {
+        const own =
+          inheritingManaged.length > 0
+            ? (definition.executor ??
+              inheritingManaged.find((n) => typeof n.executor === 'string')
+                ?.executor ??
+              null)
+            : null;
+        const inherited =
+          inheritingManaged.length > 0 && !own && !!ownerHarness;
         add({
           workflowName: workflow.name,
           ...(definition.agentPermissions

@@ -493,7 +493,9 @@ export class ExecutorConfiguration {
         ? this.assignmentProfile(work, configured)
         : {
             ...configured,
-            permissions: this.permissions(configured).permissions,
+            permissions:
+              work.executorPermissions ??
+              this.permissions(configured).permissions,
           };
     const captured = previous?.profile.permissions;
     return captured

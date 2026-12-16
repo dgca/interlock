@@ -191,11 +191,11 @@ describe('Agent permissions per step (#563)', () => {
     const c2 = engine.claim(w2.id, worker);
     engine.submit(w2.id, c2.token!, { edited: true });
 
-    // Step 3: inherits workflow 'standard'
+    // Step 3: inherits workflow 'standard' with explicit source 'workflow'
     const [w3] = engine.available(run.id);
     expect(w3.nodeId).toBe('inherit');
     expect(w3.executorPermissions).toBe('standard');
-    expect(w3.executorPermissionsSource ?? 'workflow').toBe('workflow');
+    expect(w3.executorPermissionsSource).toBe('workflow');
   });
 
   it('respects agent preset precedence and eligibility with per-step permissions', () => {
@@ -280,6 +280,27 @@ describe('Agent permissions per step (#563)', () => {
     );
     expect(problem).toMatch(/different permissions/i);
 
+    // Continuity group also rejects persisted assignments with workflow permissions and omitted source
+    const legacyProblem = continuityProblem(
+      {
+        id: 'w2',
+        runId: 'r1',
+        status: 'available',
+        attempt: 1,
+        executor: 'codex',
+        executorPermissions: 'read-only',
+      } as Parameters<typeof continuityProblem>[0],
+      {
+        profile: executorProfileSchema.parse({
+          id: 'codex',
+          harness: 'codex',
+          name: 'Codex',
+          permissions: 'full-access',
+        }),
+      } as Parameters<typeof continuityProblem>[1],
+    );
+    expect(legacyProblem).toMatch(/different permissions/i);
+
     // Proposal risk highlights node permissions change
     const before = blankDefinition();
     const after = structuredClone(before);
@@ -343,6 +364,37 @@ describe('Agent permissions per step (#563)', () => {
     expect(text).toContain(
       'Agent permissions · Mixed · Implementer: Full access · set on this step',
     );
+
+    // Connected step + managed step override does not emit a bogus workflow-level managed entry
+    const connectedAndManaged = blankDefinition();
+    connectedAndManaged.nodes[1] = nodeSchema.parse({
+      id: 'agent',
+      kind: 'agent',
+      label: 'Connected step',
+      prompt: 'Manual',
+      executor: null,
+    });
+    connectedAndManaged.nodes.push(
+      nodeSchema.parse({
+        id: 'review',
+        kind: 'agent',
+        label: 'Managed review',
+        prompt: 'Review',
+        executor: 'codex',
+        permissions: 'read-only',
+      }),
+    );
+    expect(
+      importReview([{ name: 'Split', draft: connectedAndManaged }])
+        .agentPermissions,
+    ).toEqual([
+      {
+        workflowName: 'Split',
+        nodeLabel: 'Managed review',
+        agentPermissions: 'read-only',
+        harness: 'codex',
+      },
+    ]);
   });
 
   it('edits per-step permissions in NodeExecutorSelect and shows step override source', async () => {
@@ -397,6 +449,65 @@ describe('Agent permissions per step (#563)', () => {
     await renderSelect('read-only');
     expect(container.textContent).toMatch(
       /Read only\s+permissions · step override/,
+    );
+  });
+
+  it('labels inherited preset permissions accurately when preset is stricter than workflow permissions', async () => {
+    const preset = {
+      id: 'ro-preset',
+      name: 'Read-only preset',
+      description: '',
+      revision: 1,
+      permissions: 'read-only' as const,
+      candidates: [{ profileId: 'codex', model: 'gpt-5' }],
+    };
+    rpc.aliases.mockImplementation((q?: { action?: string }) =>
+      Promise.resolve(
+        q?.action === 'inspect'
+          ? preset
+          : { items: [preset], truncated: false },
+      ),
+    );
+
+    const def = blankDefinition();
+    def.executor = 'codex';
+    def.agentPermissions = 'full-access';
+    const node = {
+      ...def.nodes.find((n) => n.kind === 'agent')!,
+      executorMode: 'preset' as const,
+      model: preset.id,
+    };
+
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        h(
+          UiTestProvider,
+          {},
+          h(NodeExecutorSelect, {
+            node,
+            definition: def,
+            enabled: true,
+            onChange: vi.fn(),
+            connectedSettings: null,
+          }),
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+
+    const permSelect = [
+      ...container.querySelectorAll<HTMLSelectElement>('select'),
+    ].find((el) =>
+      [...el.options].some((o) =>
+        o.textContent?.includes('Use preset · Read only'),
+      ),
+    );
+    expect(permSelect).toBeDefined();
+    expect(container.textContent).not.toContain(
+      'Use workflow setting · Full access',
     );
   });
 });

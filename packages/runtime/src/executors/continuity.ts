@@ -12,10 +12,13 @@ import { evaluateSessionNameTemplate } from './templates.js';
 /** Whether an assignment may continue its continuity group's native session. */
 export function continuityProblem(work: ManagedAssignment, session: Session) {
   // An inherited level (harness or global) yields to the session's capture.
+  const permissionSource =
+    work.executorPermissionsSource ??
+    (work.executorPermissions ? 'workflow' : undefined);
   if (
-    (work.executorPermissionsSource === 'node' ||
-      work.executorPermissionsSource === 'workflow' ||
-      work.executorPermissionsSource === 'preset') &&
+    (permissionSource === 'node' ||
+      permissionSource === 'workflow' ||
+      permissionSource === 'preset') &&
     work.executorPermissions !== session.profile.permissions
   )
     return 'This continuity group already uses different permissions. Use the same permissions or a separate continuity group.';

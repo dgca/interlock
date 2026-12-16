@@ -336,13 +336,17 @@ export function NodeExecutorSelect({
     effectiveChoice?.profile ?? selectedProfile,
     settings,
   );
-  const inheritedPermissionsLabel = workflowPermissions
-    ? `Use workflow setting · ${permissionLabels[workflowPermissions]}`
-    : effectivePreset?.permissions
-      ? `Use preset · ${permissionLabels[effectivePreset.permissions]}`
-      : inheritedFallback
-        ? `Use default · ${permissionLabels[inheritedFallback.permissions]}`
-        : 'Use default';
+  const inheritedOverride = presetPermissions(
+    effectivePreset?.permissions,
+    workflowPermissions,
+  );
+  const inheritedPermissionsLabel = inheritedOverride
+    ? inheritedOverride === workflowPermissions
+      ? `Use workflow setting · ${permissionLabels[inheritedOverride]}`
+      : `Use preset · ${permissionLabels[inheritedOverride]}`
+    : inheritedFallback
+      ? `Use default · ${permissionLabels[inheritedFallback.permissions]}`
+      : 'Use default';
   return (
     <Stack gap="sm" mb="md">
       <Select<string>

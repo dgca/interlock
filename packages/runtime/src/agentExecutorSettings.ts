@@ -68,12 +68,10 @@ export class AgentExecutorSettings {
       ? 'node'
       : 'workflow';
     let permissions = configuredPermissions;
-    let permissionSource: WorkRequest['executorPermissionsSource'] = direct
-      ? permissions
-        ? configuredPermissionSource
-        : 'harness'
-      : node.permissions
-        ? 'node'
+    let permissionSource: WorkRequest['executorPermissionsSource'] = permissions
+      ? configuredPermissionSource
+      : direct
+        ? 'harness'
         : undefined;
     let selection: WorkRequest['modelAliasSelection'];
 
