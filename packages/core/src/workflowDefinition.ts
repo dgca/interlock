@@ -278,6 +278,9 @@ const nodeShapeSchema = z.discriminatedUnion('kind', [
       .describe(
         'Managed effort override; omit to inherit, null for native default. Use levels reported for the effective model.',
       ),
+    permissions: executorPermissionModeSchema
+      .optional()
+      .describe('Managed permission override for this step; omit to inherit.'),
     sessionNameTemplate: z
       .string()
       .trim()

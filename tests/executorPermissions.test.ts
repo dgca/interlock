@@ -584,7 +584,7 @@ it('shows effective workflow permissions for a node-specific executor without an
   expect(container.textContent).toMatch(
     /Standard\s+permissions · workflow override/,
   );
-  expect(container.querySelectorAll('select')).toHaveLength(1);
+  expect(container.querySelectorAll('select')).toHaveLength(2);
 });
 
 function firstAgent(definition = blankDefinition()) {

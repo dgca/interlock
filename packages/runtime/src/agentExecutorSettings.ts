@@ -62,12 +62,17 @@ export class AgentExecutorSettings {
       node.effort !== undefined ? node.effort : definition.agentEffort;
     let effortSource: WorkRequest['executorEffortSource'] =
       node.effort === undefined ? 'workflow' : 'node';
-    let permissions = definition.agentPermissions;
-    let permissionSource: WorkRequest['executorPermissionsSource'] = direct
-      ? permissions
-        ? 'workflow'
-        : 'harness'
-      : undefined;
+    const configuredPermissions =
+      node.permissions ?? definition.agentPermissions;
+    const configuredPermissionSource: 'node' | 'workflow' = node.permissions
+      ? 'node'
+      : 'workflow';
+    let permissions = configuredPermissions;
+    let permissionSource: WorkRequest['executorPermissionsSource'] = permissions
+      ? configuredPermissionSource
+      : direct
+        ? 'harness'
+        : undefined;
     let selection: WorkRequest['modelAliasSelection'];
 
     if (direct && node.executor) {
@@ -86,7 +91,7 @@ export class AgentExecutorSettings {
       if (preset) {
         const override = presetPermissions(
           alias?.permissions,
-          definition.agentPermissions,
+          configuredPermissions,
         );
         const binding = node.context.continuityGroup
           ? this.contextGroups.describe(run.id, node.context.continuityGroup)
@@ -139,8 +144,8 @@ export class AgentExecutorSettings {
         permissions = override ?? inherited.permissions;
         permissionSource = !override
           ? inherited.source
-          : override === definition.agentPermissions
-            ? 'workflow'
+          : override === configuredPermissions
+            ? configuredPermissionSource
             : 'preset';
         if (node.effort === undefined) {
           const inheritEffort =

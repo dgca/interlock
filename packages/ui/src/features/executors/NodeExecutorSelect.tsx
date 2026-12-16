@@ -1,5 +1,6 @@
 import {
   defaultOptionsFilter,
+  NativeSelect,
   Select,
   SimpleGrid,
   Stack,
@@ -10,6 +11,7 @@ import {
   inheritsWorkflowHarnessSettings,
   presetPermissions,
   usesDirectHarness,
+  type ExecutorPermissionMode,
   type SavedModelAlias,
   type WorkflowDefinition,
 } from '@interlock/core';
@@ -27,11 +29,15 @@ import { readModelAliases, inspectModelReference } from './modelAliasApi';
 import {
   knownPermissions,
   permissionLabels,
+  permissionOptions,
   permissionSourceLabel,
 } from './permissions';
 
 type Agent = Extract<WorkflowDefinition['nodes'][number], { kind: 'agent' }>;
-type Selection = Pick<Agent, 'executor' | 'executorMode' | 'model' | 'effort'>;
+type Selection = Pick<
+  Agent,
+  'executor' | 'executorMode' | 'model' | 'effort' | 'permissions'
+>;
 const workflowDefault = 'workflow';
 const connected = 'connected';
 
@@ -114,12 +120,13 @@ export function NodeExecutorSelect({
   const workflowUsesPreset = !!workflowAlias || !!workflowMissing;
   const workflowExecutor = definition?.executor;
   const workflowPermissions = definition?.agentPermissions;
+  const configuredPermissions = node.permissions ?? workflowPermissions;
   const choiceFor = (preset: SavedModelAlias, executor = workflowExecutor) =>
     firstEligiblePresetChoice(
       preset.candidates,
       executor,
       availableProfile,
-      presetPermissions(preset.permissions, workflowPermissions),
+      presetPermissions(preset.permissions, configuredPermissions),
     );
   const legacyCandidate = (preset: SavedModelAlias) =>
     preset.candidates.find(
@@ -294,9 +301,11 @@ export function NodeExecutorSelect({
       (value === workflowDefault || nodeMasksWorkflowPreset
         ? activeDefaultProfile
         : undefined));
-  const selectedPermissions = workflowPermissions
-    ? { permissions: workflowPermissions, source: 'workflow' as const }
-    : knownPermissions(selectedProfile, settings);
+  const selectedPermissions = node.permissions
+    ? { permissions: node.permissions, source: 'node' as const }
+    : workflowPermissions
+      ? { permissions: workflowPermissions, source: 'workflow' as const }
+      : knownPermissions(selectedProfile, settings);
   const showModels = !savedPreset && !!selectedProfile;
   const inheritSettings =
     selectedProfile &&
@@ -321,8 +330,23 @@ export function NodeExecutorSelect({
   const presetLevel =
     effectivePreset &&
     effectiveChoice &&
-    (presetPermissions(effectivePreset.permissions, workflowPermissions) ??
+    (presetPermissions(effectivePreset.permissions, configuredPermissions) ??
       knownPermissions(effectiveChoice.profile, settings)?.permissions);
+  const inheritedFallback = knownPermissions(
+    effectiveChoice?.profile ?? selectedProfile,
+    settings,
+  );
+  const inheritedOverride = presetPermissions(
+    effectivePreset?.permissions,
+    workflowPermissions,
+  );
+  const inheritedPermissionsLabel = inheritedOverride
+    ? inheritedOverride === workflowPermissions
+      ? `Use workflow setting · ${permissionLabels[inheritedOverride]}`
+      : `Use preset · ${permissionLabels[inheritedOverride]}`
+    : inheritedFallback
+      ? `Use default · ${permissionLabels[inheritedFallback.permissions]}`
+      : 'Use default';
   return (
     <Stack gap="sm" mb="md">
       <Select<string>
@@ -368,7 +392,8 @@ export function NodeExecutorSelect({
             model: undefined,
             effort: undefined,
           };
-          if (next === connected) onChange({ ...clear, executor: null });
+          if (next === connected)
+            onChange({ ...clear, executor: null, permissions: undefined });
           else if (next === workflowDefault) onChange(clear);
           else if (next.startsWith('harness:'))
             onChange({
@@ -436,6 +461,22 @@ export function NodeExecutorSelect({
                 alwaysShowEffort
               />
             </SimpleGrid>
+          )}
+          {value !== connected && (
+            <NativeSelect
+              label="Permissions"
+              value={node.permissions ?? ''}
+              data={[
+                { value: '', label: inheritedPermissionsLabel },
+                ...permissionOptions,
+              ]}
+              onChange={(event) =>
+                onChange({
+                  permissions: (event.currentTarget.value || undefined) as
+                    ExecutorPermissionMode | undefined,
+                })
+              }
+            />
           )}
           {effectiveChoice && effectivePreset && (
             <Text size="xs" c="dimmed">

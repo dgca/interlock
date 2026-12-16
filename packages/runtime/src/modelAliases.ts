@@ -305,7 +305,10 @@ export class ModelAliases {
           alias.candidates,
           node.executor ?? definition.executor,
           this.configuredPresetProfile,
-          presetPermissions(alias.permissions, definition.agentPermissions),
+          presetPermissions(
+            alias.permissions,
+            node.permissions ?? definition.agentPermissions,
+          ),
         )
       )
         return `Agent preset for "${node.label}" has no eligible harness. Check its choices and permissions before starting a new run.`;

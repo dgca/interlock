@@ -21,7 +21,8 @@ export type ExecutorPermissionMode = z.infer<
   typeof executorPermissionModeSchema
 >;
 /** Where a managed Agent's permission mode came from. `global` is the shared default. */
-export type PermissionSource = 'workflow' | 'harness' | 'global' | 'preset';
+export type PermissionSource =
+  'node' | 'workflow' | 'harness' | 'global' | 'preset';
 /**
  * A harness profile's own level, else the shared default, else full access.
  * Only this resolution supplies full access; adapters given no level treat it

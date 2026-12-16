@@ -213,7 +213,7 @@ export function createMcpServer(
   );
   tool(
     'manage_model_aliases',
-    'Manage Agent presets (model aliases) with action list, inspect, create, update or delete. Candidates are tried in order. Permissions use the stricter of the preset and workflow modes; null on update restores inheritance. An Agent with executorMode:"preset" treats model as the alias ID; "harness" treats executor as a profile ID and model literally. Workflow agentModelMode:"preset" or "literal" says how to read agentModel. Omit the modes for legacy routing. Updates and deletes require expectedRevision. Pass exactId:true with an inspected preset ID so inspect, update or delete cannot resolve a replacement preset by name. Bundles carry named requirements, and runs pin preset revisions.',
+    'Manage Agent presets (model aliases) with action list, inspect, create, update or delete. Candidates are tried in order. Permissions use the stricter of preset and step/workflow modes; null on update restores inheritance. An Agent with executorMode:"preset" treats model as the alias ID; "harness" treats executor as a profile ID and model literally. Workflow agentModelMode:"preset" or "literal" says how to read agentModel. Omit the modes for legacy routing. Updates and deletes require expectedRevision. Pass exactId:true with an inspected preset ID so inspect, update or delete cannot resolve a replacement preset by name. Bundles carry named requirements, and runs pin preset revisions.',
     z
       .object({
         request: z.union([modelAliasReadSchema, modelAliasMutationSchema]),
