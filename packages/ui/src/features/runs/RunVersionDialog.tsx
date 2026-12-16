@@ -41,9 +41,11 @@ export function RunVersionDialog({
   returnFocusTo?: () => HTMLElement | null;
 }) {
   const failed = status === 'failed';
-  const editable =
-    active ?? ['queued', 'running', 'waiting', 'failed'].includes(status ?? '');
   const [data, setData] = useState<VersionState>();
+  const editable =
+    !data?.readOnlyReason &&
+    (active ??
+      ['queued', 'running', 'waiting', 'failed'].includes(status ?? ''));
   const [versions, setVersions] = useState<
     { version: number; publishedBy?: string }[]
   >([]);
@@ -141,9 +143,10 @@ export function RunVersionDialog({
                   ]}
                 />
                 <Text size="sm" c="dimmed">
-                  {failed
-                    ? 'Moving a failed run updates the version used when you retry the failed step.'
-                    : 'Available assignments and steps already executing finish on their captured version. Policy changes affect future steps.'}
+                  {data.readOnlyReason ??
+                    (editable && failed
+                      ? 'Moving a failed run updates the version used when you retry the failed step.'
+                      : 'Available assignments and steps already executing finish on their captured version. Policy changes affect future steps.')}
                 </Text>
                 <Group justify="flex-end">
                   <Button
@@ -287,7 +290,7 @@ export function RunVersionDialog({
                                 setOffset(0);
                                 setNotice(
                                   failed
-                                    ? `Moved to version ${preview.toVersion}. Retry the failed step to run it on this version.`
+                                    ? `Moved to version ${preview.toVersion}. Retry to run the failed step on this version.`
                                     : 'Run version changed.',
                                 );
                                 onChanged();

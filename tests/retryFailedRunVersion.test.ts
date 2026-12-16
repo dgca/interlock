@@ -451,4 +451,246 @@ describe('Retry a failed step on a fixed workflow version (#584)', () => {
     expect(selects).toHaveLength(2);
     expect(selects[1].disabled).toBe(false);
   });
+
+  it('blocks cancelled chains, terminal-ancestor children, and handled grandchildren, while allowing failed detached children', () => {
+    const engine = setup();
+
+    // 1. Cancelled continue-as-new chain whose latest run is failed.
+    const chainDef = blankDefinition();
+    const exit = chainDef.nodes.find((n) => n.id === 'exit')!;
+    if (exit.kind === 'exit') exit.continueAsNew = { maxRuns: 3 };
+    const chainWf = engine.create('Chain wf', '', chainDef);
+    engine.publish(chainWf.id);
+    const { run: chainRun } = engine.start(chainWf.id, {});
+    failAgentRun(engine, chainRun.id, 'Chain failure');
+    engine.cancel(chainRun.id, 'chain');
+    republish(engine, chainWf.id, () => {});
+
+    expect(engine.run(chainRun.id).status).toBe('failed');
+    expect(
+      engine.runVersions.read({ runId: chainRun.id }).readOnlyReason,
+    ).toMatch(/Cancelled run chains/i);
+    expect(
+      engine.runVersions.preview({ runId: chainRun.id, version: 2 }).canApply,
+    ).toBe(false);
+    expect(() =>
+      engine.runVersions.setPolicy({
+        runId: chainRun.id,
+        expectedRevision: 0,
+        policy: 'latest-compatible',
+      }),
+    ).toThrow(/Cancelled run chains/i);
+
+    // 2. Failed grandchild under a handled failed parent workflow.
+    const leafWf = engine.create('Leaf wf', '', blankDefinition());
+    engine.publish(leafWf.id);
+    const midDef = blankDefinition();
+    midDef.nodes[1] = nodeSchema.parse({
+      id: 'agent',
+      kind: 'workflow',
+      label: 'Call leaf',
+      workflowId: leafWf.id,
+      version: 1,
+      mode: 'wait',
+    });
+    const midWf = engine.create('Mid wf', '', midDef);
+    engine.publish(midWf.id);
+    const topDef = blankDefinition();
+    topDef.nodes[1] = nodeSchema.parse({
+      id: 'agent',
+      kind: 'workflow',
+      label: 'Call mid',
+      workflowId: midWf.id,
+      version: 1,
+      mode: 'wait',
+      onFailure: 'route',
+    });
+    topDef.edges.push({
+      id: 'top-failed',
+      source: 'agent',
+      target: 'exit',
+      port: 'failed',
+    });
+    const topWf = engine.create('Top wf', '', topDef);
+    engine.publish(topWf.id);
+
+    const { run: topRun } = engine.start(topWf.id, {});
+    const midRun = engine.store
+      .runs()
+      .find((r) => r.parentRunId === topRun.id)!;
+    const leafRun = engine.store
+      .runs()
+      .find((r) => r.parentRunId === midRun.id)!;
+    failAgentRun(engine, leafRun.id, 'Leaf failed');
+    expect(engine.run(topRun.id).status).toBe('completed');
+    expect(engine.run(midRun.id).status).toBe('failed');
+    expect(engine.run(leafRun.id).status).toBe('failed');
+    republish(engine, leafWf.id, () => {});
+
+    const leafPreview = engine.runVersions.preview({
+      runId: leafRun.id,
+      version: 2,
+    });
+    expect(leafPreview.canApply).toBe(false);
+    expect(
+      leafPreview.blockers.some((b) => /Workflow Failed route/i.test(b)),
+    ).toBe(true);
+    expect(() =>
+      engine.runVersions.setPolicy({
+        runId: leafRun.id,
+        expectedRevision: 0,
+        policy: 'latest-compatible',
+      }),
+    ).toThrow(/Workflow Failed route/i);
+
+    // 3. Failed Batch item with failurePolicy: 'collect' after parent completes.
+    const batchDef = blankDefinition();
+    batchDef.nodes[1] = nodeSchema.parse({
+      id: 'agent',
+      kind: 'batch',
+      label: 'Collect batch',
+      concurrency: 2,
+      failurePolicy: 'collect',
+    });
+    batchDef.nodes.push(
+      nodeSchema.parse({
+        id: 'item-agent',
+        kind: 'agent',
+        label: 'Item step',
+        prompt: 'Item work',
+        batchId: 'agent',
+      }),
+    );
+    batchDef.edges.find((e) => e.source === 'agent')!.port = 'complete';
+    batchDef.edges.push(
+      {
+        id: 'batch-item',
+        source: 'agent',
+        target: 'item-agent',
+        port: 'item',
+      },
+      {
+        id: 'item-done',
+        source: 'item-agent',
+        target: 'agent',
+        port: 'default',
+        targetHandle: 'end',
+      },
+    );
+    const batchWf = engine.create('Collect batch wf', '', batchDef);
+    engine.publish(batchWf.id);
+    const { run: batchRun } = engine.start(batchWf.id, [1, 2]);
+    const items = engine.store
+      .runs()
+      .filter((r) => r.parentRunId === batchRun.id);
+    failAgentRun(engine, items[0].id, 'Item 1 failed');
+    // Complete item 2 -> parent batch completes with collect policy -> item 1 cannot move.
+    const [item2Work] = engine.available(items[1].id);
+    const item2Claim = engine.claim(item2Work.id, worker);
+    engine.submit(item2Work.id, item2Claim.token!, { ok: true });
+    expect(engine.run(batchRun.id).status).toBe('completed');
+    republish(engine, batchWf.id, () => {});
+
+    expect(
+      engine.runVersions.preview({ runId: items[0].id, version: 2 }).canApply,
+    ).toBe(false);
+    expect(
+      engine.runVersions.read({ runId: items[0].id }).readOnlyReason,
+    ).toMatch(/Parent run is completed/i);
+
+    // 4. Failed detached child whose starter parent completed CAN still move and retry.
+    const detachedParentDef = blankDefinition();
+    detachedParentDef.nodes[1] = nodeSchema.parse({
+      id: 'agent',
+      kind: 'workflow',
+      label: 'Launch detached',
+      workflowId: leafWf.id,
+      version: 1,
+      mode: 'detached',
+    });
+    const detachedParentWf = engine.create(
+      'Detached launcher',
+      '',
+      detachedParentDef,
+    );
+    engine.publish(detachedParentWf.id);
+    const { run: launcher } = engine.start(detachedParentWf.id, {});
+    expect(engine.run(launcher.id).status).toBe('completed');
+    const detachedChild = engine.store
+      .runs()
+      .find((r) => r.parentRunId === launcher.id)!;
+    failAgentRun(engine, detachedChild.id, 'Detached failure');
+    expect(
+      engine.runVersions.read({ runId: detachedChild.id }).readOnlyReason,
+    ).toBeUndefined();
+    expect(
+      engine.runVersions.preview({ runId: detachedChild.id, version: 2 })
+        .canApply,
+    ).toBe(true);
+  });
+
+  it('keeps RunVersionDialog read-only for handled-failure runs without retry copy', async () => {
+    const engine = setup();
+    activeEngine = engine;
+    const childWf = engine.create(
+      'Handled dialog child',
+      '',
+      blankDefinition(),
+    );
+    engine.publish(childWf.id);
+    const parentDef = blankDefinition();
+    parentDef.nodes[1] = nodeSchema.parse({
+      id: 'agent',
+      kind: 'workflow',
+      label: 'Call child',
+      workflowId: childWf.id,
+      version: 1,
+      mode: 'wait',
+      onFailure: 'route',
+    });
+    parentDef.edges.push({
+      id: 'failed-exit',
+      source: 'agent',
+      target: 'exit',
+      port: 'failed',
+    });
+    const parentWf = engine.create('Handled dialog parent', '', parentDef);
+    engine.publish(parentWf.id);
+
+    const { run: parent } = engine.start(parentWf.id, {});
+    const child = engine.store.runs().find((r) => r.parentRunId === parent.id)!;
+    failAgentRun(engine, child.id, 'Handled child failure');
+    republish(engine, childWf.id, () => {});
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        h(
+          UiTestProvider,
+          null,
+          h(RunVersionDialog, {
+            runId: child.id,
+            workflowId: childWf.id,
+            status: 'failed',
+            onClose: vi.fn(),
+            onChanged: vi.fn(),
+          }),
+        ),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const dialogEl =
+      document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialogEl.textContent).toContain('Workflow Failed route');
+    expect(dialogEl.textContent).not.toContain(
+      'Moving a failed run updates the version used when you retry the failed step.',
+    );
+    const selects = [...dialogEl.querySelectorAll<HTMLSelectElement>('select')];
+    expect(selects).toHaveLength(1);
+    expect(selects[0].disabled).toBe(true);
+  });
 });
