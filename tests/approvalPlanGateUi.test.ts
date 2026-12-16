@@ -13,7 +13,7 @@ import {
   policyApprovalContent,
 } from '@interlock/core';
 import { Engine } from '@interlock/runtime';
-import { scriptApprovalId, scriptContentHash, Store } from '@interlock/storage';
+import { Store } from '@interlock/storage';
 import { UiTestProvider } from './uiTestProvider';
 import {
   requestActionLabel,
@@ -179,15 +179,8 @@ describe('Approval and plan gate screens (#582)', () => {
       'pnpm install --frozen-lockfile',
     );
 
-    const hash = scriptContentHash(content);
-    engine.store.put('scriptApprovals', {
-      id: scriptApprovalId(childWf.id, hash),
-      workflowId: childWf.id,
-      hash,
-      state: 'pending',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    });
+    // Record BOTH policy and workspace hook pending via ScriptApprovals.record() (real import path).
+    engine.scriptApprovals.record(childWf.id, [], [childDef], 'import');
     engine.start(parentWf.id, {});
     engine.pump();
 
@@ -216,6 +209,98 @@ describe('Approval and plan gate screens (#582)', () => {
     expect(el.textContent).toContain('Workspace hooks');
     expect(el.textContent).toContain('After create hook');
     expect(el.textContent).toContain('pnpm install --frozen-lockfile');
+
+    // Approving the policy screen co-approves the displayed workspace hook atomically
+    // instead of leaving a second pending workspace hook approval on the same run.
+    engine.scriptApprovals.approve({
+      runId: req.target.runId,
+      executionId: req.target.executionId!,
+    });
+    const pendingLeft = engine.store
+      .list<{ workflowId: string; state: string }>('scriptApprovals')
+      .filter((r) => r.workflowId === childWf.id && r.state === 'pending');
+    expect(pendingLeft).toHaveLength(0);
+  });
+
+  it('handles Markdown fences with info strings/4 backticks, inline code inside bold, and verbatim permission commands', async () => {
+    const trickyMd = [
+      '### Section title',
+      '',
+      '1. **Allow `pnpm test *`?**',
+      '   - **Why it matters:** 2 * 3 * 4 stays literal',
+      '     wrapped continuation stays in sub-item',
+      '',
+      '```ts title="demo.ts"',
+      'const x = 1;',
+      '```',
+      '',
+      '````markdown',
+      '```',
+      'nested',
+      '```',
+      '````',
+      '',
+      'Trailing paragraph after fences.',
+    ].join('\n');
+
+    const mdEl = mount(h(MarkdownContent, { children: trickyMd }));
+    // Normalized heading maps ### -> h3 (no heading level skip below h2).
+    expect(mdEl.querySelector('h3')?.textContent).toBe('Section title');
+    expect(mdEl.querySelector('strong code')?.textContent).toBe('pnpm test *');
+    expect(mdEl.querySelector('em')).toBeNull();
+    const nestedLi = mdEl.querySelector('ol li ul li');
+    expect(nestedLi?.textContent).toContain(
+      'wrapped continuation stays in sub-item',
+    );
+    const codeBlocks = [...mdEl.querySelectorAll('pre code')].map(
+      (c) => c.textContent,
+    );
+    expect(codeBlocks).toEqual(['const x = 1;', '```\nnested\n```']);
+    expect(mdEl.textContent).toContain('Trailing paragraph after fences.');
+
+    // Permission request context must render verbatim in <pre>, never mangled by Markdown.
+    const rawCommand = 'find . -name *.ts -o -name *.tsx\n> /etc/hosts\n# note';
+    const permTarget = {
+      kind: 'permission' as const,
+      runId: 'run-perm-1',
+      executionId: 'exec-perm-1',
+      managedExecutionId: 'me-perm-1',
+      requestId: 'req-perm-1',
+    };
+    mockQueries.get.mockResolvedValue({
+      kind: 'permission',
+      target: permTarget,
+      card: { id: 'run-perm-1', title: 'Build', workflowName: 'Build' },
+      run: { id: 'run-perm-1', title: 'Build', workflowName: 'Build' },
+      executionLabel: 'Implement',
+      question: 'Run shell command',
+      context: rawCommand,
+      state: 'open',
+      request: {
+        id: 'req-perm-1',
+        kind: 'permission',
+        title: 'Run shell command',
+        detail: rawCommand,
+        state: 'pending',
+        createdAt: '2026-12-16T00:00:00Z',
+      },
+      actions: ['respond'],
+    });
+    const permEl = mount(
+      h(RequestView, {
+        target: permTarget,
+        backLabel: 'Back to runs',
+        onBack: vi.fn(),
+        requestHref: () => '/runs/request',
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(permEl.querySelector('pre')?.textContent).toBe(rawCommand);
+    expect(permEl.querySelector('blockquote')).toBeNull();
+    expect(permEl.querySelector('em')).toBeNull();
   });
 
   it('renders Markdown evidence safely, shortens 64-char SHA-256 revision hashes, and splits multi-line questions', async () => {

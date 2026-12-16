@@ -375,7 +375,7 @@ function Execution({
           />
         )}
         {record.error &&
-          record.state !== 'interrupted' &&
+          !needsRecovery &&
           !(record.state === 'needs_model' && work.status === 'held') && (
             <p className={styles.reason}>{record.error}</p>
           )}

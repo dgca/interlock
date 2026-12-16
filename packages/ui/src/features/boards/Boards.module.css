@@ -196,6 +196,8 @@
     grid-row: 1 / span 2;
     position: sticky;
     top: 0;
+    max-height: calc(100vh - 140px);
+    overflow-y: auto;
   }
 }
 .decisionHeading {
@@ -251,7 +253,8 @@
   outline-offset: 2px;
 }
 .evidence pre,
-.markdown pre {
+.markdown pre,
+.rawContext {
   margin: 0;
   padding: 12px 14px;
   border-radius: 6px;
@@ -261,6 +264,14 @@
   line-height: 1.5;
   overflow-x: auto;
   white-space: pre;
+}
+.rawContext {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rawContext:focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: 2px;
 }
 .policyList {
   margin: 0;

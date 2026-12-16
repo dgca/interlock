@@ -365,16 +365,43 @@ export class ScriptApprovals {
     const run = this.store.get<Run>('runs', target.runId);
     const execution = run?.executions.find((e) => e.id === target.executionId);
     const script = run && execution && this.step(run, execution);
-    if (!script?.record)
+    if (!run || !execution || !script?.record)
       throw new InterlockError('Script approval request not found');
     if (script.record.state === 'approved') return script.record;
+    const approvedAt = new Date().toISOString();
     const approved: ScriptApproval = {
       ...script.record,
       state: 'approved',
-      approvedAt: new Date().toISOString(),
+      approvedAt,
     };
-    this.store.put(collection, approved);
-    this.store.touchRun(target.runId);
+    this.store.transaction(() => {
+      this.store.put(collection, approved);
+      if (script.language === 'permission-policy') {
+        const version = this.store.getVersion(
+          run.workflowId,
+          execution.version ?? run.version,
+        );
+        const hooks = version
+          ? definitionScripts(version.definition).filter((item) =>
+              item.nodeId.startsWith('workspace.'),
+            )
+          : [];
+        for (const hook of hooks) {
+          const hookRecord = this.store.get<ScriptApproval>(
+            collection,
+            scriptApprovalId(run.workflowId, scriptContentHash(hook)),
+          );
+          if (hookRecord?.state === 'pending') {
+            this.store.put<ScriptApproval>(collection, {
+              ...hookRecord,
+              state: 'approved',
+              approvedAt,
+            });
+          }
+        }
+      }
+      this.store.touchRun(target.runId);
+    });
     return approved;
   }
 }

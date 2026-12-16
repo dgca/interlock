@@ -91,6 +91,27 @@ function splitQuestion(text: string): { title: string; body?: string } {
   return { title: title || normalized, body: body || undefined };
 }
 
+function RequestContext({
+  kind,
+  text,
+}: {
+  kind: Detail['kind'];
+  text: string;
+}) {
+  if (kind === 'human') return <MarkdownContent>{text}</MarkdownContent>;
+  if (kind === 'permission')
+    return (
+      <pre
+        className={classes.rawContext}
+        tabIndex={0}
+        aria-label="Permission request details"
+      >
+        {text}
+      </pre>
+    );
+  return <p className={classes.reviewText}>{text}</p>;
+}
+
 export function RequestView({
   target,
   backLabel,
@@ -182,10 +203,10 @@ export function RequestView({
                   {question.title}
                 </h2>
                 {question.body && (
-                  <MarkdownContent>{question.body}</MarkdownContent>
+                  <RequestContext kind={detail.kind} text={question.body} />
                 )}
                 {'context' in detail && detail.context && (
-                  <MarkdownContent>{detail.context}</MarkdownContent>
+                  <RequestContext kind={detail.kind} text={detail.context} />
                 )}
               </Stack>
               <Stack
@@ -215,10 +236,10 @@ export function RequestView({
                 {question.title}
               </h2>
               {question.body && (
-                <MarkdownContent>{question.body}</MarkdownContent>
+                <RequestContext kind={detail.kind} text={question.body} />
               )}
               {'context' in detail && detail.context && (
-                <MarkdownContent>{detail.context}</MarkdownContent>
+                <RequestContext kind={detail.kind} text={detail.context} />
               )}
               <RequestAnswer
                 key={key}
