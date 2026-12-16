@@ -14,6 +14,7 @@ import { codexAdapter } from '../packages/runtime/src/executors/codex.js';
 import { piAdapter } from '../packages/runtime/src/executors/pi.js';
 import {
   HarnessAuthError,
+  HarnessResultError,
   classifyHarnessError,
 } from '../packages/runtime/src/executors/contracts.js';
 
@@ -159,6 +160,138 @@ describe('signed-out harness authentication holds (#583)', () => {
       retryable: false,
       reason: 'Invalid API key',
     });
+
+    // Non-error plain prose mentioning 401/API keys must NOT trigger an auth hold.
+    await expect(
+      claudeAdapter.run({
+        ...common,
+        command: managedFixture,
+        profile: {
+          ...baseProfile,
+          harness: 'claude-code',
+          model: 'auth-plain-prose',
+        },
+        work: makeWork(),
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof HarnessResultError && !(err instanceof HarnessAuthError),
+    );
+
+    // Mid-task 401 after assistant work started fails normally rather than hiding side effects.
+    await expect(
+      claudeAdapter.run({
+        ...common,
+        command: managedFixture,
+        profile: {
+          ...baseProfile,
+          harness: 'claude-code',
+          model: 'late-auth-failed',
+        },
+        work: makeWork(),
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof HarnessResultError && !(err instanceof HarnessAuthError),
+    );
+  });
+
+  it('flags unavailable auth probes in doctor --live and preserves auth holds across restart', async () => {
+    const cwd = tempDir();
+    const dbPath = join(cwd, 'interlock.sqlite');
+    const store1 = new Store(dbPath);
+    const engine1 = new Engine(store1, cwd);
+    let runId = '';
+    try {
+      await engine1.executors.manage({
+        action: 'save',
+        profile: {
+          id: 'claude-code',
+          name: 'Claude Code',
+          harness: 'claude-code',
+          enabled: true,
+          command: managedFixture,
+          cwd,
+          model: 'auth-until-signed-in',
+          permissions: 'standard',
+          expectedRevision: 0,
+        },
+      });
+      // Simulate doctor --live when adapter.models() fails with a 401 auth error.
+      engine1.executors.start([
+        {
+          ...claudeAdapter,
+          models: () =>
+            Promise.reject(new Error('401 Unauthorized: Please run /login')),
+        },
+      ]);
+      const liveReport = await engine1.doctor({ live: true });
+      const liveCheck = liveReport.checks.find((c) =>
+        c.name.startsWith('Live probe:'),
+      );
+      expect(liveCheck).toMatchObject({ status: 'fail' });
+      expect(liveCheck?.message).toContain('Sign-in required for Claude Code');
+      expect(liveCheck?.remediation).toContain('Sign in to Claude Code');
+
+      const def = blankDefinition();
+      const agent = def.nodes.find((n) => n.kind === 'agent');
+      if (agent?.kind === 'agent') {
+        agent.executor = 'claude-code';
+        agent.maxAttempts = 1;
+        agent.outputSchema = {
+          type: 'object',
+          properties: { ok: { type: 'boolean' } },
+          required: ['ok'],
+        };
+      }
+      const wf = engine1.create('Restart auth hold', '', def);
+      engine1.publish(wf.id);
+      runId = engine1.start(wf.id, {}).run.id;
+
+      await waitFor(() => {
+        const work = store1.work(undefined, runId)[0];
+        const exec = store1.list<ManagedExecution>('managedExecutions')[0];
+        return (
+          work?.status === 'held' &&
+          exec?.state === 'needs_human' &&
+          Boolean(exec.endedAt)
+        );
+      });
+    } finally {
+      await engine1.executors.stop();
+      engine1.stop();
+      store1.close();
+    }
+
+    // Restart server on the same DB: ended auth hold must NOT be clobbered to interrupted.
+    const store2 = new Store(dbPath);
+    const engine2 = new Engine(store2, cwd);
+    try {
+      engine2.executors.start([claudeAdapter]);
+      const execAfterRestart =
+        store2.list<ManagedExecution>('managedExecutions')[0];
+      expect(execAfterRestart.state).toBe('needs_human');
+      expect(engine2.requests.current()[0]?.label).toBe(
+        'Sign in to Claude Code',
+      );
+
+      // Sign in and resume via manageWorkHold: run completes cleanly.
+      writeFileSync(join(cwd, '.signed-in'), 'ok');
+      const work = store2.work(undefined, runId)[0];
+      engine2.manageWorkHold({
+        action: 'resume',
+        workId: work.id,
+        expectedAttempt: work.attempt,
+        expectedRevision: work.holdRevision ?? 0,
+        actor: 'person',
+      });
+      await waitFor(() => engine2.run(runId).status === 'completed');
+      expect(engine2.run(runId).output).toMatchObject({ ok: true });
+    } finally {
+      await engine2.executors.stop();
+      engine2.stop();
+      store2.close();
+    }
   });
 
   it.each(['reconcile', 'resume'] as const)(

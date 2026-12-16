@@ -70,13 +70,32 @@ const end = (allowed) => {
   if (
     model === 'auth-failed' ||
     model === 'auth-401-result' ||
-    model === 'auth-until-signed-in'
+    model === 'auth-until-signed-in' ||
+    model === 'auth-plain-prose' ||
+    model === 'late-auth-failed'
   ) {
     const signedIn =
       model === 'auth-until-signed-in' &&
       existsSync(join(process.cwd(), '.signed-in'));
     if (!signedIn) {
       if (codex) {
+        // Real codex app-server emits userMessage items before calling the API.
+        send({
+          method: 'item/started',
+          params: {
+            threadId: session,
+            turnId: 'turn',
+            item: { type: 'userMessage', id: 'user-1' },
+          },
+        });
+        send({
+          method: 'item/completed',
+          params: {
+            threadId: session,
+            turnId: 'turn',
+            item: { type: 'userMessage', id: 'user-1' },
+          },
+        });
         send({
           method: 'turn/completed',
           params: {
@@ -90,6 +109,44 @@ const end = (allowed) => {
               },
             },
           },
+        });
+      } else if (model === 'auth-plain-prose') {
+        send({
+          type: 'assistant',
+          session_id: session,
+          message: {
+            role: 'assistant',
+            content: [
+              {
+                type: 'text',
+                text: 'The service returned 401 Unauthorized (Invalid API key).',
+              },
+            ],
+          },
+        });
+        send({
+          type: 'result',
+          subtype: 'success',
+          session_id: session,
+          is_error: false,
+          result: 'The service returned 401 Unauthorized (Invalid API key).',
+        });
+      } else if (model === 'late-auth-failed') {
+        send({
+          type: 'assistant',
+          session_id: session,
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Working on the task...' }],
+          },
+        });
+        send({
+          type: 'result',
+          subtype: 'success',
+          session_id: session,
+          is_error: true,
+          api_error_status: 401,
+          result: 'OAuth token has expired · Please run /login',
         });
       } else if (model === 'auth-401-result') {
         send({
@@ -345,7 +402,9 @@ for await (const line of createInterface({ input: process.stdin })) {
       if (
         model === 'auth-failed' ||
         model === 'auth-401-result' ||
-        model === 'auth-until-signed-in'
+        model === 'auth-until-signed-in' ||
+        model === 'auth-plain-prose' ||
+        model === 'late-auth-failed'
       ) {
         end(true);
         continue;
@@ -669,7 +728,9 @@ for await (const line of createInterface({ input: process.stdin })) {
       if (
         model === 'auth-failed' ||
         model === 'auth-401-result' ||
-        model === 'auth-until-signed-in'
+        model === 'auth-until-signed-in' ||
+        model === 'auth-plain-prose' ||
+        model === 'late-auth-failed'
       ) {
         end(true);
         continue;

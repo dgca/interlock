@@ -96,7 +96,11 @@ export class NativeTurns {
       throw new InterlockError(
         'Use retry_model to choose a replacement and resume this assignment',
       );
-    if (this.jobs.has(workId))
+    if (
+      record?.state === 'needs_human' &&
+      record.endedAt &&
+      this.jobs.has(workId)
+    )
       throw new InterlockError('The harness session is still closing');
   }
   onWorkHoldResumed(
@@ -451,7 +455,7 @@ export class NativeTurns {
               session,
               r,
               classification.reason,
-              hadNativeSession,
+              hadNativeSession || continuationTurns > 0,
             );
             return;
           }

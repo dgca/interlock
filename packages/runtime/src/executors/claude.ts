@@ -380,8 +380,9 @@ export const claudeAdapter: HarnessAdapter = {
               });
           }
         }
-        if (message.type === 'auth_status' && message.error) {
-          authError = message.error;
+        if (message.type === 'auth_status') {
+          if (message.error) authError = message.error;
+          else if (!message.isAuthenticating) authError = undefined;
           continue;
         }
         if (message.type === 'assistant') {
@@ -391,9 +392,6 @@ export const claudeAdapter: HarnessAdapter = {
             .join('\n')
             .trim();
           if (text) lastAssistantText = text.slice(0, 2000);
-          const hasToolUse = message.message.content.some(
-            (b) => b.type === 'tool_use',
-          );
           if (message.error === 'model_not_found') modelRefused = true;
           else if (
             message.error === 'authentication_failed' ||
@@ -401,8 +399,7 @@ export const claudeAdapter: HarnessAdapter = {
             message.error === 'cloud_credential_error'
           )
             authError = text || message.error;
-          else if (!message.error && (hasToolUse || !isAuthFailure(text)))
-            taskStarted = true;
+          else if (!message.error) taskStarted = true;
           const usage = streamedUsage(message.message);
           if (usage) input.onUsage?.(usage, 'attempt');
           for (const [index, block] of message.message.content.entries()) {
@@ -435,31 +432,34 @@ export const claudeAdapter: HarnessAdapter = {
             : '') ||
           lastAssistantText ||
           '';
-        if (authError)
-          throw new HarnessAuthError(
-            `Claude Code authentication failed: ${authError.slice(0, 2000)}`,
-          );
-        if ('api_error_status' in message && message.api_error_status === 401)
-          throw new HarnessAuthError(
-            `Claude Code authentication failed (HTTP 401)${resultDetail ? ': ' + resultDetail.slice(0, 2000) : ''}`,
-          );
         if (message.subtype !== 'success' && modelRefused && !taskStarted)
           throw new HarnessModelError(
             'Claude Code rejected the selected model (model_not_found)',
           );
         if (message.subtype !== 'success') {
-          if (!taskStarted && isAuthFailure(resultDetail))
+          if (
+            !taskStarted &&
+            (authError ||
+              ('api_error_status' in message &&
+                message.api_error_status === 401) ||
+              isAuthFailure(resultDetail))
+          )
             throw new HarnessAuthError(
-              `Claude Code authentication failed: ${resultDetail.slice(0, 2000)}`,
+              `Claude Code authentication failed: ${(authError ?? resultDetail).slice(0, 2000)}`,
             );
           throw new HarnessResultError(
             `Claude Code ended with ${message.subtype}${'errors' in message ? ': ' + message.errors.join('; ').slice(0, 2000) : ''}`,
           );
         }
         if (message.is_error) {
-          if (!taskStarted && isAuthFailure(resultDetail))
+          if (
+            !taskStarted &&
+            (authError ||
+              message.api_error_status === 401 ||
+              isAuthFailure(resultDetail))
+          )
             throw new HarnessAuthError(
-              `Claude Code authentication failed: ${resultDetail.slice(0, 2000)}`,
+              `Claude Code authentication failed: ${(authError ?? resultDetail).slice(0, 2000)}`,
             );
           throw new HarnessResultError(
             `Claude Code returned an error: ${(resultDetail || 'unknown error').slice(0, 2000)}`,
@@ -471,9 +471,9 @@ export const claudeAdapter: HarnessAdapter = {
           typeof envelope !== 'object' ||
           !Object.hasOwn(envelope, 'result')
         ) {
-          if (!taskStarted && isAuthFailure(resultDetail))
+          if (!taskStarted && (authError || message.api_error_status === 401))
             throw new HarnessAuthError(
-              `Claude Code authentication failed: ${resultDetail.slice(0, 2000)}`,
+              `Claude Code authentication failed: ${(authError ?? resultDetail).slice(0, 2000)}`,
             );
           throw new HarnessResultError(
             'Claude Code completed without a structured assignment result',
@@ -518,25 +518,39 @@ export const claudeAdapter: HarnessAdapter = {
             : undefined,
         };
       }
-      if (authError)
+      if (!taskStarted && authError)
         throw new HarnessAuthError(
           `Claude Code authentication failed: ${authError.slice(0, 2000)}`,
         );
-      if (!taskStarted && isAuthFailure(stderrTail))
+      const stderrAuth = !taskStarted ? authLine(stderrTail) : undefined;
+      if (stderrAuth)
         throw new HarnessAuthError(
-          `Claude Code authentication failed: ${stderrTail.trim().slice(0, 2000)}`,
+          `Claude Code authentication failed: ${stderrAuth}`,
         );
       throw new Error('Claude Code ended without an assignment result');
     } catch (error) {
       if (error instanceof HarnessAuthError) throw error;
-      if (!taskStarted && isAuthFailure(error))
+      if (
+        !input.signal.aborted &&
+        !taskStarted &&
+        !(error instanceof HarnessModelError) &&
+        isAuthFailure(error)
+      )
         throw new HarnessAuthError(
           error instanceof Error ? error.message : String(error),
         );
-      if (!taskStarted && isAuthFailure(stderrTail))
-        throw new HarnessAuthError(
-          `Claude Code authentication failed: ${stderrTail.trim().slice(0, 2000)}`,
-        );
+      if (
+        !input.signal.aborted &&
+        !taskStarted &&
+        !(error instanceof HarnessModelError) &&
+        !(error instanceof HarnessResultError)
+      ) {
+        const stderrAuth = authLine(stderrTail);
+        if (stderrAuth)
+          throw new HarnessAuthError(
+            `Claude Code authentication failed: ${stderrAuth}`,
+          );
+      }
       if (
         !taskStarted &&
         error instanceof HarnessResultError &&
@@ -555,6 +569,15 @@ export const claudeAdapter: HarnessAdapter = {
     }
   },
 };
+
+/** Extract only the matching authentication error line(s) from stderr. */
+function authLine(stderr: string): string | undefined {
+  const lines = stderr
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && isAuthFailure(line));
+  return lines.length ? lines.slice(-2).join(' ').slice(0, 400) : undefined;
+}
 
 /**
  * Why this session's Interlock server is not usable, or undefined when Claude

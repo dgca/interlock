@@ -280,7 +280,7 @@ export class ExecutorManager {
     for (const record of this.engine.store.list<ManagedExecution>(
       attemptsCollection,
     ))
-      if (active(record))
+      if (active(record) && !record.endedAt)
         this.interrupted(
           record,
           'Interlock restarted during execution. Stop the previous harness session and subprocesses, then confirm before retrying.',

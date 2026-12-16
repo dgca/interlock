@@ -375,16 +375,33 @@ export async function runDoctor(
               profileId: profile.id,
               refresh: true,
             });
-            checks.push({
-              category: 'harnesses',
-              name: `Live probe: ${profile.name}`,
-              status: 'ok',
-              message: `Live probe succeeded (${models.models.length} model(s) available)`,
-              details: {
-                profileId: profile.id,
-                modelCount: models.models.length,
-              },
-            });
+            if (models.status === 'unavailable') {
+              const detail = models.message || 'Model probe unavailable';
+              const authProblem = isAuthFailure(detail);
+              checks.push({
+                category: 'harnesses',
+                name: `Live probe: ${profile.name}`,
+                status: 'fail',
+                message: authProblem
+                  ? `Sign-in required for ${harnessDisplayName(profile.harness)}: ${detail}`
+                  : `Live probe failed: ${detail}`,
+                details: { profileId: profile.id },
+                remediation: authProblem
+                  ? `Sign in to ${harnessDisplayName(profile.harness)} or configure valid credentials, then re-run doctor.`
+                  : 'Verify network connectivity, API keys, or harness login credentials.',
+              });
+            } else {
+              checks.push({
+                category: 'harnesses',
+                name: `Live probe: ${profile.name}`,
+                status: 'ok',
+                message: `Live probe succeeded (${models.models.length} model(s) available)`,
+                details: {
+                  profileId: profile.id,
+                  modelCount: models.models.length,
+                },
+              });
+            }
           } catch (err) {
             const authProblem = isAuthFailure(err);
             checks.push({
