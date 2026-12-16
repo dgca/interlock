@@ -123,18 +123,45 @@ it.each(['http', 'stdio'])(
       expect(
         await runCommand(['usage', next, '{"includeChain":true}']),
       ).toMatchObject({ includedRuns: 2, totals: { attempts: 1 } });
-      expect(await call('cancel_run', { id: first.runId })).toMatchObject({
-        run: { status: 'completed' },
+      const firstId = String(first.runId);
+      const nextId = String(next);
+      expect(await call('cancel_run', { id: firstId })).toMatchObject({
+        ok: true,
+        runId: firstId,
+        runStatus: 'completed',
+        scope: 'run',
+        chainState: { latestRunId: nextId },
       });
-      expect(engine.run(next).status).toBe('waiting');
+      expect(engine.run(nextId).status).toBe('waiting');
+      expect(await runCommand(['cancel', firstId, '--chain'])).toMatchObject({
+        chain: { cancelledAt: expect.any(String) as string },
+      });
+      expect(engine.run(nextId).status).toBe('cancelled');
       expect(
-        await runCommand(['cancel', first.runId, '--chain']),
-      ).toMatchObject({ chain: { cancelledAt: expect.any(String) } });
-      expect(engine.run(next).status).toBe('cancelled');
-      expect(
-        await call('cancel_run', { id: first.runId, scope: 'chain' }),
+        await call('cancel_run', { id: firstId, scope: 'chain' }),
       ).toMatchObject({
-        chain: { latestRunId: next, cancelledAt: expect.any(String) },
+        ok: true,
+        runId: nextId,
+        runStatus: 'cancelled',
+        next: 'inspect_result',
+        scope: 'chain',
+        chainState: {
+          latestRunId: nextId,
+          latestStatus: 'cancelled',
+          cancelledAt: expect.any(String) as string,
+        },
+      });
+      expect(
+        await call('cancel_run', {
+          id: firstId,
+          scope: 'chain',
+          detail: 'full',
+        }),
+      ).toMatchObject({
+        chain: {
+          latestRunId: nextId,
+          cancelledAt: expect.any(String) as string,
+        },
       });
     } finally {
       if (prior === undefined) delete process.env.INTERLOCK_URL;

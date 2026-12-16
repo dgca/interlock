@@ -121,9 +121,11 @@ export function createMcpClient(url?: string) {
       start: client.runs.start.mutate,
       get: client.runs.get.query,
       retry: client.runs.retry.mutate,
+      retrySummary: client.runs.retrySummary.mutate,
       previewCancellation: client.runs.previewCancellation.query,
       cancelTree: client.runs.cancelTree.mutate,
       cancel: client.runs.cancel.mutate,
+      cancelSummary: client.runs.cancelSummary.mutate,
     },
     work: {
       hold: client.work.hold.mutate,
@@ -138,6 +140,7 @@ export function createMcpClient(url?: string) {
       submit: client.work.submit.mutate,
       renew: client.work.renew.mutate,
       fail: client.work.fail.mutate,
+      failSummary: client.work.failSummary.mutate,
       // A session with INTERLOCK_WORK_ID and INTERLOCK_TOOL_TOKEN set (for
       // example by a custom launcher) need not repeat them in each call.
       callTool: (

@@ -47,8 +47,8 @@ Use existing tools, without restarting a run:
 
 - `get_run` reads lineage, the checkpoint execution and the latest chain state.
 - `list_runs` accepts `chainRootRunId` and retains its existing status and limit filters.
-- Briefings and compact start/submission responses expose run chain links. `next:continue_as_new` means follow the returned `nextCall` to the successor's briefing, even though the predecessor completed. A briefing is a snapshot of one run and its children, not the whole chain's execution history.
-- `cancel_run` defaults to `scope:"run"`, preserving existing cancellation. Explicit `scope:"chain"` accepts any member ID, including a completed predecessor, stops the latest run and prevents further continuation or retries. Detached descendants remain independent under either scope. Cancellation never changes already completed predecessor outcomes.
+- Briefings and compact mutation responses expose run chain links. `next:continue_as_new` means follow the returned `nextCall` to the successor's briefing, even though the predecessor completed. A briefing is a snapshot of one run and its children, not the whole chain's execution history.
+- `cancel_run` defaults to `scope:"run"`, preserving existing cancellation. Explicit `scope:"chain"` accepts any member ID, including a completed predecessor, stops the latest run and prevents further continuation or retries, and summarizes the cancelled latest run (with `chainState`) in default summary mode. Detached descendants remain independent under either scope. Cancellation never changes already completed predecessor outcomes.
 
 CLI equivalents:
 

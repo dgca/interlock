@@ -1,5 +1,12 @@
-import { InterlockError, type Run } from '@interlock/core';
+import {
+  continuationLimitSchema,
+  InterlockError,
+  retrySummarySchema,
+  type RetriedStep,
+  type Run,
+} from '@interlock/core';
 import type { Store } from '@interlock/storage';
+import type { Continuation } from './continuation.js';
 import { terminal } from './engineHelpers.js';
 import {
   uncertainClaimCollection,
@@ -30,6 +37,7 @@ export class RunRetry {
     private readonly inspection: RunInspection,
     private readonly versions: VersionCleanup,
     private readonly testbench: Testbench,
+    private readonly continuation: Continuation,
   ) {}
   private assertResumeSafe(run: Run, checked = new Set<string>()) {
     if (checked.has(run.id)) return;
@@ -119,8 +127,35 @@ export class RunRetry {
     this.save(run);
     this.event(run, 'run.retried', 'Explicit retry requested');
   }
-  retry(id: string) {
-    this.store.transaction(() => {
+  private retriedStep(run: Run): RetriedStep | undefined {
+    const execution = run.executions.at(-1);
+    const nodeId =
+      run.cursor ??
+      (execution && execution.status !== 'completed'
+        ? execution.nodeId
+        : undefined);
+    if (!nodeId) return undefined;
+    const matching =
+      execution?.nodeId === nodeId && execution.status !== 'completed'
+        ? execution
+        : undefined;
+    const node = matching
+      ? undefined
+      : this.store
+          .getVersion(run.workflowId, run.version)
+          ?.definition.nodes.find((candidate) => candidate.id === nodeId);
+    const label = matching?.label ?? node?.label;
+    const kind = matching?.kind ?? node?.kind;
+    return {
+      runId: run.id,
+      nodeId,
+      ...(label ? { label } : {}),
+      ...(kind ? { kind } : {}),
+      ...(matching ? { previousExecutionId: matching.id } : {}),
+    };
+  }
+  private retryRun(id: string): RetriedStep | undefined {
+    const retriedStep = this.store.transaction(() => {
       const run = this.run(id);
       if (run.status !== 'failed')
         throw new InterlockError('Only failed runs can be retried');
@@ -144,6 +179,7 @@ export class RunRetry {
       )
         throw new InterlockError('Retry the failed parent run instead');
       this.testbench.assertRetryCapacity(run);
+      const step = this.retriedStep(run);
       if (run.parentRunId && run.parentMode !== 'detached') {
         const parent = this.run(run.parentRunId);
         const execution = parent.executions.at(-1);
@@ -157,12 +193,25 @@ export class RunRetry {
             'run.retry-queued',
             'Explicit retry queued within parent concurrency limit',
           );
-          return;
+          return step;
         }
       }
       this.resumeStep(run);
+      return step;
     });
     this.pump();
+    return retriedStep;
+  }
+  retry(id: string) {
+    this.retryRun(id);
     return this.inspect(id);
+  }
+  retrySummary(id: string, limit = 20) {
+    const bounded = continuationLimitSchema.parse(limit);
+    const retriedStep = this.retryRun(id);
+    return retrySummarySchema.parse({
+      ...this.continuation.summary(this.inspection.lifecycleRunId(id), bounded),
+      ...(retriedStep ? { retriedStep } : {}),
+    });
   }
 }

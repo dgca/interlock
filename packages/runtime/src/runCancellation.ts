@@ -1,11 +1,14 @@
 import {
   cancelRunTreeSchema,
+  cancelSummarySchema,
+  continuationLimitSchema,
   type CancelRunTree,
   type JoinCancel as Why,
   type Run,
 } from '@interlock/core';
 import type { Store } from '@interlock/storage';
 import type { BackgroundScripts } from './backgroundScripts.js';
+import type { Continuation } from './continuation.js';
 import { type Cb, now, terminal } from './engineHelpers.js';
 import type { RunChains } from './runChains.js';
 import type { RunInspection } from './runInspection.js';
@@ -34,6 +37,7 @@ export class RunCancellation {
     private readonly holds: WorkHolds,
     private readonly chains: RunChains,
     private readonly inspection: RunInspection,
+    private readonly continuation: Continuation,
   ) {}
   /** Records why on each run and unfinished step; joins cancel in their transaction. */
   cancelTree(id: string, afterCommit?: Cb, why?: Why) {
@@ -135,13 +139,35 @@ export class RunCancellation {
     this.pump();
     return result;
   }
-  cancel(id: string, scope: 'run' | 'chain' = 'run') {
-    this.store.transaction(() =>
-      this.cancelTree(
-        scope === 'chain' ? this.chains.cancel(this.run(id)) : id,
-      ),
-    );
+  private cancelRun(id: string, scope: 'run' | 'chain' = 'run') {
+    const target = this.store.transaction(() => {
+      const targetId =
+        scope === 'chain' ? this.chains.cancel(this.run(id)) : id;
+      this.cancelTree(targetId);
+      return targetId;
+    });
     this.pump();
+    return target;
+  }
+  cancel(id: string, scope: 'run' | 'chain' = 'run') {
+    this.cancelRun(id, scope);
     return this.inspect(id);
+  }
+  cancelSummary(id: string, scope: 'run' | 'chain' = 'run', limit = 20) {
+    const bounded = continuationLimitSchema.parse(limit);
+    const target = this.cancelRun(id, scope);
+    const chain = this.chains.read(this.run(target));
+    return cancelSummarySchema.parse({
+      ...this.continuation.summary(target, bounded),
+      scope,
+      ...(chain
+        ? {
+            chainState: {
+              ...chain,
+              latestStatus: this.run(chain.latestRunId).status,
+            },
+          }
+        : {}),
+    });
   }
 }
