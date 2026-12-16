@@ -550,7 +550,7 @@ export function NodeInspector({
                   })
                 }
               />
-              <ScriptRetrySettings node={node} onChange={patch} />
+              <ScriptRetrySettings key={node.id} node={node} onChange={patch} />
             </NodeSection>
           </>
         )}

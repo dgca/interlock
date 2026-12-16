@@ -169,6 +169,13 @@ export const scriptRetrySchema = transientRetrySchema
   .omit({ windowMs: true })
   .extend({
     retryOn: z.enum(['signal', 'recognized', 'any']).default('recognized'),
+    retryExitCodes: z
+      .array(z.number().int().min(1).max(255))
+      .max(32)
+      .optional()
+      .describe(
+        'Additional non-zero exit codes (1-255) that request a retry in every retryOn mode (for example 28 for curl timeouts).',
+      ),
   });
 export type ScriptRetry = z.infer<typeof scriptRetrySchema>;
 

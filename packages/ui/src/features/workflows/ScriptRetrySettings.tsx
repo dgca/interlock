@@ -1,4 +1,10 @@
-import { NativeSelect, NumberInput, Switch } from '../../design-system';
+import { useEffect, useRef, useState } from 'react';
+import {
+  NativeSelect,
+  NumberInput,
+  Switch,
+  TextInput,
+} from '../../design-system';
 
 import type { WorkflowNode } from '@interlock/core';
 
@@ -14,12 +20,12 @@ const retryOn = [
   {
     value: 'signal',
     label: 'Only when the Script asks',
-    hint: 'Retries exit code 75, or a JSON object with retryable or transient set to true as the whole output or the last error line.',
+    hint: 'Retries exit code 75, any listed retry exit code, or a JSON object with retryable or transient set to true as the whole output or the last error line.',
   },
   {
     value: 'recognized',
     label: 'Recognized transient errors',
-    hint: 'Also retries when the last error lines report a network failure, timeout, HTTP 429 or 5xx, or a busy database lock.',
+    hint: 'Also retries when the last error lines report a concrete network, HTTP 408/429/5xx, or database lock error.',
   },
   {
     value: 'any',
@@ -27,6 +33,36 @@ const retryOn = [
     hint: 'Also retries an unrecognized failure, and stops when the same exit code and error output repeat.',
   },
 ];
+
+function formatExitCodes(codes?: number[]) {
+  return codes?.length ? codes.join(', ') : '';
+}
+
+function parseRetryExitCodes(raw: string): {
+  codes?: number[];
+  error?: string;
+} {
+  const parts = raw
+    .split(/[\s,]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!parts.length) return { codes: undefined };
+  const seen = new Set<number>();
+  for (const part of parts) {
+    if (!/^\d+$/.test(part))
+      return {
+        error: 'Enter whole exit codes from 1 to 255, separated by commas.',
+      };
+    const code = Number(part);
+    if (!Number.isInteger(code) || code < 1 || code > 255)
+      return {
+        error: 'Exit codes must be whole numbers from 1 to 255.',
+      };
+    seen.add(code);
+  }
+  if (seen.size > 32) return { error: 'List at most 32 exit codes.' };
+  return { codes: Array.from(seen) };
+}
 
 /**
  * Opt-in automatic retry for a foreground Script. Omitted and maxRetries 0
@@ -42,6 +78,31 @@ export function ScriptRetrySettings({
   const value = node.transientRetry;
   const enabled = (value?.maxRetries ?? 0) > 0;
   const background = node.executionMode === 'background';
+  const externalKey = formatExitCodes(value?.retryExitCodes);
+  const lastNodeId = useRef(node.id);
+  const lastEmitted = useRef(externalKey);
+  const codesInputRef = useRef<HTMLInputElement>(null);
+  const [rawCodes, setRawCodes] = useState(externalKey);
+  const [codesError, setCodesError] = useState<string | undefined>();
+
+  useEffect(() => {
+    if (
+      node.id !== lastNodeId.current ||
+      !enabled ||
+      background ||
+      externalKey !== lastEmitted.current
+    ) {
+      lastNodeId.current = node.id;
+      lastEmitted.current = externalKey;
+      setRawCodes(externalKey);
+      setCodesError(undefined);
+    }
+  }, [node.id, enabled, background, externalKey]);
+
+  useEffect(() => {
+    codesInputRef.current?.setCustomValidity(codesError ?? '');
+  }, [codesError, enabled, background]);
+
   // A background Script cannot publish with retry on. Keep the switch visible
   // while a raw edit has left both set, so it can be turned off here.
   if (background && !enabled)
@@ -93,6 +154,32 @@ export function ScriptRetrySettings({
                 },
               })
             }
+          />
+          <TextInput
+            ref={codesInputRef}
+            mt="md"
+            label="Retry exit codes"
+            description="Optional comma-separated exit codes (1–255) that always request a retry in addition to exit 75 (for example 28 for curl timeouts)."
+            placeholder="e.g. 28, 56"
+            value={rawCodes}
+            error={codesError}
+            onChange={(event) => {
+              const next = event.currentTarget.value;
+              setRawCodes(next);
+              const parsed = parseRetryExitCodes(next);
+              event.currentTarget.setCustomValidity(parsed.error ?? '');
+              setCodesError(parsed.error);
+              if (!parsed.error) {
+                const rest = { ...current };
+                delete rest.retryExitCodes;
+                lastEmitted.current = formatExitCodes(parsed.codes);
+                onChange({
+                  transientRetry: parsed.codes
+                    ? { ...rest, retryExitCodes: parsed.codes }
+                    : rest,
+                });
+              }
+            }}
           />
           <NumberInput
             mt="md"

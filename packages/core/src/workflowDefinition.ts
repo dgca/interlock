@@ -339,7 +339,7 @@ const nodeShapeSchema = z.discriminatedUnion('kind', [
     transientRetry: scriptRetrySchema
       .optional()
       .describe(
-        'Foreground only. Retries an observed non-zero exit. retryOn signal: only exit 75 or a retryable/transient JSON marker. recognized (default): also known transient error text. any: also one probe of an unrecognized failure. maxRetries bounds one visit; delay doubles from initialBackoffMs, capped at 5 minutes. Omit or set maxRetries 0 for no retry.',
+        'Foreground only. Retries an observed non-zero exit. retryOn signal: only exit 75, listed retryExitCodes, or a retryable/transient JSON marker. recognized (default): also concrete transient network, HTTP 408/429/5xx, or lock errors in the last error lines. any: also one probe of an unrecognized failure. maxRetries bounds one visit; delay doubles from initialBackoffMs, capped at 5 minutes. Omit or set maxRetries 0 for no retry.',
       ),
     ...scriptEnvironmentFields,
     // Older saved nodes omit language and must continue to run as Bash.

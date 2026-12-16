@@ -4,7 +4,6 @@ import type {
   ScriptRetryState,
 } from '@interlock/core';
 import { createHash } from 'node:crypto';
-import { classifyFailureText } from './executors/contracts.js';
 
 /** What a foreground Script launch actually produced, kept for retry judgment. */
 export type ScriptExitOutcome =
@@ -111,21 +110,37 @@ export function parseScriptRetryRequest(
   }
 }
 
-/** Narrow lock contention that a Script can reasonably repeat. */
-const scriptLockBusy =
-  /\b(?:SQLITE_BUSY|SQLITE_LOCKED)\b|database (?:table )?is locked|database is busy|lock wait timeout/i;
+/** Concrete HTTP 4xx client errors that a Script should not retry by text. */
+const scriptPermanent =
+  /\b(?:HTTP(?:\/\d(?:\.\d)?)?\s+40[013]|status(?:\s+code)?\s*[:=]\s*40[013])\b/i;
+
+/** Concrete OS/network/HTTP/lock error signatures safe to treat as transient for Scripts. */
+const scriptTransient = [
+  /\b(?:ECONNRESET|ETIMEDOUT|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EPIPE|EAI_AGAIN|ENOTFOUND|ENOBUFS|ECONNABORTED|UND_ERR_CONNECT_TIMEOUT|UND_ERR_HEADERS_TIMEOUT|UND_ERR_BODY_TIMEOUT|UND_ERR_SOCKET)\b/,
+  /\bsocket\s+hang\s+up\b|\bconnection\s+(?:reset\s+by\s+peer|timed\s+out|refused)\b|\b(?:connect|read|request|gateway|upstream|operation|tls\s+handshake|ssl\s+handshake)\s+timed?\s*out\b/i,
+  /\b(?:HTTP(?:\/\d(?:\.\d)?)?\s+(?:408|429|500|502|503|504)|status(?:\s+code)?\s*[:=]\s*(?:408|429|500|502|503|504))\b|\b(?:429\s+Too\s+Many\s+Requests|502\s+Bad\s+Gateway|503\s+Service\s+Unavailable|504\s+Gateway\s+Timeout)\b|\b(?:too_many_requests|rate_limit_exceeded|service_unavailable|bad_gateway|gateway_timeout|deadline_exceeded)\b/i,
+  /\b(?:SQLITE_BUSY|SQLITE_LOCKED)\b|database\s+(?:table\s+)?is\s+locked|database\s+is\s+busy|lock\s+wait\s+timeout/i,
+];
 
 /**
- * Judges Script failure text. Recognized permanent text stays permanent, even
- * if lock wording also appears. Only an otherwise unknown failure may match a
- * narrow lock-busy pattern, and Agent classification keeps its own defaults.
+ * Judges Script failure text line by line from the end of the tail window.
+ * The most recent matching line decides, so an earlier cleanup warning does
+ * not veto a later network failure; on the same line, permanent wins.
  */
 function classifyScriptFailure(
   text: string,
 ): 'transient' | 'permanent' | 'unknown' {
-  const shared = classifyFailureText(text);
-  if (shared !== 'unknown') return shared;
-  return scriptLockBusy.test(text) ? 'transient' : 'unknown';
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (scriptPermanent.test(line)) return 'permanent';
+    if (scriptTransient.some((pattern) => pattern.test(line)))
+      return 'transient';
+  }
+  return 'unknown';
 }
 
 /**
@@ -194,6 +209,9 @@ export function decideScriptRetry(input: {
   if (outcome.exitCode === 75) {
     layer = 'signal';
     reason = 'Exit 75 requests a retry';
+  } else if (policy.retryExitCodes?.includes(outcome.exitCode)) {
+    layer = 'signal';
+    reason = `Exit ${outcome.exitCode} is listed in retryExitCodes`;
   } else if (outcome.retryRequest) {
     layer = 'signal';
     reason =

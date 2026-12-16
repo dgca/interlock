@@ -63,17 +63,18 @@ A Script node may opt into automatic retry with `transientRetry`. Omission, `tra
   "transientRetry": {
     "maxRetries": 3,
     "initialBackoffMs": 1000,
-    "retryOn": "recognized"
+    "retryOn": "recognized",
+    "retryExitCodes": [28]
   }
 }
 ```
 
-`maxRetries` (0 to 10, default 0) bounds the retries of one visit. `initialBackoffMs` (0 to 60,000, default 1,000) is the first delay; the delay doubles with each retry already made in the visit, up to 5 minutes. `retryOn` (`signal`, `recognized` or `any`, default `recognized`) selects which failures retry. Unlike an Agent's `transientRetry`, a Script has no `windowMs`; the definition rejects it. This is opt-in per Script node. A workflow-level Agent `transientRetry` does not apply to Scripts, and background Scripts and polling checks reject it.
+`maxRetries` (0 to 10, default 0) bounds the retries of one visit. `initialBackoffMs` (0 to 60,000, default 1,000) is the first delay; the delay doubles with each retry already made in the visit, up to 5 minutes. `retryOn` (`signal`, `recognized` or `any`, default `recognized`) selects which failures retry. Optional `retryExitCodes` lists up to 32 additional non-zero exit codes (1–255) that always request a retry in every `retryOn` mode (for example `28` for `curl` operation timeouts). Unlike an Agent's `transientRetry`, a Script has no `windowMs`; the definition rejects it. This is opt-in per Script node. A workflow-level Agent `transientRetry` does not apply to Scripts, and background Scripts and polling checks reject it.
 
 Only an observed non-zero exit is eligible. `retryOn` selects how many of three layers judge it:
 
-1. **The Script asks** (`signal`, and every other setting). Exit code 75 (`EX_TEMPFAIL`), or a JSON object on the complete stdout value or the final stderr line with `retryable: true` or `transient: true`, and an optional `reason`. An exit 0 result never asks, even when it carries those fields.
-2. **Recognized error text** (`recognized`, the default, and `any`). The last 10 non-empty lines of the error output are matched. Network failures, request timeouts the Script reports, HTTP 429, 500/502/503/504, overload, and narrow lock contention (`SQLITE_BUSY`, `database is locked`) retry. Authentication, HTTP 400/401/403, invalid requests, quota, and content-policy text stop immediately. Earlier output is ignored, so a progress line that mentions a timeout does not decide the outcome.
+1. **The Script asks** (`signal`, and every other setting). Exit code 75 (`EX_TEMPFAIL`), any exit code listed in `retryExitCodes`, or a JSON object on the complete stdout value or the final stderr line with `retryable: true` or `transient: true`, and an optional `reason`. An exit 0 result never asks, even when it carries those fields.
+2. **Recognized error text** (`recognized`, the default, and `any`). The last 10 non-empty lines of the error output are checked from the last line upward; the most recent matching line decides (permanent wins on the same line). Concrete network and socket errors (`ECONNRESET`, `ETIMEDOUT`, `ECONNREFUSED`, `EHOSTUNREACH`, `ENETUNREACH`, `EPIPE`, `EAI_AGAIN`, `ENOTFOUND`, `socket hang up`, `connect timed out`, `read timed out`, `TLS handshake timeout`), HTTP `408`/`429`/`500`/`502`/`503`/`504` statuses and error codes, and database lock contention (`SQLITE_BUSY`, `SQLITE_LOCKED`, `database is locked`, `lock wait timeout`) retry. Concrete HTTP `400`/`401`/`403` statuses stop immediately. Bare words such as `timeout`, `rate limit`, `permission denied`, or model-provider-only errors do not match, and earlier output outside the tail window is ignored.
 3. **One probe** (`any` only). An unrecognized exit gets one retry when budget allows. If the next failure repeats the same exit code and the same error output, compared by hash with whitespace collapsed, retrying stops, so an unknown deterministic failure cannot loop. A failure whose output changes on every attempt, such as one that prints a timestamp, uses the whole budget. This early stop never applies to an explicit or recognized transient failure.
 
 With `signal` or `recognized`, a failure that no enabled layer accepts fails the step at once. Choose `signal` when repeating the Script is safe only in cases the Script itself can identify.

@@ -199,8 +199,8 @@ export interface ClassifiedHarnessError {
   reason: string;
 }
 
-/** Three-way text judgment shared by harness and Script failure handling. */
-export type FailureTextClass = 'transient' | 'permanent' | 'unknown';
+/** Three-way text judgment for harness failure handling. */
+type FailureTextClass = 'transient' | 'permanent' | 'unknown';
 
 export function isMissingResultError(error: unknown): boolean {
   if (error instanceof HarnessResultError) {
@@ -274,11 +274,11 @@ export function classifyHarnessError(error: unknown): ClassifiedHarnessError {
 }
 
 /**
- * Judge failure text as transient, permanent, or unknown. Permanent patterns
- * win over transient ones, as they always have for harness errors. Callers
- * decide what an unknown result means; Agents treat it as permanent.
+ * Judge harness failure text as transient, permanent, or unknown. Permanent
+ * patterns win over transient ones. Unclassified harness text defaults to
+ * permanent failure.
  */
-export function classifyFailureText(message: string): FailureTextClass {
+function classifyFailureText(message: string): FailureTextClass {
   // Permanent error checks
   const isPermanent =
     // Quota / billing
