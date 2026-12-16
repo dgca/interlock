@@ -294,10 +294,10 @@ export function RunListBoard({
           </Text>
         ) : !completed.length ? (
           <Text size="sm" c="dimmed">
-            {onClearFilters
-              ? 'No completed runs match these tags.'
-              : (preview.completed.hiddenRoutineCount ?? 0) > 0
-                ? `${preview.completed.hiddenRoutineCount} completed routine ${preview.completed.hiddenRoutineCount === 1 ? 'run is' : 'runs are'} hidden.`
+            {(preview.completed.hiddenRoutineCount ?? 0) > 0
+              ? `${preview.completed.hiddenRoutineCount} ${onClearFilters ? 'matching ' : ''}completed routine ${preview.completed.hiddenRoutineCount === 1 ? 'run is' : 'runs are'} hidden.`
+              : onClearFilters
+                ? 'No completed runs match these tags.'
                 : 'No completed runs yet.'}
           </Text>
         ) : null}

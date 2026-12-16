@@ -162,13 +162,37 @@ it('stamps routine: true on runs started by routine schedule and event triggers 
   expect(handlerRun.status).toBe('completed');
   expect(handlerRun.routine).toBe(true);
 
-  // Portable export preserves routine flag on triggers
+  // Portable export preserves routine flag on schedule and event triggers
   const exported = exportWorkflows(e.store, pollWf.id);
   const exportedPoll = exported.workflows.find((w) => w.id === pollWf.id);
   expect(
     exportedPoll?.schedules?.find((t) => t.id === schedule.trigger!.id)?.config
       .routine,
   ).toBe(true);
+  const exportedHandler = exportWorkflows(e.store, handlerWf.id).workflows.find(
+    (w) => w.id === handlerWf.id,
+  );
+  expect(
+    exportedHandler?.eventTriggers?.find(
+      (t) => t.id === eventTrigger.trigger!.id,
+    )?.config.routine,
+  ).toBe(true);
+
+  // Updating a trigger without routine clears it
+  const updated = e.triggers.mutate({
+    action: 'update',
+    id: schedule.trigger!.id,
+    expectedRevision: schedule.trigger!.revision,
+    config: {
+      kind: 'schedule',
+      name: 'Poll every minute',
+      timing: { type: 'interval', intervalMs: 60_000 },
+      input: { step: 1 },
+      overlapPolicy: 'skip',
+      missedFirePolicy: 'skip',
+    },
+  });
+  expect(updated.trigger?.routine).toBeUndefined();
 });
 
 it('hides completed routine runs from global Runs by default while keeping failures, attention, and workflow views visible', () => {
@@ -299,6 +323,15 @@ it('hides completed routine runs from global Runs by default while keeping failu
   expect(withRoutine.items[0].id).toBe('poll-cancelled');
   expect(withRoutine.items[2].id).toBe('poll-149');
   expect(withRoutine.items[2].routine).toBe(true);
+
+  // Completed routine run in attentionIds stays visible and is not counted as hidden
+  const withCompletedAttention = e.store.runSummaries(
+    { tab: 'history', offset: 0, limit: 10 },
+    ['poll-waiting', 'poll-149'],
+  );
+  expect(withCompletedAttention.hiddenRoutineCount).toBe(149);
+  expect(withCompletedAttention.counts.history).toBe(6);
+  expect(withCompletedAttention.items.map((r) => r.id)).toContain('poll-149');
 
   // Workflow-scoped Runs tab always shows routine runs without hiding
   const workflowScoped = e.store.runSummaries(

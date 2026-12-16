@@ -450,21 +450,23 @@ export function RunList({
                     : 'Completed, failed, and cancelled runs appear here.'
           }
         >
-          <Group gap="xs">
-            {filtered && (
-              <Button variant="secondary" onClick={clearFilters}>
-                Clear filters
-              </Button>
-            )}
-            {tab === 'history' && hiddenRoutine > 0 && (
-              <Button
-                variant="secondary"
-                onClick={() => changeShowRoutine(true)}
-              >
-                Show routine runs
-              </Button>
-            )}
-          </Group>
+          {(filtered || (tab === 'history' && hiddenRoutine > 0)) && (
+            <Group gap="xs">
+              {filtered && (
+                <Button variant="secondary" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              )}
+              {tab === 'history' && hiddenRoutine > 0 && (
+                <Button
+                  variant="secondary"
+                  onClick={() => changeShowRoutine(true)}
+                >
+                  Show routine runs
+                </Button>
+              )}
+            </Group>
+          )}
         </EmptyState>
       )}
       {selectedMode === 'list' &&

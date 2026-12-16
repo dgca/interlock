@@ -192,4 +192,50 @@ it('hides completed routine runs in global Runs with a Show routine toggle, and 
   expect(scopedContainer.textContent).toContain('GitHub issue intake');
   expect(scopedContainer.textContent).not.toContain('Show routine');
   expect(scopedContainer.textContent).not.toContain('Hide routine');
+
+  // Empty active view with no filters omits empty actions container
+  const activeContainer = mount(
+    h(RunList, {
+      tab: 'active',
+      offset: 0,
+      onTabChange: () => {},
+      onOffsetChange: () => {},
+    }),
+  );
+  await flush();
+  expect(activeContainer.textContent).toContain('No active runs.');
+  expect(activeContainer.querySelector('[class*="actions"]')).toBeNull();
+
+  // Overview mode with tag filter matching only hidden routine runs reports them cleanly
+  const taggedRun: Run = {
+    id: 'routine-tagged',
+    workflowId: intakeWf.id,
+    workflowName: intakeWf.name,
+    version: 1,
+    status: 'completed',
+    input: {},
+    value: {},
+    cursor: 'exit',
+    executions: [],
+    createdAt: '2026-06-01T13:00:00.000Z',
+    updatedAt: '2026-06-01T13:00:00.000Z',
+    routine: true,
+    tags: { source: 'poll' },
+  };
+  activeEngine.store.put('runs', taggedRun);
+
+  const overviewContainer = mount(
+    h(RunList, {
+      tab: 'active',
+      mode: 'overview',
+      tags: { source: 'poll' },
+      offset: 0,
+      onTabChange: () => {},
+      onOffsetChange: () => {},
+    }),
+  );
+  await flush();
+  expect(overviewContainer.textContent).toContain(
+    '1 matching completed routine run is hidden.',
+  );
 });
