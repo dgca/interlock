@@ -142,31 +142,17 @@ export function evaluateBudget(
       attempts.every(
         (attempt) => selectedUsageReport(attempt)?.snapshot.final,
       ) && runReports.every((report) => report.snapshot.final);
-    let sum = 0n;
-    let known = 0;
-    for (const model of models) {
-      if (
-        model?.inputTokens !== undefined &&
-        model?.outputTokens !== undefined
-      ) {
-        sum += BigInt(model.inputTokens) + BigInt(model.outputTokens);
-        known++;
-      }
-    }
-    const overflow = sum > BigInt(Number.MAX_SAFE_INTEGER);
     metrics.push({
       metric: 'totalTokens',
       limit: policy.limits.totalTokens,
       usage: hasUsageScope
-        ? {
-            value: known && !overflow ? Number(sum) : null,
-            coverage: !known
-              ? 'unknown'
-              : final && known === models.length && !overflow
-                ? 'complete'
-                : 'partial',
-            overflow,
-          }
+        ? summarizeUsageMetric(
+            models.flatMap((model) => [
+              model?.inputTokens,
+              model?.outputTokens,
+            ]),
+            final,
+          )
         : zero,
     });
   }
@@ -190,6 +176,12 @@ export function evaluateBudget(
       // Derived costs and unpriced models, when the caller priced the usage.
       pricing: summarizePricing(models),
     });
+  const hasUnpricedModel = models.some(
+    (model) =>
+      model !== undefined &&
+      'priceGap' in model &&
+      (model.priceGap === 'no_price' || model.priceGap === 'no_table'),
+  );
   const checks = metrics.map(({ metric, currency, limit, usage, pricing }) => {
     const reasons: string[] = [],
       warnings: string[] = [];
@@ -199,8 +191,7 @@ export function evaluateBudget(
       if (policy.unknownUsage === 'block') reasons.push('usage_incomplete');
       else warnings.push('usage_incomplete');
     }
-    if (metric === 'cost' && pricing?.unpricedModels)
-      warnings.push('unpriced_usage');
+    if (metric === 'cost' && hasUnpricedModel) warnings.push('unpriced_usage');
     if (
       limit.warnAt !== undefined &&
       (usage.overflow || (usage.value !== null && usage.value >= limit.warnAt))

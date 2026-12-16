@@ -107,7 +107,7 @@ export class Budgets {
     }
     if (recordedUnpriced.size) {
       warnings.push(
-        `Cost limit does not cover unpriced usage from ${[...recordedUnpriced].sort().join(', ')}. Set a price with "interlock prices set-model", add a totalTokens/inputTokens/outputTokens limit, or set unknownUsage to "block".`,
+        `Cost limit does not cover unpriced usage from ${[...recordedUnpriced].sort().join(', ')}. Set a price for future runs with "interlock prices set-model", add a totalTokens/inputTokens/outputTokens limit, or set unknownUsage to "block".`,
       );
     }
     const table = this.usage.prices.tableForRun(run.id);
@@ -122,62 +122,110 @@ export class Budgets {
           );
       }
     }
+    const terminalComplete =
+      (run.status === 'completed' || run.status === 'cancelled') &&
+      costGates.every((gate) =>
+        gate.checks
+          .filter((check) => check.metric === 'cost')
+          .every((check) => check.coverage === 'complete'),
+      );
     const definition = this.store.getVersion(
       run.workflowId,
       run.version,
     )?.definition;
-    if (table && definition && currencies.has(table.currency)) {
-      const harnessProvider = (harness?: ExecutorProfile['harness']) =>
-        harness === 'claude-code'
-          ? 'anthropic'
-          : harness === 'codex'
-            ? 'openai'
-            : undefined;
+    if (
+      !terminalComplete &&
+      table &&
+      definition &&
+      currencies.has(table.currency)
+    ) {
+      const profileProvider = (profile?: ExecutorProfile) => {
+        if (!profile) return undefined;
+        if (profile.harness === 'claude-code') return 'anthropic';
+        if (profile.harness === 'codex') return 'openai';
+        if (profile.harness === 'custom') {
+          if (profile.runnerHarness === 'claude-code') return 'anthropic';
+          if (profile.runnerHarness === 'codex') return 'openai';
+          return profile.provider;
+        }
+        return undefined;
+      };
       const profileById = (id?: string | null) =>
         id
           ? this.store.get<ExecutorProfile>('executorProfiles', id)
           : undefined;
       const captures = run.modelAliasCaptures ?? [];
-      const aliasNames = new Set(
-        captures.flatMap((c) =>
-          [c.aliasId, c.name, c.reference]
-            .filter((v): v is string => Boolean(v))
-            .map((v) => v.toLowerCase()),
-        ),
-      );
+      const findCapture = (reference?: string) => {
+        if (!reference) return undefined;
+        const lower = reference.toLowerCase();
+        return captures.find(
+          (c) =>
+            c.aliasId === reference ||
+            c.name.toLowerCase() === lower ||
+            c.reference?.toLowerCase() === lower,
+        );
+      };
       const configuredUnpriced = new Set<string>();
       const checkModel = (model?: string, provider?: string) => {
-        if (!model || aliasNames.has(model.toLowerCase())) return;
-        if (recordedModels.has(model.toLowerCase())) return;
+        if (!model) return;
+        const bare = model.includes('/')
+          ? model.slice(model.indexOf('/') + 1)
+          : model;
+        if (
+          recordedModels.has(model.toLowerCase()) ||
+          recordedModels.has(bare.toLowerCase())
+        )
+          return;
         if (!hasModelPrice(table, model, provider))
-          configuredUnpriced.add(provider ? `${provider}/${model}` : model);
+          configuredUnpriced.add(
+            provider && !model.includes('/') ? `${provider}/${model}` : model,
+          );
       };
-      const workflowProfile = profileById(definition.executor);
-      checkModel(
-        definition.agentModel,
-        harnessProvider(workflowProfile?.harness),
-      );
-      if (workflowProfile?.model)
-        checkModel(
-          workflowProfile.model,
-          harnessProvider(workflowProfile.harness),
-        );
+      const workflowModel =
+        definition.agentModel &&
+        definition.agentModel !== run.ignoredWorkflowModelAlias
+          ? definition.agentModel
+          : undefined;
+      const workflowCapture =
+        definition.agentModelMode === 'literal'
+          ? undefined
+          : findCapture(workflowModel);
       for (const node of definition.nodes) {
         if (node.kind !== 'agent' || node.executor === null) continue;
-        const profile = profileById(node.executor ?? definition.executor);
-        const provider = harnessProvider(profile?.harness);
-        if (node.executorMode !== 'preset') checkModel(node.model, provider);
-        if (profile?.model) checkModel(profile.model, provider);
-      }
-      for (const capture of captures) {
-        for (const candidate of capture.candidates) {
-          const profile = profileById(candidate.profileId);
-          checkModel(candidate.model, harnessProvider(profile?.harness));
+        const executorId =
+          node.executor ?? definition.executor ?? run.callerExecutor;
+        const profile = profileById(executorId);
+        const provider = profileProvider(profile);
+        const nodeCapture =
+          node.executorMode === 'harness' ? undefined : findCapture(node.model);
+        const activeCapture =
+          node.executorMode === 'harness'
+            ? undefined
+            : (nodeCapture ?? (!node.model ? workflowCapture : undefined));
+        if (activeCapture) {
+          for (const candidate of activeCapture.candidates) {
+            const candidateProfile = profileById(
+              candidate.profileId ?? executorId,
+            );
+            checkModel(candidate.model, profileProvider(candidateProfile));
+          }
+          continue;
         }
+        if (node.executorMode === 'preset') continue;
+        const inheritsWorkflowModel =
+          !node.executor ||
+          (node.executor === definition.executor && !workflowCapture);
+        const effectiveModel =
+          node.model ??
+          (inheritsWorkflowModel && !workflowCapture
+            ? workflowModel
+            : undefined) ??
+          profile?.model;
+        checkModel(effectiveModel, provider);
       }
       if (configuredUnpriced.size) {
         warnings.push(
-          `Cost limit may not cover configured model without a price: ${[...configuredUnpriced].sort().join(', ')}. Set a price with "interlock prices set-model", or add a totalTokens/inputTokens/outputTokens limit.`,
+          `Cost limit may not cover configured model without a price: ${[...configuredUnpriced].sort().join(', ')}. Set a price for future runs with "interlock prices set-model", or add a totalTokens/inputTokens/outputTokens limit.`,
         );
       }
     }

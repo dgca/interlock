@@ -13,10 +13,11 @@ const json = async (value: string): Promise<unknown> =>
   );
 
 function parseUsdRate(flag: string, raw: string | undefined): number {
-  if (raw === undefined) throw new Error(`Missing value for ${flag}`);
+  if (raw === undefined || !raw.trim())
+    throw new Error(`Missing value for ${flag}`);
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed < 0)
-    throw new Error(`${flag} must be a non-negative USD per million tokens`);
+    throw new Error(`${flag} must be a non-negative rate per million tokens`);
   const micros = Math.round(parsed * 1_000_000);
   if (!Number.isSafeInteger(micros) || micros > 1_000_000_000_000)
     throw new Error(`${flag} exceeds maximum supported rate`);
@@ -46,7 +47,7 @@ function parseSetModelArgs(args: string[]): ModelPrice {
   }
   if (inputMicros === undefined || outputMicros === undefined)
     throw new Error(
-      'Both --input and --output (USD per million tokens) are required',
+      'Both --input and --output (rate per million tokens) are required',
     );
   return {
     provider,
@@ -81,7 +82,7 @@ export async function runPricesCommand(args: string[]) {
       (existing) =>
         !(
           existing.provider.toLowerCase() === entry.provider.toLowerCase() &&
-          existing.model === entry.model
+          existing.model.toLowerCase() === entry.model.toLowerCase()
         ),
     );
     models.push(entry);
@@ -100,7 +101,7 @@ export async function runPricesCommand(args: string[]) {
       (existing) =>
         !(
           existing.provider.toLowerCase() === provider.toLowerCase() &&
-          existing.model === model
+          existing.model.toLowerCase() === model.toLowerCase()
         ),
     );
     if (models.length === current.table.models.length)

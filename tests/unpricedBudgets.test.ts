@@ -271,5 +271,201 @@ describe('Unpriced model budgets, totalTokens cap, and per-model pricing CLI (#5
     expect(removed.table.models.some((m) => m.model === 'gpt-5.4-codex')).toBe(
       false,
     );
+
+    // Rejects empty/whitespace rates and matches models case-insensitively without duplicating.
+    await expect(
+      runPricesCommand([
+        'set-model',
+        'openai',
+        'gpt-5.4',
+        '--input',
+        '',
+        '--output',
+        '15',
+      ]),
+    ).rejects.toThrow(/Missing value for --input/i);
+
+    const caseUpdated = (await runPricesCommand([
+      'set-model',
+      'openai',
+      'GPT-5.4',
+      '--input',
+      '3',
+      '--output',
+      '18',
+    ])) as { table: { models: { provider: string; model: string }[] } };
+    expect(
+      caseUpdated.table.models.filter(
+        (m) =>
+          m.provider.toLowerCase() === 'openai' &&
+          m.model.toLowerCase() === 'gpt-5.4',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('handles partial totalTokens, avoids unpriced_usage on incomplete_tokens, and checks effective configured models accurately', () => {
+    const engine = setup();
+
+    // 1. Partial token report (inputTokens only) still blocks totalTokens when lower bound >= max.
+    const wf1 = engine.create('Partial tokens', '', blankDefinition());
+    engine.publish(wf1.id);
+    const { run: r1 } = engine.start(wf1.id, {});
+    engine.budgets.set({
+      runId: r1.id,
+      expectedRevision: 0,
+      budget: {
+        scope: 'lifecycle',
+        limits: { totalTokens: { max: 100_000 } },
+      },
+    });
+    const [w1] = engine.available(r1.id);
+    const c1 = engine.claim(w1.id, worker);
+    engine.usage.report({
+      workId: w1.id,
+      attempt: c1.attempt,
+      token: c1.token!,
+      snapshot: {
+        sequence: 1,
+        final: true,
+        models: [
+          {
+            provider: 'openai',
+            model: 'gpt-5.4-codex',
+            inputTokens: 150_000,
+          },
+        ],
+      },
+    });
+    const b1 = engine.budgets.read(r1.id);
+    expect(b1.governing[0].state).toBe('blocked');
+    expect(b1.governing[0].checks[0]).toMatchObject({
+      metric: 'totalTokens',
+      value: 150_000,
+      coverage: 'partial',
+      reasons: ['limit_reached'],
+    });
+
+    // 2. Priced model with incomplete_tokens does NOT emit unpriced_usage.
+    const wf2 = engine.create('Incomplete priced', '', blankDefinition());
+    engine.publish(wf2.id);
+    const { run: r2 } = engine.start(wf2.id, {});
+    engine.budgets.set({
+      runId: r2.id,
+      expectedRevision: 0,
+      budget: {
+        scope: 'lifecycle',
+        limits: {
+          cost: { currency: 'USD', threshold: { max: 5_000_000 } },
+        },
+      },
+    });
+    const [w2] = engine.available(r2.id);
+    const c2 = engine.claim(w2.id, worker);
+    engine.usage.report({
+      workId: w2.id,
+      attempt: c2.attempt,
+      token: c2.token!,
+      snapshot: {
+        sequence: 1,
+        final: true,
+        models: [
+          {
+            provider: 'anthropic',
+            model: 'claude-sonnet-4-6',
+            inputTokens: 10_000,
+          },
+        ],
+      },
+    });
+    const b2 = engine.budgets.read(r2.id);
+    expect(b2.governing[0].checks[0].warnings).not.toContain('unpriced_usage');
+    expect(b2.warnings).toBeUndefined();
+
+    // 3. Configured-model accuracy:
+    //    - Pi slash-notation 'anthropic/claude-sonnet-4-6' is priced (no warning)
+    //    - Unpriced profile default overridden by priced workflow agentModel (no warning)
+    //    - Custom profile with provider: 'openrouter' and model: 'claude-sonnet-4-6' DOES warn
+    engine.store.put(
+      'executorProfiles',
+      executorProfileSchema.parse({
+        id: 'pi',
+        harness: 'pi',
+        name: 'Pi',
+        enabled: true,
+        model: 'anthropic/claude-sonnet-4-6',
+      }),
+    );
+    engine.store.put(
+      'executorProfiles',
+      executorProfileSchema.parse({
+        id: 'codex',
+        harness: 'codex',
+        name: 'Codex',
+        enabled: true,
+        model: 'gpt-5.4-codex',
+      }),
+    );
+    engine.store.put(
+      'executorProfiles',
+      executorProfileSchema.parse({
+        id: 'openrouter-custom',
+        harness: 'custom',
+        name: 'OpenRouter',
+        enabled: true,
+        command: process.execPath,
+        provider: 'openrouter',
+        model: 'claude-sonnet-4-6',
+      }),
+    );
+
+    const piDef = blankDefinition();
+    piDef.executor = 'pi';
+    const piWf = engine.create('Pi priced', '', piDef);
+    engine.publish(piWf.id);
+    const { run: piRun } = engine.start(piWf.id, {});
+    const piBudget = engine.budgets.set({
+      runId: piRun.id,
+      expectedRevision: 0,
+      budget: {
+        scope: 'lifecycle',
+        limits: { cost: { currency: 'USD', threshold: { max: 5_000_000 } } },
+      },
+    });
+    expect(piBudget.warnings).toBeUndefined();
+
+    const overriddenDef = blankDefinition();
+    overriddenDef.executor = 'codex';
+    overriddenDef.agentModel = 'gpt-5.4';
+    const overriddenWf = engine.create('Overridden priced', '', overriddenDef);
+    engine.publish(overriddenWf.id);
+    const { run: overriddenRun } = engine.start(overriddenWf.id, {});
+    const overriddenBudget = engine.budgets.set({
+      runId: overriddenRun.id,
+      expectedRevision: 0,
+      budget: {
+        scope: 'lifecycle',
+        limits: { cost: { currency: 'USD', threshold: { max: 5_000_000 } } },
+      },
+    });
+    expect(overriddenBudget.warnings).toBeUndefined();
+
+    const customDef = blankDefinition();
+    customDef.executor = 'openrouter-custom';
+    const customWf = engine.create('Custom unpriced', '', customDef);
+    engine.publish(customWf.id);
+    const { run: customRun } = engine.start(customWf.id, {});
+    const customBudget = engine.budgets.set({
+      runId: customRun.id,
+      expectedRevision: 0,
+      budget: {
+        scope: 'lifecycle',
+        limits: { cost: { currency: 'USD', threshold: { max: 5_000_000 } } },
+      },
+    });
+    expect(
+      customBudget.warnings?.some((w) =>
+        /openrouter\/claude-sonnet-4-6/.test(w),
+      ),
+    ).toBe(true);
   });
 });

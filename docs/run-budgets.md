@@ -209,7 +209,8 @@ Budgets count usage the same way as usage totals: an observer report takes prece
 The response of `interlock budget` and `get_run_budget` contains:
 
 - the local `revision` and `budget`;
-- `governing` policies, with scope counts, attempt and in-flight counts, and checks.
+- `governing` policies, with scope counts, attempt and in-flight counts, and checks;
+- optional top-level `warnings` when a governing `cost` limit does not cover unpriced usage, configured unpriced models, or a different price-table currency.
 
 Each check has its metric, maximum, optional warning threshold, reported value, coverage, overflow, blocking `reasons` and `warnings`.
 
