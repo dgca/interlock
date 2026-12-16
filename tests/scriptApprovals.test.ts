@@ -325,6 +325,35 @@ it('applies an imported or agent-written permission policy only after a person a
   });
   expect(approved.forwarded).toHaveLength(1);
 
+  // Under Read only permissions, a policy never applies and reports unavailable.
+  const readOnlyRecord = {
+    profile: { harness: 'claude-code', permissions: 'read-only' },
+    cwd: process.cwd(),
+  } as ManagedExecution;
+  const readOnlyForwarded: unknown[] = [];
+  const readOnlySession = policyRequests(
+    engine,
+    { runId: run.id, executionId: held.id } as WorkRequest,
+    readOnlyRecord,
+    (request) => {
+      readOnlyForwarded.push(request);
+      return Promise.resolve({ allow: false });
+    },
+  );
+  expect(readOnlySession.permissionPolicy).toBeUndefined();
+  expect(readOnlyRecord.permissionPolicy).toMatchObject({
+    state: 'unavailable',
+    autoAllowed: 0,
+    notApplied: [expect.stringMatching(/Read only/i)],
+  });
+  await readOnlySession.request({
+    kind: 'permission',
+    title: 'Bash',
+    detail: '',
+    action: { kind: 'command', command: 'git status', cwd: process.cwd() },
+  });
+  expect(readOnlyForwarded).toHaveLength(1);
+
   // An agent cannot grant its own sessions permissions in the default mode.
   const created = await agent.workflows.create({
     name: 'Agent policy',

@@ -27,7 +27,7 @@ In the editor, open **Workflow settings** and fill in **Permission policy**. In 
 
 ## The policy never reaches outside the workspace
 
-The run workspace is the run's managed Git worktree. A rule allows an action only inside it. Without a managed worktree, or while it is unavailable, the policy does not apply and every action asks. An action the policy does not allow still asks, and the request appears in **Review request** as before. **Read only** and **Full access** profiles are unchanged: a policy never widens **Read only**.
+The run workspace is the run's managed Git worktree. A rule allows an action only inside it. Without a managed worktree, or while it is unavailable, the policy does not apply and every action asks. An action the policy does not allow still asks, and the request appears in **Review request** as before. **Read only** and **Full access** profiles are unchanged: a policy never widens **Read only** (Claude Code and Pi forbid shell commands even when a workflow policy allows commands such as `git diff *`, and execution details report the policy as `unavailable` under **Read only**; Codex runs inside its read-only sandbox without approval escalation).
 
 Command patterns are plain words. A final `*` allows further arguments; without it the command must match exactly. `git status *` matches `git status --short` but not `git push`. Interlock matches conservatively and asks whenever it is unsure:
 

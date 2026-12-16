@@ -1906,12 +1906,6 @@
     }
   },
   "tests/nativeExecutors.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    },
     "@typescript-eslint/require-await": {
       "count": 10
     }

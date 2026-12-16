@@ -58,6 +58,7 @@ const mcp = (id, body) =>
     },
   });
 let statusRequest;
+let preToolUseCallbackId;
 const ownCall = {
   name: 'save_memory_note',
   arguments: { content: 'Fixture note' },
@@ -200,6 +201,25 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (['thread/start', 'thread/resume'].includes(message.method)) {
       model = message.params.model ?? model;
       session = message.params.threadId ?? session;
+      if (model === 'read-only-structured-output') {
+        if (!preToolUseCallbackId)
+          throw Error('Missing PreToolUse hook callback in read-only mode');
+        send({
+          type: 'control_request',
+          request_id: 'ro-hook-bash',
+          request: {
+            subtype: 'hook_callback',
+            callback_id: preToolUseCallbackId,
+            input: {
+              hook_event_name: 'PreToolUse',
+              tool_name: 'Bash',
+              tool_input: { command: 'git diff' },
+            },
+            tool_use_id: 'ro-bash',
+          },
+        });
+        continue;
+      }
       if (model.startsWith('permissions-')) {
         const mode = model.slice('permissions-'.length);
         const expectedSandbox =
@@ -500,7 +520,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
-    if (message.type === 'control_request')
+    if (message.type === 'control_request') {
+      if (message.request?.subtype === 'initialize') {
+        preToolUseCallbackId =
+          message.request?.hooks?.PreToolUse?.[0]?.hookCallbackIds?.[0];
+      }
       send({
         type: 'control_response',
         response: {
@@ -524,6 +548,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           },
         },
       });
+    }
     if (message.type === 'user') {
       if (awaitingGuidance) {
         awaitingGuidance = false;
@@ -613,6 +638,25 @@ for await (const line of createInterface({ input: process.stdin })) {
         });
         continue;
       }
+      if (model === 'read-only-structured-output') {
+        if (!preToolUseCallbackId)
+          throw Error('Missing PreToolUse hook callback in read-only mode');
+        send({
+          type: 'control_request',
+          request_id: 'ro-hook-bash',
+          request: {
+            subtype: 'hook_callback',
+            callback_id: preToolUseCallbackId,
+            input: {
+              hook_event_name: 'PreToolUse',
+              tool_name: 'Bash',
+              tool_input: { command: 'git diff' },
+            },
+            tool_use_id: 'ro-bash',
+          },
+        });
+        continue;
+      }
       if (model.startsWith('permissions-')) {
         const mode = model.slice('permissions-'.length);
         const expected =
@@ -666,6 +710,77 @@ for await (const line of createInterface({ input: process.stdin })) {
       const reply = message.response.response.mcp_response.result;
       extra.tool = reply.content[0].text;
       end(!reply.isError);
+    }
+    if (
+      message.type === 'control_response' &&
+      message.response.request_id === 'ro-hook-bash'
+    ) {
+      extra.bashHookDenied =
+        message.response.response?.hookSpecificOutput?.permissionDecision ===
+        'deny';
+      send({
+        type: 'control_request',
+        request_id: 'ro-canuse-bash',
+        request: {
+          subtype: 'can_use_tool',
+          tool_name: 'Bash',
+          input: { command: 'git diff' },
+          tool_use_id: 'ro-bash',
+        },
+      });
+    }
+    if (
+      message.type === 'control_response' &&
+      message.response.request_id === 'ro-canuse-bash'
+    ) {
+      extra.bashCanUseDenied = message.response.response?.behavior === 'deny';
+      send({
+        type: 'control_request',
+        request_id: 'ro-hook-structured',
+        request: {
+          subtype: 'hook_callback',
+          callback_id: preToolUseCallbackId,
+          input: {
+            hook_event_name: 'PreToolUse',
+            tool_name: 'StructuredOutput',
+            tool_input: { result: { ok: true } },
+          },
+          tool_use_id: 'ro-structured',
+        },
+      });
+    }
+    if (
+      message.type === 'control_response' &&
+      message.response.request_id === 'ro-hook-structured'
+    ) {
+      extra.structuredHookAllowed =
+        message.response.response?.hookSpecificOutput?.permissionDecision !==
+        'deny';
+      send({
+        type: 'control_request',
+        request_id: 'ro-canuse-structured',
+        request: {
+          subtype: 'can_use_tool',
+          tool_name: 'StructuredOutput',
+          input: { result: { ok: true } },
+          tool_use_id: 'ro-structured',
+        },
+      });
+    }
+    if (
+      message.type === 'control_response' &&
+      message.response.request_id === 'ro-canuse-structured'
+    ) {
+      extra.structuredCanUseAllowed =
+        message.response.response?.behavior === 'allow';
+      end(
+        Boolean(
+          extra.bashHookDenied &&
+          extra.bashCanUseDenied &&
+          extra.structuredHookAllowed &&
+          extra.structuredCanUseAllowed,
+        ),
+      );
     }
     if (
       message.type === 'control_response' &&
