@@ -490,12 +490,19 @@ export class Simulations {
               `${run.error ? run.error.slice(0, 256) + '. ' : ''}${fixtures.length - used.size} unused fixtures starting at index ${first()}`,
             );
           const expectedStatus = r.capture.case.expectedStatus ?? 'completed';
+          const statusMatched = run.status === expectedStatus;
           r.state =
-            run.status === expectedStatus &&
-            r.checks.every((c) => c.status === 'pass')
+            statusMatched && r.checks.every((c) => c.status === 'pass')
               ? 'passed'
               : 'failed';
-          r.error = run.error?.slice(0, 512);
+          r.error = !statusMatched
+            ? (
+                run.error ??
+                `Expected run status ${expectedStatus}, got ${run.status}`
+              ).slice(0, 512)
+            : r.state === 'failed'
+              ? run.error?.slice(0, 512)
+              : undefined;
           break;
         }
         if (!claim) {

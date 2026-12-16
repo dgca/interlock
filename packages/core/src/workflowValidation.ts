@@ -115,7 +115,9 @@ export function validateDefinition(input: unknown): WorkflowDefinition {
           'Continue as new is unavailable inside a Batch',
         );
       if (node.outcome === 'failed' && node.continueAsNew)
-        throw new InterlockError('A failing Exit cannot continue as new');
+        throw new InterlockError(
+          `${node.label}: A failing Exit cannot continue as new`,
+        );
       if (node.error && node.outcome !== 'failed')
         throw new InterlockError(
           `${node.label}: failure message applies only when Exit outcome is failed`,

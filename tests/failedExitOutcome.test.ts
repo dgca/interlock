@@ -546,6 +546,20 @@ it('supports expectedStatus: failed in fixture simulations', async () => {
             },
           ],
         },
+        {
+          id: 'unexpected-pass',
+          name: 'Completing run when failure was expected fails simulation',
+          input: { blocked: false, summary: 'opened PR' },
+          expectedStatus: 'failed',
+          assertions: [
+            {
+              kind: 'output',
+              path: 'summary',
+              operator: 'equals',
+              expected: 'opened PR',
+            },
+          ],
+        },
       ],
     },
   });
@@ -566,6 +580,7 @@ it('supports expectedStatus: failed in fixture simulations', async () => {
       }) as {
         state: string;
         runStatus?: string;
+        error?: string;
         checks?: { items: { status: string }[] };
       };
       return report.state !== 'running' ? report : false;
@@ -575,9 +590,20 @@ it('supports expectedStatus: failed in fixture simulations', async () => {
   const passReport = await runSim('expected-fail');
   expect(passReport.state).toBe('passed');
   expect(passReport.runStatus).toBe('failed');
+  expect(passReport.error).toBeUndefined();
   expect(passReport.checks?.items.every((c) => c.status === 'pass')).toBe(true);
 
   const failReport = await runSim('unexpected-fail');
   expect(failReport.state).toBe('failed');
   expect(failReport.runStatus).toBe('failed');
+  expect(failReport.error).toContain(
+    'Delivery blocked: pull request could not be opened.',
+  );
+
+  const mismatchReport = await runSim('unexpected-pass');
+  expect(mismatchReport.state).toBe('failed');
+  expect(mismatchReport.runStatus).toBe('completed');
+  expect(mismatchReport.error).toBe(
+    'Expected run status failed, got completed',
+  );
 });

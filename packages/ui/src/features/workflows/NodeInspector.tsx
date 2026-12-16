@@ -786,6 +786,7 @@ export function NodeInspector({
               <TextInput
                 mb="md"
                 label="Failure message"
+                maxLength={500}
                 placeholder={node.label || 'Workflow failed'}
                 description="Shown in Runs and alerts; keeps the workflow result and failed-run worktree."
                 value={node.error ?? ''}

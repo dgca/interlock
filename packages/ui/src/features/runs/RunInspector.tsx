@@ -579,6 +579,10 @@ export function RunInspector({
       </div>
     </details>
   );
+  const hasWorkflowResult =
+    (run.status === 'completed' ||
+      (run.status === 'failed' && run.output !== undefined)) &&
+    !run.chain?.nextRunId;
   return (
     <div
       className={`${styles.page} ${!definition ? styles.withoutDefinition : ''} ${run.comparison ? styles.comparison : ''}`}
@@ -820,9 +824,7 @@ export function RunInspector({
             )}
           </div>
         )}
-        {run.status === 'completed' && !run.chain?.nextRunId && (
-          <a href="#workflow-result">View result</a>
-        )}
+        {hasWorkflowResult && <a href="#workflow-result">View result</a>}
       </div>
       {error && (
         <Group align="center">
@@ -1387,18 +1389,16 @@ export function RunInspector({
                 </div>
               ))}
             </details>
-            {(run.status === 'completed' ||
-              (run.status === 'failed' && run.output !== undefined)) &&
-              !run.chain?.nextRunId && (
-                <section id="workflow-result" className={styles.result}>
-                  <h3>Workflow result</h3>
-                  {typeof run.output === 'string' ? (
-                    <pre>{run.output}</pre>
-                  ) : (
-                    <JsonEditor label="Output" value={run.output} />
-                  )}
-                </section>
-              )}
+            {hasWorkflowResult && (
+              <section id="workflow-result" className={styles.result}>
+                <h3>Workflow result</h3>
+                {typeof run.output === 'string' ? (
+                  <pre>{run.output}</pre>
+                ) : (
+                  <JsonEditor label="Output" value={run.output} />
+                )}
+              </section>
+            )}
           </div>
           <RunUsage id={id} />
         </section>

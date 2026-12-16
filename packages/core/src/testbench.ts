@@ -73,7 +73,10 @@ export const testCaseSchema = z
     input: z.lazy(() => jsonSchema).optional(),
     sourceRunId: id.optional(),
     fixtures: z.array(simulationFixtureSchema).max(1000).optional(),
-    expectedStatus: z.enum(['completed', 'failed']).optional(),
+    expectedStatus: z
+      .enum(['completed', 'failed'])
+      .optional()
+      .describe('Simulation expected status; default completed.'),
     assertions: z.array(testAssertionSchema).max(50).default([]),
     qualityGuidance: z.string().max(4000).default(''),
   })
