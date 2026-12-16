@@ -2,7 +2,7 @@
 
 Use fixture simulation to check a workflow's control flow without model calls, shell commands or network requests. Each saved case supplies ordered Agent results and Script/Fetch outcomes. Interlock runs the published graph in an isolated, in-memory engine with the normal input/output contracts, bindings, routes, retry policy and step limit.
 
-A passed simulation means the supplied outcomes took the expected routes and satisfied the case assertions. It does not establish prompt quality, script correctness, real API behavior, context isolation or implementation quality. Simulations are separate from [live comparisons](workflow-testbench.md) and never become live baselines.
+A passed simulation means the supplied outcomes took the expected routes, ended in the expected status (`completed` by default, or `failed` when a case sets `expectedStatus: "failed"`), and satisfied the case assertions. It does not establish prompt quality, script correctness, real API behavior, context isolation or implementation quality. Simulations are separate from [live comparisons](workflow-testbench.md) and never become live baselines.
 
 ## Save fixtures
 

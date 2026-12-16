@@ -1397,6 +1397,16 @@
                 "sourceDefault": null
               }
             },
+            "routing": {
+              "path": "outcome",
+              "cases": [
+                {
+                  "port": "blocked",
+                  "equals": "delivery_blocked"
+                }
+              ],
+              "default": "ready"
+            },
             "position": {
               "x": 5140,
               "y": 380
@@ -1597,6 +1607,119 @@
             "position": {
               "x": 5440,
               "y": 380
+            }
+          },
+          {
+            "id": "deliveryBlocked",
+            "kind": "exit",
+            "label": "Delivery blocked",
+            "outcome": "failed",
+            "error": "Delivery blocked: a pull request was requested but could not be opened.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "local_complete",
+                    "pr_created",
+                    "delivery_blocked",
+                    "stopped"
+                  ]
+                },
+                "verification": {
+                  "type": "string",
+                  "enum": ["passed", "incomplete"]
+                },
+                "taskDir": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": ["string", "null"]
+                },
+                "reviewedCommit": {
+                  "type": ["string", "null"]
+                },
+                "prUrl": {
+                  "type": ["string", "null"]
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "limitations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "outcome",
+                "verification",
+                "taskDir",
+                "branch",
+                "reviewedCommit",
+                "prUrl",
+                "summary",
+                "limitations"
+              ],
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "local_complete",
+                    "pr_created",
+                    "delivery_blocked",
+                    "stopped"
+                  ]
+                },
+                "verification": {
+                  "type": "string",
+                  "enum": ["passed", "incomplete"]
+                },
+                "taskDir": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": ["string", "null"]
+                },
+                "reviewedCommit": {
+                  "type": ["string", "null"]
+                },
+                "prUrl": {
+                  "type": ["string", "null"]
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "limitations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "outcome",
+                "verification",
+                "taskDir",
+                "branch",
+                "reviewedCommit",
+                "prUrl",
+                "summary",
+                "limitations"
+              ],
+              "additionalProperties": false
+            },
+            "stage": "Delivery",
+            "stageId": "delivery",
+            "position": {
+              "x": 5440,
+              "y": 580
             }
           },
           {
@@ -1879,10 +2002,16 @@
             "port": "default"
           },
           {
-            "id": "result-default-ready",
+            "id": "result-ready-ready",
             "source": "result",
             "target": "ready",
-            "port": "default"
+            "port": "ready"
+          },
+          {
+            "id": "result-blocked-deliveryBlocked",
+            "source": "result",
+            "target": "deliveryBlocked",
+            "port": "blocked"
           },
           {
             "id": "stopOutput-default-stopped",

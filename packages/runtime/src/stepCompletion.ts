@@ -396,11 +396,24 @@ export class StepCompletion {
       attempt,
       endedAt: execution.completedAt,
     });
+    const failedExit = node.kind === 'exit' && node.outcome === 'failed';
+    const failureMessage = failedExit
+      ? (node.error ?? (node.label || 'Workflow failed'))
+      : undefined;
     if (rawResult !== undefined) execution.result = rawResult;
     execution.output = output;
     execution.port = port;
-    execution.status = 'completed';
+    execution.status = failedExit ? 'failed' : 'completed';
+    if (failureMessage) execution.error = failureMessage;
     run.value = output;
+    if (failedExit) {
+      run.status = 'failed';
+      run.output = output;
+      run.error = failureMessage;
+      this.save(run);
+      this.event(run, 'node.failed', `${execution.label}: ${failureMessage}`);
+      return;
+    }
     if (
       node.kind === 'exit' ||
       run.toolCall ||

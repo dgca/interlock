@@ -122,7 +122,7 @@ export function createMcpServer(
   );
   tool(
     'save_test_suite',
-    'Save a local suite without executing workflows. action:create requires workflowId and content; action:update requires id, expected revision, replacement content. Optional case fixtures (max 1000) are ordered substitutions for workflow_simulation only; comparisons ignore them. Supply output or error, or timedOut for Agent/Wait timeouts. Suites have 1–25 cases, up to 50 assertions/case. Assertions check output paths or root nodeId/visit/port. Stale saves reject. Read current revision with read_test_suites action:get.',
+    'Save a local suite without executing workflows. action:create takes workflowId and content; action:update takes id, revision, replacement content. Case fixtures (max 1000) and expectedStatus (default completed) are simulation-only; comparisons ignore them. Supply output, error, or timedOut for Agent/Wait timeouts. 1–25 cases, up to 50 assertions/case (output paths or root nodeId/visit/port). Stale saves reject; read revision via read_test_suites action:get.',
     testSuiteSaveSchema,
     ({ request }) => {
       if (request.action === 'create') {

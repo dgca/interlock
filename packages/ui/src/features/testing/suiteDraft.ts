@@ -16,6 +16,7 @@ export type CaseDraft = {
   sourceRunId: string;
   /** Undefined means the case has no fixtures; simulation then reports missing ones. */
   fixtures?: Json;
+  expectedStatus?: 'completed' | 'failed';
   assertions: TestAssertion[];
   /** Stable key per check; never saved. */
   checkKeys: string[];
@@ -67,6 +68,7 @@ export function suiteDraft(suite: TestSuite): SuiteDraft {
       input: c.input,
       sourceRunId: '',
       ...(c.fixtures ? { fixtures: c.fixtures } : {}),
+      ...(c.expectedStatus ? { expectedStatus: c.expectedStatus } : {}),
       assertions: c.assertions,
       checkKeys: c.assertions.map(() => key()),
       ...(c.source
@@ -112,6 +114,7 @@ export function suiteContent(draft: SuiteDraft, keepSources = true) {
             ? { sourceRunId: c.captured.runId }
             : { input: c.input }),
         ...(fixtures === undefined ? {} : { fixtures }),
+        ...(c.expectedStatus ? { expectedStatus: c.expectedStatus } : {}),
         assertions: c.assertions,
         qualityGuidance: c.qualityGuidance,
       };

@@ -242,6 +242,21 @@ const nodeShapeSchema = z.discriminatedUnion('kind', [
   z.object({
     ...nodeBase(),
     kind: z.literal('exit'),
+    outcome: z
+      .enum(['completed', 'failed'])
+      .optional()
+      .describe(
+        'Run status at Exit. Default completed; failed ends the run as failed and keeps output.',
+      ),
+    error: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe(
+        'Failure message when outcome is failed; defaults to Exit label.',
+      ),
     continueAsNew: continueAsNewSchema
       .optional()
       .describe(
