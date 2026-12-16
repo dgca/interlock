@@ -10,9 +10,11 @@ import {
 import {
   assignmentPrompt,
   resultEnvelope,
+  HarnessAuthError,
   HarnessResultError,
   HarnessModelError,
   HarnessRequestError,
+  isAuthFailure,
   isModelRefusal,
   type HarnessAdapter,
   type HarnessRun,
@@ -382,6 +384,11 @@ export const piAdapter: HarnessAdapter = {
         resumeCommand: `pi --session ${sessionId}`,
       };
     } catch (error) {
+      if (error instanceof HarnessAuthError) throw error;
+      if (!taskStarted && isAuthFailure(error))
+        throw new HarnessAuthError(
+          error instanceof Error ? error.message : String(error),
+        );
       if (
         !taskStarted &&
         (error instanceof HarnessRequestError ||

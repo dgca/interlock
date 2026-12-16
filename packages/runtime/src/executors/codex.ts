@@ -1,9 +1,11 @@
 import { VERSION } from '@interlock/core/version';
 import { type ModelUsage } from '@interlock/core';
 import {
+  HarnessAuthError,
   HarnessResultError,
   HarnessModelError,
   HarnessRequestError,
+  isAuthFailure,
   isModelRefusal,
   assignmentPrompt,
   type HarnessAdapter,
@@ -194,7 +196,11 @@ export const codexAdapter: HarnessAdapter = {
             });
         }
       }
-      if (['item/started', 'item/completed'].includes(message.method))
+      const itemType = (params as { item?: { type?: unknown } }).item?.type;
+      if (
+        ['item/started', 'item/completed'].includes(message.method) &&
+        itemType !== 'userMessage'
+      )
         taskStarted = true;
       if (
         message.method === 'item/started' &&
@@ -482,10 +488,20 @@ export const codexAdapter: HarnessAdapter = {
         throw new Error('Execution stopped');
       if (finished.id !== turnId)
         throw new Error('Codex completed an unexpected native turn');
-      if (finished.status !== 'completed')
+      if (finished.status !== 'completed') {
+        const turnError = (
+          finished as {
+            error?: { message?: string; codexErrorInfo?: string };
+          }
+        ).error;
+        if (!taskStarted && turnError?.codexErrorInfo === 'unauthorized')
+          throw new HarnessAuthError(
+            turnError.message ?? 'Codex authentication failed (unauthorized)',
+          );
         throw new HarnessResultError(
-          finished.error?.message ?? `Codex turn ${finished.status}`,
+          turnError?.message ?? `Codex turn ${String(finished.status)}`,
         );
+      }
       if (!finalText)
         throw new HarnessResultError(
           'Codex completed without a structured assignment result',
@@ -502,6 +518,11 @@ export const codexAdapter: HarnessAdapter = {
         );
       return { output: resultFormat.decode(envelope.result), usage };
     } catch (error) {
+      if (error instanceof HarnessAuthError) throw error;
+      if (!taskStarted && isAuthFailure(error))
+        throw new HarnessAuthError(
+          error instanceof Error ? error.message : String(error),
+        );
       if (
         !taskStarted &&
         (error instanceof HarnessRequestError ||

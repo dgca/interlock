@@ -7,6 +7,9 @@ export type AttentionWork = {
   workId: string;
   attempt: number;
   state: 'needs_human' | 'interrupted' | 'needs_model';
+  harness?: string;
+  holdCategory?: string;
+  holdCheckpointRef?: string;
   startedAt: string;
   endedAt?: string;
   pending: {
@@ -34,6 +37,9 @@ export function attentionWork(db: DatabaseSync): AttentionWork[] {
       json_extract(w.value, '$.executionId') AS executionId,
       m.id AS managedExecutionId,
       json_extract(w.value, '$.managedExecution.state') AS state,
+      json_extract(m.value, '$.profile.harness') AS harness,
+      json_extract(w.value, '$.hold.category') AS holdCategory,
+      json_extract(w.value, '$.hold.checkpointRef') AS holdCheckpointRef,
       json_extract(m.value, '$.startedAt') AS startedAt,
       json_extract(m.value, '$.endedAt') AS endedAt,
       (SELECT json_group_array(json_object(
@@ -58,6 +64,9 @@ export function attentionWork(db: DatabaseSync): AttentionWork[] {
       workId: row.workId as string,
       attempt: row.attempt as number,
       state: row.state as AttentionWork['state'],
+      harness: (row.harness as string | null) ?? undefined,
+      holdCategory: (row.holdCategory as string | null) ?? undefined,
+      holdCheckpointRef: (row.holdCheckpointRef as string | null) ?? undefined,
       startedAt: row.startedAt as string,
       endedAt: row.endedAt as string | undefined,
       pending: JSON.parse(row.pending as string),

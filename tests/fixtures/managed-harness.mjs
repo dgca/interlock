@@ -2,6 +2,8 @@
 // Deterministic native-protocol stand-in. Never invokes a model or executes a tool.
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 if (process.argv.includes('--version')) {
   console.log('test-harness 1.0');
   process.exit(0);
@@ -65,6 +67,119 @@ const ownCall = {
 };
 const end = (allowed) => {
   if (model === 'wait') return;
+  if (
+    model === 'auth-failed' ||
+    model === 'auth-401-result' ||
+    model === 'auth-until-signed-in' ||
+    model === 'auth-plain-prose' ||
+    model === 'late-auth-failed'
+  ) {
+    const signedIn =
+      model === 'auth-until-signed-in' &&
+      existsSync(join(process.cwd(), '.signed-in'));
+    if (!signedIn) {
+      if (codex) {
+        // Real codex app-server emits userMessage items before calling the API.
+        send({
+          method: 'item/started',
+          params: {
+            threadId: session,
+            turnId: 'turn',
+            item: { type: 'userMessage', id: 'user-1' },
+          },
+        });
+        send({
+          method: 'item/completed',
+          params: {
+            threadId: session,
+            turnId: 'turn',
+            item: { type: 'userMessage', id: 'user-1' },
+          },
+        });
+        send({
+          method: 'turn/completed',
+          params: {
+            threadId: session,
+            turn: {
+              id: 'turn',
+              status: 'failed',
+              error: {
+                message:
+                  '401 Unauthorized: Not logged in. Please run codex login.',
+              },
+            },
+          },
+        });
+      } else if (model === 'auth-plain-prose') {
+        send({
+          type: 'assistant',
+          session_id: session,
+          message: {
+            role: 'assistant',
+            content: [
+              {
+                type: 'text',
+                text: 'The service returned 401 Unauthorized (Invalid API key).',
+              },
+            ],
+          },
+        });
+        send({
+          type: 'result',
+          subtype: 'success',
+          session_id: session,
+          is_error: false,
+          result: 'The service returned 401 Unauthorized (Invalid API key).',
+        });
+      } else if (model === 'late-auth-failed') {
+        send({
+          type: 'assistant',
+          session_id: session,
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Working on the task...' }],
+          },
+        });
+        send({
+          type: 'result',
+          subtype: 'success',
+          session_id: session,
+          is_error: true,
+          api_error_status: 401,
+          result: 'OAuth token has expired · Please run /login',
+        });
+      } else if (model === 'auth-401-result') {
+        send({
+          type: 'result',
+          subtype: 'success',
+          session_id: session,
+          is_error: true,
+          api_error_status: 401,
+          result: 'Not logged in · Please run /login',
+        });
+      } else {
+        send({
+          type: 'assistant',
+          session_id: session,
+          error: 'authentication_failed',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'text', text: 'Invalid API key · Please run /login' },
+            ],
+          },
+        });
+        send({
+          type: 'result',
+          subtype: 'success',
+          session_id: session,
+          is_error: true,
+          result: 'Invalid API key · Please run /login',
+        });
+      }
+      return;
+    }
+  }
   if (model === 'model-refusal' || model === 'late-model-refusal') {
     if (codex) {
       if (model === 'late-model-refusal')
@@ -282,6 +397,16 @@ for await (const line of createInterface({ input: process.stdin })) {
             },
           },
         });
+        continue;
+      }
+      if (
+        model === 'auth-failed' ||
+        model === 'auth-401-result' ||
+        model === 'auth-until-signed-in' ||
+        model === 'auth-plain-prose' ||
+        model === 'late-auth-failed'
+      ) {
+        end(true);
         continue;
       }
       if (model === 'model-refusal') {
@@ -598,6 +723,16 @@ for await (const line of createInterface({ input: process.stdin })) {
             ],
           },
         });
+        continue;
+      }
+      if (
+        model === 'auth-failed' ||
+        model === 'auth-401-result' ||
+        model === 'auth-until-signed-in' ||
+        model === 'auth-plain-prose' ||
+        model === 'late-auth-failed'
+      ) {
+        end(true);
         continue;
       }
       if (model === 'model-refusal') {

@@ -280,7 +280,7 @@ export class ExecutorManager {
     for (const record of this.engine.store.list<ManagedExecution>(
       attemptsCollection,
     ))
-      if (active(record))
+      if (active(record) && !record.endedAt)
         this.interrupted(
           record,
           'Interlock restarted during execution. Stop the previous harness session and subprocesses, then confirm before retrying.',
@@ -584,10 +584,10 @@ export class ExecutorManager {
     return this.turns.execute(job, adapter, session);
   }
   assertResume(workId: string) {
-    if (this.latest(workId)?.state === 'needs_model')
-      throw new InterlockError(
-        'Use retry_model to choose a replacement and resume this assignment',
-      );
+    this.turns.assertResume(this.latest(workId), workId);
+  }
+  onWorkHoldResumed(workId: string, before: WorkRequest | undefined) {
+    this.turns.onWorkHoldResumed(this.latest(workId), before);
   }
   retryModel(executionId: string, model: string) {
     return this.modelRecovery.retryModel(executionId, model);
