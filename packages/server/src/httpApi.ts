@@ -27,6 +27,7 @@ const startBody = runStartSchema
     title: true,
     tags: true,
     hold: true,
+    budget: true,
   })
   .strict();
 /** Creates a typed board; column boards and updates stay with the UI, CLI and MCP. */

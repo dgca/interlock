@@ -1,5 +1,6 @@
 import { runTagsSchema } from './runTags.js';
 import { runTitleSchema } from './runStarts.js';
+import { budgetPolicySchema } from './budgets.js';
 import { z } from 'zod';
 import { eventConfigSchema, type EventConfig } from './eventTriggers.js';
 import { CronExpressionParser } from 'cron-parser';
@@ -105,6 +106,7 @@ export const scheduleConfigSchema = z
     name: z.string().trim().min(1).max(120),
     tags: runTagsSchema.optional(),
     runTitle: runTitleSchema.optional(),
+    budget: budgetPolicySchema.optional(),
     timing: scheduleTimingSchema,
     input: z.lazy(() => jsonSchema).default({}),
     bindings: scheduleBindingsSchema.default({}),
@@ -344,7 +346,22 @@ export function scheduleInput(
   return result;
 }
 
-// Flatten discovery to avoid repeating the full config for create and update.
+// Flatten discovery to avoid repeating the full config for create and update
+// or re-inlining the full budget policy schema across both trigger kinds.
+const triggerBudgetDiscoverySchema = z
+  .record(z.unknown())
+  .optional()
+  .describe(
+    'Optional run budget policy (same shape as set_run_budget.budget).',
+  );
+const triggerConfigDiscoverySchema = z.union([
+  scheduleConfigSchema
+    .innerType()
+    .extend({ budget: triggerBudgetDiscoverySchema }),
+  eventConfigSchema
+    .innerType()
+    .extend({ budget: triggerBudgetDiscoverySchema }),
+]);
 export const scheduleManageInputSchema = z
   .object({
     action: z.enum(['create', 'update', 'enable', 'disable', 'delete']),
@@ -366,7 +383,7 @@ export const scheduleManageInputSchema = z
       .positive()
       .optional()
       .describe('Required except create; use current inspection revision.'),
-    config: triggerConfigSchema
+    config: triggerConfigDiscoverySchema
       .optional()
       .describe('Required for create/update; replaces the full configuration.'),
   })

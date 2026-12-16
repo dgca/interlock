@@ -29,6 +29,7 @@ import { parallelFields } from './parallelJoin.js';
 import { toolEdgeFields } from './toolEdges.js';
 import { jsonSchema, type Json } from './json.js';
 import { contractSchema } from './contracts.js';
+import { budgetPolicySchema } from './budgets.js';
 export const contextPolicySchema = z.object({
   tier: modelTierSchema.optional(),
   continuityGroup: continuityGroupSchema.optional(),
@@ -529,6 +530,11 @@ export const definitionSchema = z.object({
     .optional()
     .describe(
       'Pin saved prompt revisions at publication. Runs use those revisions.',
+    ),
+  defaultBudget: budgetPolicySchema
+    .optional()
+    .describe(
+      'Default Agent budget installed on every top-level run unless the caller or trigger supplies an explicit budget.',
     ),
   maxSteps: z
     .number()
