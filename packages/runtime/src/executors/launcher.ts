@@ -416,7 +416,11 @@ export class LauncherSupervisor {
     schedule = false,
   ): boolean {
     return releaseEndedLauncherSession(
-      { claimTickets: this.claimTickets, launchedWork: this.launchedWork },
+      {
+        claimTickets: this.claimTickets,
+        launchedWork: this.launchedWork,
+        launchIdempotency: this.launchIdempotency,
+      },
       this.host,
       session,
       current,
