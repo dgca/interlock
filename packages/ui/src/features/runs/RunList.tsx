@@ -275,6 +275,8 @@ export function RunList({
     (page?.scheduleAttentionCount ?? 0) +
     sync.items.length +
     memory.total;
+  const showAttentionShortcut = tab === 'active' && attentionCount > 0;
+  const hasHiddenHistory = tab === 'history' && hiddenRoutine > 0;
   const tabItems = runViews.map((view) => ({
     ...view,
     ref: view.value === 'attention' ? attentionTab : undefined,
@@ -328,7 +330,7 @@ export function RunList({
         <EmptyState
           title={
             filtered
-              ? tab === 'history' && hiddenRoutine > 0
+              ? hasHiddenHistory
                 ? 'Only routine runs match these tags.'
                 : 'No runs match these tags.'
               : tab === 'active'
@@ -341,7 +343,7 @@ export function RunList({
           }
           description={
             filtered
-              ? tab === 'history' && hiddenRoutine > 0
+              ? hasHiddenHistory
                 ? `${hiddenRoutine} completed routine ${hiddenRoutine === 1 ? 'run is' : 'runs are'} hidden from the main Runs view.`
                 : undefined
               : tab === 'active'
@@ -355,27 +357,27 @@ export function RunList({
                     : 'Completed, failed, and cancelled runs appear here.'
           }
         >
-          {tab === 'active' && attentionCount > 0 && (
-            <Button
-              variant="secondary"
-              rightSection={<ArrowRight size={16} aria-hidden="true" />}
-              onClick={() => {
-                attentionTab.current?.focus();
-                showListTab('attention');
-              }}
-            >
-              View {attentionCount} {attentionCount === 1 ? 'item' : 'items'}{' '}
-              needing attention
-            </Button>
-          )}
-          {(filtered || (tab === 'history' && hiddenRoutine > 0)) && (
+          {(showAttentionShortcut || filtered || hasHiddenHistory) && (
             <Group gap="xs">
+              {showAttentionShortcut && (
+                <Button
+                  variant="secondary"
+                  rightSection={<ArrowRight size={16} aria-hidden="true" />}
+                  onClick={() => {
+                    attentionTab.current?.focus();
+                    showListTab('attention');
+                  }}
+                >
+                  View {attentionCount}{' '}
+                  {attentionCount === 1 ? 'item' : 'items'} needing attention
+                </Button>
+              )}
               {filtered && (
                 <Button variant="secondary" onClick={clearFilters}>
                   Clear filters
                 </Button>
               )}
-              {tab === 'history' && hiddenRoutine > 0 && (
+              {hasHiddenHistory && (
                 <Button
                   variant="secondary"
                   onClick={() => changeShowRoutine(true)}
