@@ -54,7 +54,7 @@ const releaseFields = {
   confirmStopped: z
     .literal(true)
     .describe(
-      'Attest that this exact attempt and its subprocesses have stopped using every reserved resource. Cancellation or interruption alone is insufficient.',
+      'Verify that this exact attempt, including any subprocesses or remote work, has stopped. Cancellation or a lost connection alone is insufficient.',
     ),
   actor: z.string().trim().min(1).max(200),
 };

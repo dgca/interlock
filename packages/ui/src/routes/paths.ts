@@ -53,7 +53,15 @@ export function runReturnLocation(value: string | null | undefined) {
     if (url.origin !== origin) return;
     const { pathname, search, searchParams, hash } = url;
     const path = pathname + search + hash;
-    if (pathname === '/runs') return { path, label: 'Back to runs' };
+    const view = /^\/workflows\/[^/]+$/.test(pathname)
+      ? searchParams.get('view')
+      : null;
+    if (pathname === '/runs' || view === 'runs')
+      return {
+        path,
+        label: 'Back to runs',
+        attentionTab: searchParams.get('tab') === 'attention',
+      };
     if (pathname === '/runs/request') return { path, label: 'Back to request' };
     if (/^\/runs\/[^/]+$/.test(pathname)) return { path, label: 'Back to run' };
     if (
@@ -66,12 +74,8 @@ export function runReturnLocation(value: string | null | undefined) {
           ? 'Back to request'
           : 'Back to board',
       };
-    if (pathname === '/report') return { path, label: 'Back to report' };
-    if (/^\/workflows\/[^/]+$/.test(pathname)) {
-      const view = searchParams.get('view');
-      if (view === 'runs') return { path, label: 'Back to runs' };
-      if (view === 'report') return { path, label: 'Back to report' };
-    }
+    if (pathname === '/report' || view === 'report')
+      return { path, label: 'Back to report' };
   } catch {
     return;
   }

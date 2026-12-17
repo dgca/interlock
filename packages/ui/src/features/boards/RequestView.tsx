@@ -36,6 +36,7 @@ import { ManagedRequestControls } from '../executors/ManagedExecutionPanel';
 import { ModelPicker } from '../executors/ModelPicker';
 import { ExternalTaskLink } from '../../components/ExternalTaskLink';
 import classes from './Boards.module.css';
+import { FetchConfirmation, FetchReview } from './FetchRecovery';
 import { MarkdownContent } from './MarkdownContent';
 import { decision, RequestEvidence } from './RequestEvidence';
 import {
@@ -75,7 +76,11 @@ export function GlobalRequestRoute() {
   return (
     <RequestView
       target={target}
-      backLabel={returnTo?.label ?? 'Back to runs'}
+      backLabel={
+        returnTo?.attentionTab
+          ? 'Back to Needs attention'
+          : (returnTo?.label ?? 'Back to runs')
+      }
       onBack={() => void navigate(returnTo?.path ?? paths.runs('attention'))}
       requestHref={(next) => paths.request(next, returnTo?.path)}
     />
@@ -127,9 +132,11 @@ export function RequestView({
   const detail = query.data;
   const heading = useRef<HTMLHeadingElement>(null);
   const key = requestKey(target);
+  const fetchDetail = detail && 'fetchRecovery' in detail ? detail : undefined;
+  const fetchResolved = fetchDetail?.state === 'resolved';
   useEffect(() => {
     if (detail) heading.current?.focus({ preventScroll: true });
-  }, [key, Boolean(detail)]);
+  }, [key, Boolean(detail), fetchResolved]);
   const location = useLocation();
   const runLink = paths.run(target.runId, {
     tab: 'attention',
@@ -148,6 +155,24 @@ export function RequestView({
       (detail.kind === 'human' && detail.evidence)),
   );
   const question = detail ? splitQuestion(detail.question) : undefined;
+  const intro = fetchDetail ? (
+    <FetchReview detail={fetchDetail} heading={heading} />
+  ) : (
+    detail &&
+    question && (
+      <>
+        <h2 ref={heading} tabIndex={-1}>
+          {question.title}
+        </h2>
+        {question.body && (
+          <RequestContext kind={detail.kind} text={question.body} />
+        )}
+        {'context' in detail && detail.context && (
+          <RequestContext kind={detail.kind} text={detail.context} />
+        )}
+      </>
+    )
+  );
   return (
     <div className={workspacePage.page}>
       <PageHeader
@@ -180,9 +205,11 @@ export function RequestView({
           }
         >
           <Group justify="space-between" className={classes.requestNav}>
-            <Button variant="ghost" onClick={onBack}>
-              <ArrowLeft size={16} /> {backLabel}
-            </Button>
+            {!fetchResolved && (
+              <Button variant="ghost" onClick={onBack}>
+                <ArrowLeft size={16} /> {backLabel}
+              </Button>
+            )}
             {detail && (
               <RequestSelector
                 key={detail.card.id}
@@ -193,21 +220,13 @@ export function RequestView({
           </Group>
           {query.error && <ActionError message={errorMessage(query.error)} />}
           {query.isPending && <Loader aria-label="Loading request" />}
-          {detail && question && hasEvidence && (
+          {detail && hasEvidence && (
             <div className={classes.requestSplit}>
               <Stack
                 gap="md"
                 className={`${classes.requestCard} ${classes.requestIntro}`}
               >
-                <h2 ref={heading} tabIndex={-1}>
-                  {question.title}
-                </h2>
-                {question.body && (
-                  <RequestContext kind={detail.kind} text={question.body} />
-                )}
-                {'context' in detail && detail.context && (
-                  <RequestContext kind={detail.kind} text={detail.context} />
-                )}
+                {intro}
               </Stack>
               <Stack
                 gap="md"
@@ -230,16 +249,15 @@ export function RequestView({
               </div>
             </div>
           )}
-          {detail && question && !hasEvidence && (
+          {detail && !hasEvidence && (
             <Stack gap="md" className={classes.requestCard}>
-              <h2 ref={heading} tabIndex={-1}>
-                {question.title}
-              </h2>
-              {question.body && (
-                <RequestContext kind={detail.kind} text={question.body} />
-              )}
-              {'context' in detail && detail.context && (
-                <RequestContext kind={detail.kind} text={detail.context} />
+              {intro}
+              {fetchResolved && (
+                <Group>
+                  <Button onClick={onBack}>
+                    <ArrowLeft size={16} /> {backLabel}
+                  </Button>
+                </Group>
               )}
               <RequestAnswer
                 key={key}
@@ -397,6 +415,21 @@ function RequestAnswer({
       lock.current = false;
     }
   };
+  const release = (target: Extract<RequestTarget, { kind: 'resource' }>) =>
+    void perform(() =>
+      api.work.resources.mutate({
+        action: 'release',
+        expectedAttempt: target.attempt,
+        confirmStopped: true,
+        actor: 'operator',
+        ...(target.workId
+          ? { workId: target.workId }
+          : {
+              runId: target.runId,
+              executionId: target.executionId,
+            }),
+      }),
+    );
   const respond = (human: HumanDetail, value: Json) => {
     const saved = draft.submission;
     const submission: Extract<HumanResponse, { action: 'answer' }> =
@@ -444,7 +477,7 @@ function RequestAnswer({
   const unsent = draft.comment || draft.text;
   return (
     <>
-      {receipt && (
+      {receipt && !('fetchRecovery' in detail) && (
         <Text role="status" className={classes.receipt}>
           {receipt}
         </Text>
@@ -633,7 +666,16 @@ function RequestAnswer({
             </Group>
           </>
         )}
+      {detail.state === 'open' && 'fetchRecovery' in detail && (
+        <FetchConfirmation
+          recovery={detail.fetchRecovery}
+          disabled={disabled}
+          busy={busy}
+          onConfirm={() => release(detail.target)}
+        />
+      )}
       {detail.state === 'open' &&
+        !('fetchRecovery' in detail) &&
         (detail.kind === 'resource' || detail.kind === 'script') && (
           <>
             <Checkbox
@@ -678,21 +720,7 @@ function RequestAnswer({
                         reason: recoveryReason,
                       }),
                     );
-                  else
-                    void perform(() =>
-                      api.work.resources.mutate({
-                        action: 'release',
-                        expectedAttempt: target.attempt,
-                        confirmStopped: true,
-                        actor: 'operator',
-                        ...(target.workId
-                          ? { workId: target.workId }
-                          : {
-                              runId: target.runId,
-                              executionId: target.executionId,
-                            }),
-                      }),
-                    );
+                  else release(target);
                 }}
               >
                 Confirm stopped

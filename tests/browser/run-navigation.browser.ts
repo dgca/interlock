@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import {
   blankDefinition,
   nodeSchema,
@@ -528,3 +529,86 @@ it('groups failed recoveries by workflow version and keeps each request reachabl
     await app.close();
   }
 });
+
+it.each([
+  { reserved: false, queuedRetry: false },
+  { reserved: true, queuedRetry: false },
+  { reserved: true, queuedRetry: true },
+])(
+  'verifies a dropped Fetch (reservation: $reserved, queued retry: $queuedRetry)',
+  async ({ reserved, queuedRetry }) => {
+    const app = await openBrowserApp();
+    const { engine } = app;
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+    });
+    page.setDefaultTimeout(5000);
+    let received = 0;
+    const service = createServer((_, response) => {
+      received++;
+      if (received === 1) response.destroy();
+      else response.end('{}');
+    });
+    try {
+      await new Promise<void>((resolve) =>
+        service.listen(0, '127.0.0.1', resolve),
+      );
+      const addr = service.address();
+      if (!addr || typeof addr === 'string') throw Error('No listener');
+      const definition = blankDefinition();
+      definition.nodes[1] = nodeSchema.parse({
+        id: definition.nodes[1].id,
+        label: 'Send issue',
+        kind: 'fetch',
+        method: 'POST',
+        url: `http://127.0.0.1:${addr.port}/issues?token=private-value`,
+        resources: reserved ? [{ source: 'literal', value: 'intake' }] : [],
+      });
+      const workflow = engine.create('File issue', '', definition);
+      engine.publish(workflow.id);
+      const id = engine.start(workflow.id, {}).run.id;
+      await expect.poll(() => engine.run(id).status).toBe('failed');
+      if (queuedRetry) engine.retry(id);
+      const source = paths.runs('attention');
+      await page.goto(app.url + source);
+      await page.getByRole('link', { name: /Review recovery/ }).click();
+      const confirm = page.getByRole('checkbox', {
+        name: /server is no longer processing/,
+      });
+      await confirm.waitFor();
+      const content = await page.locator('body').innerText();
+      expect(content).toContain('Send issue');
+      expect(content).toContain('POST');
+      expect(content).toContain('/issues');
+      expect(content).not.toContain('private-value');
+      expect(content).toContain(reserved ? 'intake' : 'None');
+      if (queuedRetry) expect(content).toContain('queued retry');
+      expect(received).toBe(1);
+      const action = page.getByRole('button', {
+        name: reserved ? 'Release reservation' : 'Confirm request stopped',
+      });
+      expect(await action.isDisabled()).toBe(true);
+      await confirm.press('Space');
+      await action.press('Enter');
+      await page
+        .getByText(
+          reserved ? 'Reservation released' : 'Request confirmed stopped',
+          { exact: true },
+        )
+        .waitFor();
+      await page
+        .getByRole('button', { name: 'Back to Needs attention' })
+        .click();
+      await page.waitForURL(app.url + source);
+      expect(engine.runAttention()).toEqual([]);
+      await expect
+        .poll(() => engine.run(id).status)
+        .toBe(queuedRetry ? 'completed' : 'failed');
+      expect(received).toBe(queuedRetry ? 2 : 1);
+    } finally {
+      service.close();
+      await page.close();
+      await app.close();
+    }
+  },
+);

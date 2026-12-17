@@ -461,6 +461,34 @@ export class Requests {
       )
         throw new InterlockError('Recovery attempt not found');
       const state: State = active ? 'open' : 'resolved';
+      if (
+        target.kind === 'resource' &&
+        execution.kind === 'fetch' &&
+        execution.status === 'failed' &&
+        execution.request &&
+        target.attempt === (execution.resourceAttempt ?? 1) &&
+        (active || execution.operationStartedAt)
+      ) {
+        // Only expose the endpoint needed to match logs, never the full request.
+        const url = URL.parse(execution.request.url);
+        return {
+          ...base,
+          target,
+          kind: target.kind,
+          state,
+          question: 'Verify that the request stopped',
+          context: execution.error,
+          fetchRecovery: {
+            startedAt: execution.operationStartedAt ?? execution.startedAt,
+            method: execution.request.method,
+            endpoint: url ? url.host + url.pathname : undefined,
+            resources: execution.resources ?? [],
+            runFailed:
+              run.status === 'failed' && run.executions.at(-1) === execution,
+          },
+          actions: active ? ['release_resources'] : [],
+        };
+      }
       return {
         ...base,
         target,
