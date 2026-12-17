@@ -61,7 +61,7 @@ Workflow card descriptions initially show at most four rendered lines. Show the 
 
 ## Items that need attention
 
-The **Runs** link opens Active. Its adjacent count is a separate link to **Needs attention**. Show the divider between the links when Runs is active or either link is hovered or has visible keyboard focus. Hide it when the item is inactive and idle. When the count is absent, Runs uses the full row. The count's accessible name uses “item needs attention” or “items need attention.”
+The **Runs** link opens Active. Its adjacent count is a separate link to **Needs attention**. When Runs is active, the two links share one rounded outline with a straight divider. Otherwise each link has its own rounded hover and focus states. When the count is absent, Runs uses the full row. The count's accessible name uses “item needs attention” or “items need attention.”
 
 The empty Active view offers a shortcut when its scope has items needing attention. Ordinary queued assignments, capacity waits and generic holds do not count by themselves. Owned descendants appear under their nearest top-level or detached run. Schedule alerts cover automatic failure pauses and excessive fire lag, even when no run row exists. Each links to its exact workflow and schedule ID.
 

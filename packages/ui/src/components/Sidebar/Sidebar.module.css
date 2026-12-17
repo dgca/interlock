@@ -67,6 +67,13 @@
   box-shadow: var(--shadow-nav);
 }
 .split:has(.active) {
+  --split-divider: color-mix(
+    in srgb,
+    var(--mantine-color-white) 16%,
+    transparent
+  );
+  border-radius: var(--radius-control);
+  overflow: hidden;
   background: var(--gradient-nav);
   box-shadow:
     var(--shadow-nav),
@@ -199,17 +206,8 @@
 }
 .split {
   display: flex;
-  border-radius: var(--radius-control);
-  overflow: hidden;
 }
-.split:is(:hover, :has(.active, :focus-visible)) {
-  --split-divider: color-mix(
-    in srgb,
-    var(--mantine-color-white) 16%,
-    transparent
-  );
-}
-.sidebar nav .split a {
+.split:has(.active) a {
   border-radius: 0;
 }
 .sidebar nav .split a:focus-visible {
@@ -224,7 +222,7 @@
   justify-content: center;
   box-shadow: inset 1px 0 var(--split-divider, transparent);
 }
-.sidebar nav .split a:is(:hover, :focus-visible) {
+.split:has(.active) a:is(:hover, :focus-visible) {
   background-color: color-mix(
     in srgb,
     var(--mantine-color-white) 10%,
