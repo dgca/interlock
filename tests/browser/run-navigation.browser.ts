@@ -1,4 +1,8 @@
-import { nodeSchema, requestListSchema } from '@interlock/core';
+import {
+  blankDefinition,
+  nodeSchema,
+  requestListSchema,
+} from '@interlock/core';
 import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { paths } from '../../packages/ui/src/routes/paths';
@@ -461,6 +465,65 @@ it('restores large Board depths sequentially and stops at a failed page', async 
     expect(address(page)).toBe(source);
   } finally {
     releaseFirstPage();
+    await page.close();
+    await app.close();
+  }
+});
+
+it('groups failed recoveries by workflow version and keeps each request reachable from empty Active', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+  page.setDefaultTimeout(5000);
+  try {
+    const definition = blankDefinition();
+    definition.nodes[1] = nodeSchema.parse({
+      id: definition.nodes[1].id,
+      label: 'Read issues',
+      kind: 'script',
+      language: 'javascript',
+      command: 'throw new Error("fetch failed")',
+    });
+    const { engine } = app;
+    const workflow = engine.create('Issue intake', '', definition);
+    engine.publish(workflow.id);
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      if (i === 2) engine.publish(workflow.id);
+      const id = engine.start(workflow.id, {}).run.id;
+      await expect.poll(() => engine.run(id).status).toBe('failed');
+      const run = engine.run(id);
+      run.executions.at(-1)!.background = {
+        state: 'uncertain',
+        deadline: run.updatedAt,
+      };
+      engine.store.put('runs', run);
+      ids.push(id);
+    }
+    await page.goto(app.url + paths.runs());
+    await page
+      .getByRole('button', { name: 'View 3 items needing attention' })
+      .press('Enter');
+    await page
+      .getByRole('tab', { name: 'Needs attention', selected: true })
+      .and(page.locator(':focus'))
+      .waitFor();
+    const summary = page.locator('summary').filter({ hasText: 'Issue intake' });
+    await summary.waitFor();
+    expect(await summary.textContent()).toContain('2 runs');
+    await summary.press('Enter');
+    expect(
+      await page.getByRole('link', { name: 'Review recovery' }).count(),
+    ).toBe(1);
+    await summary.press('Enter');
+    for (const id of ids.slice(0, 2)) {
+      const link = page.getByRole('link', {
+        name: 'Review recovery for run ' + id.slice(0, 8),
+      });
+      const url = new URL((await link.getAttribute('href'))!, app.url);
+      expect(requestAt(url)).toMatchObject({ runId: id });
+      expect(url.searchParams.get('returnTo')).toContain('tab=attention');
+    }
+  } finally {
     await page.close();
     await app.close();
   }

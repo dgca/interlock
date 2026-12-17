@@ -559,6 +559,11 @@ it('distinguishes a failed initial load from a missing workflow', async () => {
   expect(window.location.pathname).toBe('/workflows/w1');
 });
 
+const attentionLink = () =>
+  container.querySelector<HTMLAnchorElement>(
+    'nav a[href="/runs?tab=attention"]',
+  );
+
 it('opens a cold workflow editor while one sidebar count fails and the other is pending', async () => {
   queries.requestCount.mockRejectedValue(new Error('Request count failed'));
   let finish!: (value: unknown) => void;
@@ -571,10 +576,8 @@ it('opens a cold workflow editor while one sidebar count fails and the other is 
   expect(container.textContent).toContain('Editor w1');
   expect(container.textContent).toContain('Local engine connected');
   const runsLink = container.querySelector('nav a[href="/runs"]');
-  expect(runsLink?.getAttribute('aria-label')).toBe(
-    'Runs, attention count unavailable',
-  );
-  expect(runsLink?.textContent).toBe('Runs?');
+  expect(attentionLink()?.ariaLabel).toContain('count unavailable');
+  expect(attentionLink()?.textContent).toBe('?');
 
   queries.requestCount.mockResolvedValue({ items: [], total: 2 });
   const retry = container.querySelector<HTMLButtonElement>(
@@ -590,9 +593,7 @@ it('opens a cold workflow editor while one sidebar count fails and the other is 
     'Runs, loading attention count',
   );
   await act(async () => finish({ items: [], total: 1 }));
-  expect(runsLink?.getAttribute('aria-label')).toBe(
-    'Runs, 3 items need attention',
-  );
+  expect(attentionLink()?.ariaLabel).toBe('3 items need attention');
 });
 
 it('opens the workflow library and exact draft without observing the prompt catalog', async () => {
@@ -754,8 +755,7 @@ it('marks a cached combined total stale and retries only the failing attention s
   queries.requestCount.mockResolvedValue({ items: [], total: 2 });
   queries.automationCount.mockResolvedValue({ items: [], total: 3 });
   await mount('/workflows');
-  const runsLink = container.querySelector('nav a[href="/runs"]');
-  expect(runsLink?.textContent).toBe('Runs5');
+  expect(attentionLink()?.textContent).toBe('5');
 
   queries.automationCount.mockRejectedValueOnce(
     new Error('Automation count failed'),
@@ -765,10 +765,8 @@ it('marks a cached combined total stale and retries only the failing attention s
       trpc.triggers.attention.queryFilter({ limit: 1 }),
     ),
   );
-  expect(runsLink?.textContent).toBe('Runs~5');
-  expect(runsLink?.getAttribute('aria-label')).toBe(
-    'Runs, attention count 5, includes stale data',
-  );
+  expect(attentionLink()?.textContent).toBe('~5');
+  expect(attentionLink()?.ariaLabel).toContain('count 5, includes stale data');
   expect(container.textContent).toContain('Local engine connected');
   expect(container.textContent).toContain('Open workflow');
 
@@ -778,10 +776,8 @@ it('marks a cached combined total stale and retries only the failing attention s
   );
   expect(retry).not.toBeNull();
   await act(async () => retry!.click());
-  expect(runsLink?.textContent).toBe('Runs3');
-  expect(runsLink?.getAttribute('aria-label')).toBe(
-    'Runs, 3 items need attention',
-  );
+  expect(attentionLink()?.textContent).toBe('3');
+  expect(attentionLink()?.ariaLabel).toBe('3 items need attention');
   expect(queries.requestCount).toHaveBeenCalledTimes(1);
   expect(queries.automationCount).toHaveBeenCalledTimes(3);
 });
@@ -880,11 +876,9 @@ it('shows global human attention, deep-links to its assignment, and preserves th
     },
   ]);
   await mount('/workflows');
-  const badge = container.querySelector(
-    'a[aria-label="Runs, 1 item needs attention"]',
-  );
-  expect(badge?.textContent).toBe('Runs1');
-  await act(async () => router.navigate('/runs?tab=attention'));
+  expect(attentionLink()?.ariaLabel).toBe('1 item needs attention');
+  await click('1');
+  expect(window.location.search).toBe('?tab=attention');
   expect(
     container.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
   ).toBe('Needs attention 1');
@@ -905,9 +899,7 @@ it('shows global human attention, deep-links to its assignment, and preserves th
     streamListeners.get('change')!();
     await new Promise((resolve) => setTimeout(resolve, 150));
   });
-  expect(
-    container.querySelector('a[aria-label="Runs, 1 item needs attention"]'),
-  ).toBeNull();
+  expect(attentionLink()).toBeNull();
   expect(container.textContent).toContain('No runs need your attention.');
 });
 

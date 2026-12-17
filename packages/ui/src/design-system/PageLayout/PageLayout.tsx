@@ -1,6 +1,6 @@
 import { ActionIcon, Tabs } from '@mantine/core';
 import { Placeholder } from '../LoadingSkeleton/LoadingSkeleton';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode, type Ref } from 'react';
 
 import { ArrowLeft } from 'lucide-react';
 
@@ -123,7 +123,12 @@ export function PageTabList({
   label,
   toolbar,
 }: {
-  items: { value: string; label: string; count?: number }[];
+  items: {
+    value: string;
+    label: string;
+    count?: number;
+    ref?: Ref<HTMLButtonElement>;
+  }[];
   label: string;
   toolbar?: ReactNode;
 }) {
@@ -134,6 +139,7 @@ export function PageTabList({
           <Tabs.Tab
             unstyled
             key={item.value}
+            ref={item.ref}
             value={item.value}
             className={classes.tab}
           >

@@ -1,5 +1,4 @@
 import {
-  Anchor,
   Button,
   EmptyState,
   Group,
@@ -13,13 +12,12 @@ import {
   workspacePage,
 } from '../../design-system';
 
-import { ListTable, ListTableRow } from '../../components/ListTable/ListTable';
-import stretched from '../../components/StretchedLink.module.css';
+import { RunRows } from './RunRows';
 import {
   WorkspaceReadWarning,
   workspaceRead,
 } from '../../components/WorkspaceReads';
-import { runMode, runTable, runViews, type RunMode } from './runListConfig';
+import { runMode, runViews, type RunMode } from './runListConfig';
 import { BoardLanes } from '../boards/BoardLanes';
 import { AutomationAlerts } from '../automations/AutomationAlerts';
 import { MemoryReviewList, useMemoryReviews } from '../memory/MemoryReviews';
@@ -30,29 +28,18 @@ import {
 
 import { RunBoardSkeleton, RunRowsSkeleton } from './RunListSkeleton';
 import classes from './RunList.module.css';
-import {
-  attentionText,
-  attentionWait,
-  waitReasonText,
-  runReviewLink,
-  type RunTab,
-} from './runAttention';
-import { runDisplayStatus, runProjectionText } from './runProjectionText';
+import type { RunTab } from './runAttention';
 
 import { useId, useRef, useState, type MouseEventHandler } from 'react';
-import { Link } from 'react-router';
 import { paths } from '../../routes/paths';
 import { useHostedPrincipal } from '../../lib/auth';
 import { trpc, useQuery } from '../../lib/query';
 import { HistoryCleanupDialog } from './HistoryCleanupDialog';
 import { RetentionSettingsDialog } from './RetentionSettings';
 import type { Action } from '../../lib/useActionFeedback';
-import { ChevronDown } from 'lucide-react';
-import { ComparisonContext } from './ComparisonContext';
+import { ArrowRight, ChevronDown } from 'lucide-react';
 import { RunListBoard, type BoardPreview } from './RunListBoard';
-import { RunTags } from './RunTags';
 import { RunTagFilter, AppliedRunTagFilters } from './RunTagFilter';
-import { runDisplayTitle } from '@interlock/core';
 
 const pageSize = 100;
 
@@ -85,6 +72,7 @@ export function RunList({
   showRoutine?: boolean;
   onShowRoutineChange?: (show: boolean) => void;
 }) {
+  const attentionTab = useRef<HTMLButtonElement>(null);
   const tagFilterId = useId();
   const tagFilterTrigger = useRef<HTMLButtonElement>(null);
   const historyTrigger = useRef<HTMLButtonElement>(null);
@@ -282,16 +270,18 @@ export function RunList({
         )}
     </>
   );
+  const attentionCount =
+    (counts?.attention ?? 0) +
+    (page?.scheduleAttentionCount ?? 0) +
+    sync.items.length +
+    memory.total;
   const tabItems = runViews.map((view) => ({
     ...view,
-    count: counts
-      ? counts[view.value] +
-        (view.value === 'attention'
-          ? (page?.scheduleAttentionCount ?? 0) +
-            sync.items.length +
-            memory.total
-          : 0)
-      : undefined,
+    ref: view.value === 'attention' ? attentionTab : undefined,
+    count:
+      counts && view.value === 'attention'
+        ? attentionCount
+        : counts?.[view.value],
   }));
   const content = (
     <>
@@ -326,100 +316,15 @@ export function RunList({
           syncAlertCount={sync.items.length}
         />
       ) : page.items.length ? (
-        <ListTable {...runTable} label="Runs">
-          {page.items.map((r) => {
-            const started = new Date(r.createdAt);
-            const review = runReviewLink(r, runHref, returnTo);
-            const status = runDisplayStatus(r);
-            return (
-              <ListTableRow
-                className={`run-row ${classes.runRow} ${stretched.container}`}
-                key={r.id}
-              >
-                <span className={classes.identity}>
-                  <strong>
-                    <Link className={stretched.link} to={runHref(r.id)}>
-                      {runDisplayTitle(r)}
-                    </Link>
-                  </strong>
-                  {(r.title || r.externalTask?.title) && (
-                    <small>{r.workflowName}</small>
-                  )}
-                  <small>
-                    v{r.version} · {r.id.slice(0, 8)}
-                    {r.routine ? ' · routine' : ''}
-                  </small>
-                  <ComparisonContext comparison={r.comparison} />
-                  <RunTags tags={r.tags} compact />
-                  {r.parentMode === 'detached' && (
-                    <small>
-                      Started independently · from{' '}
-                      {r.parentWorkflowName ?? r.parentRunId?.slice(0, 8)}
-                    </small>
-                  )}
-                </span>
-                <span className={classes.status}>
-                  <span className={classes.state} data-status={status}>
-                    {status}
-                  </span>
-                  {r.actor ? (
-                    <small className={classes.reason}>
-                      {runProjectionText(
-                        r,
-                        attentionWait(r) && r.attention
-                          ? attentionText(r.attention)
-                          : undefined,
-                      )}
-                    </small>
-                  ) : r.waitReason && !r.attention ? (
-                    <small className={classes.reason}>
-                      {waitReasonText[r.waitReason]}
-                    </small>
-                  ) : null}
-                  {r.attention && (!r.actor || !attentionWait(r)) && (
-                    <small className={classes.attention}>
-                      {attentionText(r.attention)}
-                    </small>
-                  )}
-                  {review && (
-                    <Anchor
-                      component={Link}
-                      to={review.href}
-                      size="sm"
-                      className={stretched.action}
-                    >
-                      {review.label}
-                    </Anchor>
-                  )}
-                </span>
-                <span className={classes.started}>
-                  <time dateTime={r.createdAt}>
-                    {started.toLocaleDateString(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                      year: 'numeric',
-                    })}
-                  </time>
-                  <small>
-                    {started.toLocaleTimeString(undefined, {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      second: '2-digit',
-                      timeZoneName: 'short',
-                    })}
-                  </small>
-                  {r.startedBy && <small>by {r.startedBy}</small>}
-                </span>
-                <span className={classes.steps}>{r.executionCount}</span>
-              </ListTableRow>
-            );
-          })}
-        </ListTable>
+        <RunRows
+          items={page.items}
+          attention={tab === 'attention'}
+          runHref={runHref}
+          returnTo={returnTo}
+        />
       ) : offset > 0 ? (
         <Text role="status">No runs on this page.</Text>
-      ) : tab === 'attention' &&
-        page.scheduleAttentionCount + sync.items.length + memory.total >
-          0 ? null : (
+      ) : tab === 'attention' && attentionCount > 0 ? null : (
         <EmptyState
           title={
             filtered
@@ -450,6 +355,19 @@ export function RunList({
                     : 'Completed, failed, and cancelled runs appear here.'
           }
         >
+          {tab === 'active' && attentionCount > 0 && (
+            <Button
+              variant="secondary"
+              rightSection={<ArrowRight size={16} aria-hidden="true" />}
+              onClick={() => {
+                attentionTab.current?.focus();
+                showListTab('attention');
+              }}
+            >
+              View {attentionCount} {attentionCount === 1 ? 'item' : 'items'}{' '}
+              needing attention
+            </Button>
+          )}
           {(filtered || (tab === 'history' && hiddenRoutine > 0)) && (
             <Group gap="xs">
               {filtered && (
