@@ -196,3 +196,113 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.recoveryGroup {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.recoveryGroup summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  padding: 16px 18px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+.recoveryGroup summary::-webkit-details-marker {
+  display: none;
+}
+.recoveryGroup summary:hover {
+  background: var(--surface-hover);
+}
+.recoveryGroup summary:focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: -2px;
+}
+.recoveryGroup summary strong {
+  color: var(--text);
+  font-weight: 500;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.recoveryGroup summary > :not(strong) {
+  flex-shrink: 0;
+}
+.total {
+  margin-left: auto;
+}
+.recoveryGroup:not([open]) summary svg:last-child {
+  transform: rotate(-90deg);
+}
+.recoveryGroup[open] summary {
+  border-bottom: 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+}
+.recoveryGroup summary + div {
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+}
+.recoveryGroup .runRow > * {
+  height: 56px;
+  padding-block: 10px;
+}
+.recoveryGroup thead th {
+  background: var(--surface);
+  padding-block: 10px;
+}
+.recoveryGroup tr > :last-child {
+  text-align: right;
+}
+.recoveryGroup .runRow td a {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 4px;
+}
+.recoveryGroup .state {
+  color: var(--mantine-color-red-3);
+}
+.recoveryGroup :is(.status, .started) {
+  flex-flow: row wrap;
+  align-items: baseline;
+}
+.stepLabel {
+  display: none;
+}
+@container (max-width: 720px) {
+  .recoveryGroup :is(table, tbody) {
+    display: block;
+  }
+  .recoveryGroup thead {
+    position: absolute;
+    clip-path: inset(100%);
+  }
+  .recoveryGroup .identity > * {
+    max-width: 100%;
+  }
+  .recoveryGroup .runRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+    padding: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .recoveryGroup .runRow > :is(th, td) {
+    padding: 0;
+    height: auto;
+    border: 0;
+  }
+  .recoveryGroup .runRow td:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+  .recoveryGroup .runRow td:nth-child(3) {
+    grid-area: 1 / 2;
+    max-width: 40cqi;
+  }
+  .stepLabel {
+    display: inline;
+  }
+}

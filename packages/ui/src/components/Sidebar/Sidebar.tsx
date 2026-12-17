@@ -1,6 +1,7 @@
 import { Badge, Button } from '../../design-system';
 
 import {
+  type LucideIcon,
   GitBranch,
   Activity,
   ArrowUpRight,
@@ -16,6 +17,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { VERSION } from '@interlock/core/version';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { SessionPrincipal } from '../../lib/auth';
 import { paths } from '../../routes/paths';
@@ -69,16 +71,92 @@ export function Sidebar({
       ? '?'
       : `~${attentionCount}`
     : attentionCount || undefined;
-  const runLabel = failed
+  const attentionLabel = failed
     ? attentionCount === undefined
-      ? 'Runs, attention count unavailable'
-      : `Runs, attention count ${attentionCount}, includes stale data`
-    : attentionCount === undefined
-      ? 'Runs, loading attention count'
-      : attentionCount
-        ? `Runs, ${attentionCount} ${attentionCount === 1 ? 'item needs' : 'items need'} attention`
-        : 'Runs';
+      ? 'View needs attention, count unavailable'
+      : `View needs attention, count ${attentionCount}, includes stale data`
+    : `${attentionCount} ${attentionCount === 1 ? 'item needs' : 'items need'} attention`;
   const retryLabel = `Retry attention count for ${attentionFailures.map(({ source }) => source).join(' and ')}`;
+  const items: {
+    id: typeof page;
+    label: string;
+    Icon: LucideIcon;
+    to: string;
+    ariaLabel?: string;
+    secondary?: ReactNode;
+  }[] = [
+    {
+      id: 'workflows',
+      label: 'Workflows',
+      Icon: GitBranch,
+      to: paths.workflows,
+    },
+    {
+      id: 'runs',
+      label: 'Runs',
+      Icon: Activity,
+      to: paths.runs(),
+      ariaLabel:
+        attentionCount === undefined && !failed
+          ? 'Runs, loading attention count'
+          : undefined,
+      secondary: badge !== undefined && (
+        <Link
+          to={paths.runs('attention')}
+          aria-label={attentionLabel}
+          title={failed ? attentionLabel : 'View items needing attention'}
+        >
+          <Badge
+            className={styles.attentionCount}
+            color="yellow"
+            variant="light"
+            size="sm"
+            aria-hidden="true"
+          >
+            {(attentionCount ?? 0) > 99 ? (
+              <>
+                <span className={styles.fullCount}>{badge}</span>
+                <span className={styles.compactCount}>{failed && '~'}99+</span>
+              </>
+            ) : (
+              badge
+            )}
+          </Badge>
+        </Link>
+      ),
+    },
+    { id: 'boards', label: 'Boards', Icon: Columns3, to: paths.boards },
+    {
+      id: 'automations',
+      label: 'Automations',
+      Icon: Zap,
+      to: paths.automations,
+    },
+    {
+      id: 'report',
+      label: 'Report',
+      Icon: BarChart2,
+      to: paths.report,
+    },
+    {
+      id: 'prompts',
+      label: 'Prompts',
+      Icon: FileText,
+      to: paths.prompts,
+    },
+    {
+      id: 'variables',
+      label: 'Variables',
+      Icon: KeyRound,
+      to: paths.variables,
+    },
+    {
+      id: 'harnesses',
+      label: 'AI Settings',
+      Icon: Settings2,
+      to: paths.harnesses,
+    },
+  ];
   return (
     <aside className={styles.sidebar} data-compact={compactAt960 || undefined}>
       <div className={styles.brand}>
@@ -86,76 +164,20 @@ export function Sidebar({
         Interlock<span className={styles.version}>v{VERSION}</span>
       </div>
       <nav aria-label="Main navigation">
-        {(
-          [
-            {
-              id: 'workflows',
-              label: 'Workflows',
-              Icon: GitBranch,
-              to: paths.workflows,
-            },
-            { id: 'runs', label: 'Runs', Icon: Activity, to: paths.runs() },
-            { id: 'boards', label: 'Boards', Icon: Columns3, to: paths.boards },
-            {
-              id: 'automations',
-              label: 'Automations',
-              Icon: Zap,
-              to: paths.automations,
-            },
-            {
-              id: 'report',
-              label: 'Report',
-              Icon: BarChart2,
-              to: paths.report,
-            },
-            {
-              id: 'prompts',
-              label: 'Prompts',
-              Icon: FileText,
-              to: paths.prompts,
-            },
-            {
-              id: 'variables',
-              label: 'Variables',
-              Icon: KeyRound,
-              to: paths.variables,
-            },
-            {
-              id: 'harnesses',
-              label: 'AI Settings',
-              Icon: Settings2,
-              to: paths.harnesses,
-            },
-          ] as const
-        ).map(({ id, label, Icon, to }) => (
-          <Link
-            key={id}
-            className={page === id ? styles.active : ''}
-            to={to}
-            title={
-              id === 'runs' && failed
-                ? runLabel
-                : compactAt960
-                  ? label
-                  : undefined
-            }
-            aria-current={page === id ? 'page' : undefined}
-            aria-label={id === 'runs' ? runLabel : label}
-          >
-            <Icon size={16} />
-            <span className={styles.navLabel}>{label}</span>
-            {id === 'runs' && badge !== undefined && (
-              <Badge
-                className={styles.attentionCount}
-                color="yellow"
-                variant="light"
-                size="sm"
-                aria-hidden="true"
-              >
-                {badge}
-              </Badge>
-            )}
-          </Link>
+        {items.map(({ id, label, Icon, to, ariaLabel, secondary }) => (
+          <div key={id} className={secondary ? styles.split : undefined}>
+            <Link
+              className={page === id ? styles.active : undefined}
+              to={to}
+              title={compactAt960 ? label : undefined}
+              aria-current={page === id ? 'page' : undefined}
+              aria-label={ariaLabel ?? label}
+            >
+              <Icon size={16} />
+              <span className={styles.navLabel}>{label}</span>
+            </Link>
+            {secondary}
+          </div>
         ))}
       </nav>
       {failed && (
