@@ -203,6 +203,84 @@ it('releases Script and Fetch ownership on known failures', async () => {
     expect(inspect(e, id)).toEqual([]);
   }
 });
+it.each([{ names: [] }, { names: ['intake', 'queue'] }])(
+  'projects only the failed Fetch attempt and its recovery context for $names',
+  async ({ names }) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('connection lost')),
+    );
+    const e = setup();
+    const id = start(e, {
+      ...fetchNode,
+      method: 'POST',
+      url: 'https://example.test:8443/issues?token=private-query#private-fragment',
+      headers: [
+        { name: 'X-Test', value: { kind: 'fixed', value: 'private-header' } },
+      ],
+      body: { kind: 'fixed', value: 'private-body' },
+      resources: fixed(...names),
+    });
+    await settled(e, id, 'failed');
+    const { target } = e.requests.current()[0];
+    if (target.kind !== 'resource') throw Error('expected resource recovery');
+    const detail = e.requests.get(target);
+    expect(detail).toMatchObject({
+      state: 'open',
+      actions: ['release_resources'],
+      fetchRecovery: {
+        method: 'POST',
+        endpoint: 'example.test:8443/issues',
+        startedAt: step(e, id).operationStartedAt,
+        resources: names,
+        runFailed: true,
+      },
+    });
+    expect(JSON.stringify(detail)).not.toContain('private-');
+    expect(e.requests.get({ ...target, attempt: 2 })).not.toHaveProperty(
+      'fetchRecovery',
+    );
+    release(e, id);
+    expect(e.requests.get(target)).toMatchObject({
+      state: 'resolved',
+      actions: [],
+      fetchRecovery: { resources: names },
+    });
+  },
+);
+it('distinguishes a queued Fetch retry that can proceed on release', async () => {
+  const post = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('connection lost'))
+    .mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal('fetch', post);
+  const e = setup();
+  const id = start(e, { ...fetchNode, method: 'POST' });
+  await settled(e, id, 'failed');
+  const { target } = e.requests.current()[0];
+  if (target.kind !== 'resource') throw Error('expected resource recovery');
+  e.retry(id);
+  expect(step(e, id).resourceBlocked).toBeDefined();
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(e.requests.get(target)).toMatchObject({
+    state: 'open',
+    fetchRecovery: { resources: ['shared'], runFailed: false },
+  });
+  e.manageWorkResources({
+    action: 'release',
+    runId: id,
+    executionId: target.executionId,
+    expectedAttempt: target.attempt,
+    actor: 'test',
+    confirmStopped: true,
+  });
+  await settled(e, id);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(e.requests.get(target)).toMatchObject({
+    state: 'resolved',
+    fetchRecovery: { runFailed: false },
+  });
+});
 it('pauses polling deadline while queued and releases resources between probes', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-01T12:00:00Z'));

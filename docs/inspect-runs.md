@@ -13,6 +13,14 @@ Select the count beside **Runs** to open **Needs attention** directly. The count
 
 When several failed runs of the same workflow version need recovery on a page, expand or collapse them together. Use the start time and run ID to choose **Review recovery** for a specific run. Automation alerts have their own **Inspect automation** link.
 
+## Verify a failed Fetch
+
+A timeout or lost connection can leave the server processing a request after the run fails. In **Review recovery**, use the Fetch node, attempt, start time, HTTP method and path to identify the request. Check the remote service’s logs or ask its owner. Leave recovery open if you can’t verify that processing ended.
+
+Once you’ve verified the stop, select the checkbox. **Release reservation** frees the listed resource for waiting work. If the step held no resources, **Confirm request stopped** clears the recovery request.
+
+Confirmation does not schedule a retry. **An already queued retry can start immediately when you release its reservation.** Use **Open run** to check for a pending retry and verify whether the service already made the requested change.
+
 ## Follow the work
 
 The inspector shows the path the run took and its current status. Select a step execution to see its input, output and any error. A step that repeats has several executions, so check which visit you are reading.
