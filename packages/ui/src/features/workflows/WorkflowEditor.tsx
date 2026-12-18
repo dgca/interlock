@@ -1,11 +1,6 @@
 import {
-  ActionIcon,
-  Menu,
   Tabs,
   Button,
-  Modal,
-  ModalBody,
-  ModalFooter,
   CodeEditor,
   PageHeader,
   PageTabList,
@@ -47,17 +42,7 @@ import {
   type OnConnectEnd,
   type ReactFlowInstance,
 } from '@xyflow/react';
-import {
-  Play,
-  Save,
-  Plus,
-  Upload,
-  Settings2,
-  Undo2,
-  Redo2,
-  MoreHorizontal,
-  Trash2,
-} from 'lucide-react';
+import { Play, Save, Plus, Upload, Undo2, Redo2 } from 'lucide-react';
 import {
   validateDefinition,
   applyWorkflowPositions,
@@ -74,6 +59,8 @@ import { useMemoryReviews } from '../memory/MemoryReviews';
 import { useOpenProposalCount } from '../proposals/proposalRoutes';
 import { parseRawDefinition } from './rawDefinition';
 import { SettingsDialog, type Settings } from './SettingsDialog';
+import { WorkflowActionsMenu } from './WorkflowActionsMenu';
+import { DraftRecoveryDialog, type DraftRecovery } from './DraftRecoveryDialog';
 import { DeleteWorkflowDialog } from './DeleteWorkflowDialog';
 import { PublishReviewDialog } from './PublishReviewDialog';
 import { FlowNode, type CanvasNode } from './FlowNode';
@@ -176,7 +163,7 @@ export function WorkflowEditor({
   sectionView?: ReactNode;
 }) {
   const [deleting, setDeleting] = useState(false);
-  const [confirmReload, setConfirmReload] = useState(false);
+  const [recovery, setRecovery] = useState<DraftRecovery>();
   const [review, setReview] = useState<{
     draft: WorkflowDefinition;
     revision: number;
@@ -188,7 +175,7 @@ export function WorkflowEditor({
   const [publicationNotice, setPublicationNotice] = useState('');
   const publicationCheck = useRef<AbortController>(null);
   const [navigationPending, setNavigationPending] = useState(false);
-  const [pending, setPending] = useState<'save' | 'publish'>();
+  const [pending, setPending] = useState<'save' | 'publish' | 'restore'>();
   const actionInFlight = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -293,9 +280,11 @@ export function WorkflowEditor({
       view === 'visual' &&
       !editing &&
       !deleting &&
+      !recovery &&
       !history.groupStart,
   );
   const [raw, setRaw] = useState('');
+  const [rawEditorKey, setRawEditorKey] = useState(0);
   const [rawBaseline, setRawBaseline] = useState('');
   const rawResult = useMemo(
     () => (view === 'raw' ? parseRawDefinition(raw) : undefined),
@@ -320,6 +309,7 @@ export function WorkflowEditor({
     view === 'visual' &&
     !editing &&
     !deleting &&
+    !recovery &&
     !review &&
     !pending &&
     !navigationPending &&
@@ -440,31 +430,57 @@ export function WorkflowEditor({
   const remoteChanged =
     workflow.draftRevision > revision ||
     (workflow.draftRevision === revision && remoteSnapshot !== saved);
-  const loadLatest = () => {
-    history.reset({
-      draft: layout.apply(workflow.draft),
-      name: workflow.name,
-      description: workflow.description,
-    });
-    const next = layout.apply(workflow.draft);
-    setRaw(JSON.stringify(next, null, 2));
-    setRawBaseline(JSON.stringify(next, null, 2));
-    setRevision(workflow.draftRevision);
-    setSaved(remoteSnapshot);
+  const restoreTarget =
+    workflow.draftMatchesLatest === false &&
+    workflow.latestVersion > 0 &&
+    !remoteChanged &&
+    unconfirmedVersion === undefined
+      ? {
+          id: workflow.id,
+          draftRevision: workflow.draftRevision,
+          version: workflow.latestVersion,
+        }
+      : undefined;
+  const loadLatest = (current = workflow) => {
+    layout.receive(current);
+    const snapshot = {
+      draft: layout.apply(current.draft),
+      name: current.name,
+      description: current.description,
+    };
+    history.reset(snapshot);
+    latestDraft.current = snapshot.draft;
+    const text = JSON.stringify(snapshot.draft, null, 2);
+    setRaw(text);
+    setRawBaseline(text);
+    setRevision(current.draftRevision);
+    setSaved(serializeContentSnapshot(snapshot));
+    // Clear the code editor’s own undo stack along with workflow history.
+    setRawEditorKey((key) => key + 1);
+    setRecovery(undefined);
     setEditing(undefined);
     setSelected(new Set());
     setSelectedEdges(new Set());
   };
   useEffect(() => {
-    if (remoteChanged && !dirty && !editing && !pending) loadLatest();
-  }, [remoteChanged, dirty, editing, pending, workflow, remoteSnapshot]);
+    if (remoteChanged && !dirty && !editing && !pending && !recovery)
+      loadLatest();
+  }, [
+    remoteChanged,
+    dirty,
+    editing,
+    pending,
+    recovery,
+    workflow,
+    remoteSnapshot,
+  ]);
   // The child workflow actions retain their existing draft navigation.
   const { beginSave, finishSave } = useEditorDraft(
     false,
     dirty || layout.saving || Boolean(layout.error),
   );
   const perform = (
-    action: 'save' | 'publish',
+    action: 'save' | 'publish' | 'restore',
     fn: () => Promise<Workflow | undefined>,
     onAcknowledged?: () => void,
   ) => {
@@ -491,7 +507,9 @@ export function WorkflowEditor({
         async () => result,
         action === 'publish'
           ? `Published “${result.name}” as v${result.latestVersion}.`
-          : 'Workflow draft saved.',
+          : action === 'restore'
+            ? `Restored v${result.latestVersion} to the draft.`
+            : 'Workflow draft saved.',
       );
     })();
   };
@@ -539,6 +557,7 @@ export function WorkflowEditor({
   const historyBlocked = Boolean(
     editing ||
     deleting ||
+    recovery ||
     pending ||
     history.groupStart ||
     rawEdited ||
@@ -892,70 +911,26 @@ export function WorkflowEditor({
                 </Button>
               </>
             )}
-            <Menu position="bottom-end" width={190}>
-              <Menu.Target>
-                <ActionIcon
-                  variant="subtle"
-                  color="gray"
-                  aria-label="Workflow actions"
-                  ref={workflowActions}
-                  disabled={Boolean(pending)}
-                >
-                  <MoreHorizontal size={19} />
-                </ActionIcon>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {section === 'editor' && compactHeader && (
-                  <>
-                    <Menu.Item
-                      leftSection={<Undo2 size={14} />}
-                      disabled={!canUndo}
-                      title={
-                        rawEdited
-                          ? 'Save or discard raw changes before undoing workflow edits'
-                          : 'Undo (Ctrl/Command+Z)'
-                      }
-                      onClick={() => travel('undo')}
-                    >
-                      Undo
-                    </Menu.Item>
-                    <Menu.Item
-                      leftSection={<Redo2 size={14} />}
-                      disabled={!canRedo}
-                      title={
-                        rawEdited
-                          ? 'Save or discard raw changes before redoing workflow edits'
-                          : 'Redo (Ctrl/Command+Shift+Z)'
-                      }
-                      onClick={() => travel('redo')}
-                    >
-                      Redo
-                    </Menu.Item>
-                    <Menu.Divider />
-                  </>
-                )}
-                <Menu.Item
-                  leftSection={<Settings2 size={14} />}
-                  disabled={rawEdited}
-                  title={
-                    rawEdited
-                      ? 'Save or discard raw changes before editing settings'
-                      : undefined
-                  }
-                  onClick={() => setEditing({})}
-                >
-                  Workflow settings
-                </Menu.Item>
-                <Menu.Divider />
-                <Menu.Item
-                  color="red"
-                  leftSection={<Trash2 size={14} />}
-                  onClick={() => setDeleting(true)}
-                >
-                  Delete workflow
-                </Menu.Item>
-              </Menu.Dropdown>
-            </Menu>
+            <WorkflowActionsMenu
+              triggerRef={workflowActions}
+              disabled={Boolean(pending)}
+              rawEdited={rawEdited}
+              history={
+                section === 'editor' && compactHeader
+                  ? { canUndo, canRedo, travel }
+                  : undefined
+              }
+              onSettings={() => setEditing({})}
+              onDiscard={
+                dirty
+                  ? () => setRecovery(remoteChanged ? 'reload' : 'discard')
+                  : undefined
+              }
+              onRestore={
+                restoreTarget ? () => setRecovery(restoreTarget) : undefined
+              }
+              onDelete={() => setDeleting(true)}
+            />
             <Button
               className={styles.headerAction}
               aria-label={runLabel}
@@ -1050,7 +1025,7 @@ export function WorkflowEditor({
               This workflow changed elsewhere. Your edits are still here. Load
               the latest draft before saving or publishing.
             </span>
-            <Button onClick={() => setConfirmReload(true)}>
+            <Button onClick={() => setRecovery('reload')}>
               Load latest draft
             </Button>
           </div>
@@ -1119,6 +1094,7 @@ export function WorkflowEditor({
                   </div>
                 )}
                 <CodeEditor
+                  key={rawEditorKey}
                   label="Workflow JSON"
                   language="json"
                   value={raw}
@@ -1302,7 +1278,9 @@ export function WorkflowEditor({
                   }
                   colorMode="dark"
                   deleteKeyCode={
-                    editing || boxZoom.active ? null : ['Backspace', 'Delete']
+                    editing || recovery || boxZoom.active
+                      ? null
+                      : ['Backspace', 'Delete']
                   }
                 >
                   <RestoreHandleBounds active={section === 'editor'} />
@@ -1398,31 +1376,42 @@ export function WorkflowEditor({
           </Tabs.Panel>
         ))}
       </Tabs>
-      {confirmReload && remoteChanged && (
-        <Modal
-          title="Load the latest draft?"
-          onClose={() => setConfirmReload(false)}
-        >
-          <ModalBody>
-            <p>
-              This discards your local edits and opens the latest saved draft.
-            </p>
-          </ModalBody>
-          <ModalFooter>
-            <Button onClick={() => setConfirmReload(false)}>
-              Keep editing
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setConfirmReload(false);
-                loadLatest();
-              }}
-            >
-              Discard and load draft
-            </Button>
-          </ModalFooter>
-        </Modal>
+      {recovery && (
+        <DraftRecoveryDialog
+          request={recovery}
+          current={restoreTarget}
+          dirty={dirty}
+          busy={pending === 'restore'}
+          returnFocusTo={() => workflowActions.current}
+          onClose={() => setRecovery(undefined)}
+          onDiscard={() => loadLatest()}
+          onRestore={(target, onError) => {
+            perform('restore', async () => {
+              try {
+                await layout.flush();
+              } catch (error) {
+                onError(errorMessage(error));
+                return;
+              }
+              let restored: Workflow;
+              try {
+                restored = await api.workflows.restorePublished.mutate(target);
+              } catch (error) {
+                onError(
+                  isConfirmedWriteRejection(error)
+                    ? errorMessage(error)
+                    : 'Interlock could not confirm the restore. Check the latest saved draft before trying again.',
+                );
+                // A lost response may still have advanced the saved revision.
+                void act(() => Promise.resolve());
+                return;
+              }
+              onSaved(restored);
+              loadLatest(restored);
+              return restored;
+            });
+          }}
+        />
       )}
       {review && (
         <PublishReviewDialog

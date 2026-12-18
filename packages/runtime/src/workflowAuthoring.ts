@@ -199,6 +199,29 @@ export class WorkflowAuthoring {
       return w;
     });
   }
+  restorePublished(input: {
+    id: string;
+    draftRevision: number;
+    version: number;
+  }) {
+    const { id, draftRevision, version } = input;
+    return this.store.transaction(() => {
+      if (this.workflow(id).latestVersion !== version)
+        throw new InterlockError(
+          'The published version changed. Reload before restoring.',
+        );
+      const published = this.store.getVersion(id, version);
+      if (!published)
+        throw new InterlockError(
+          `Published version v${version} is unavailable.`,
+        );
+      return this.update(id, {
+        draft: published.definition,
+        draftRevision,
+        layout: 'preserve',
+      });
+    });
+  }
   validateDraft(id: string, candidate?: unknown) {
     const w = this.workflow(id);
     const result = diagnoseDraft(candidate === undefined ? w.draft : candidate);
