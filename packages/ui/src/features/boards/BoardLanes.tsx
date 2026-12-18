@@ -92,7 +92,9 @@ export function BoardLanes({
                   }
                   actions={
                     'actions' in card && (
+                      // A grouped card can switch runs. Never carry a confirmation to the next run.
                       <BoardCardActions
+                        key={card.runId}
                         card={card}
                         title={runDisplayTitle(card)}
                         runLink={paths.run(card.runId, { returnTo })}

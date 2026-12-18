@@ -149,16 +149,16 @@ it('previews a terminal parent, explicitly selects detached work, and requires a
     offset: 0,
   });
   expect(dialog().textContent).toContain('No active runs in this selection.');
-  expect(button('Cancel run tree').disabled).toBe(true);
+  expect(button('Confirm cancellation').disabled).toBe(true);
   await toggleDetached();
   expect(dialog().textContent).toContain('1 active run will be cancelled.');
   expect(dialog().textContent).toContain('Independent task');
   expect(engine.run(childId).status).toBe('waiting');
-  expect(button('Cancel run tree').disabled).toBe(true);
+  expect(button('Confirm cancellation').disabled).toBe(true);
   await reason('   ');
-  expect(button('Cancel run tree').disabled).toBe(true);
+  expect(button('Confirm cancellation').disabled).toBe(true);
   await reason(' Stop runaway batch ');
-  await click('Cancel run tree');
+  await click('Confirm cancellation');
   expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({
     id: runId,
     includeDetached: true,
@@ -181,7 +181,7 @@ it('disables submission while a changed scope loads and ignores stale preview re
   await toggleDetached();
   await reason('Stop work');
   expect(dialog().textContent).toContain('Loading affected runs');
-  expect(button('Cancel run tree').disabled).toBe(true);
+  expect(button('Confirm cancellation').disabled).toBe(true);
   await toggleDetached();
   expect(dialog().textContent).toContain('No active runs in this selection.');
   await act(async () =>
@@ -190,7 +190,7 @@ it('disables submission while a changed scope loads and ignores stale preview re
     ),
   );
   expect(dialog().textContent).toContain('No active runs in this selection.');
-  expect(button('Cancel run tree').disabled).toBe(true);
+  expect(button('Confirm cancellation').disabled).toBe(true);
   expect(calls.cancel).not.toHaveBeenCalled();
 });
 
@@ -199,10 +199,10 @@ it('retains the reason after failure, reloads the preview, and prevents duplicat
   await toggleDetached();
   await reason('Stop runaway batch');
   calls.cancel.mockRejectedValueOnce(new Error('Cancellation write failed'));
-  await click('Cancel run tree');
+  await click('Confirm cancellation');
   expect(dialog().textContent).toContain('Cancellation write failed');
   expect(dialog().querySelector('textarea')!.value).toBe('Stop runaway batch');
-  expect(button('Cancel run tree').disabled).toBe(true);
+  expect(button('Confirm cancellation').disabled).toBe(true);
   expect(engine.run(childId).status).toBe('waiting');
   expect(closed).not.toHaveBeenCalled();
   await click('Reload affected runs');
@@ -211,11 +211,12 @@ it('retains the reason after failure, reloads the preview, and prevents duplicat
     () => new Promise<void>((resolve) => (resolveCancel = resolve)),
   );
   await act(async () => {
-    button('Cancel run tree').click();
-    button('Cancel run tree').click();
+    button('Confirm cancellation').click();
+    button('Confirm cancellation').click();
   });
   expect(calls.cancel).toHaveBeenCalledTimes(2);
-  expect(button('Cancelling…').disabled).toBe(true);
+  expect(button('Confirm cancellation').disabled).toBe(true);
+  expect(button('Confirm cancellation').getAttribute('aria-busy')).toBe('true');
   expect(button('Close').disabled).toBe(true);
   expect(
     dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')!
@@ -229,7 +230,7 @@ it('shows read failures without enabling mutation and lets the operator inspect 
   calls.preview.mockRejectedValueOnce(new Error('Preview unavailable'));
   await render();
   expect(dialog().textContent).toContain('Preview unavailable');
-  expect(button('Cancel run tree').disabled).toBe(true);
+  expect(button('Confirm cancellation').disabled).toBe(true);
   await click('Reload affected runs');
   await toggleDetached();
   const runLink = [
@@ -281,12 +282,13 @@ it('returns to an existing page when the live selection shrinks below the reques
   expect(calls.cancel).not.toHaveBeenCalled();
 });
 
-it('invalidates inactive run lists, attention, child details and work immediately after cancellation', async () => {
+it('invalidates inactive run lists, attention, child details, work and board lanes after cancellation', async () => {
   const keys = [
     trpc.runs.summaries.queryKey({ tab: 'active' }),
     trpc.runs.attention.queryKey(),
     trpc.runs.get.queryKey({ id: childId }),
     trpc.work.list.queryKey({ runId: childId }),
+    trpc.boards.view.queryKey({ workflowId: engine.run(runId).workflowId }),
   ];
   for (const key of keys)
     client.setQueryData<unknown>(key, 'before cancellation');
@@ -296,11 +298,11 @@ it('invalidates inactive run lists, attention, child details and work immediatel
   await toggleDetached();
   await reason('Stop tree');
   calls.cancel.mockRejectedValueOnce(new Error('Write failed'));
-  await click('Cancel run tree');
+  await click('Confirm cancellation');
   for (const key of keys)
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);
   await click('Reload affected runs');
-  await click('Cancel run tree');
+  await click('Confirm cancellation');
   for (const key of keys)
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   expect(client.getQueryState(unrelated)?.isInvalidated).toBe(false);
@@ -319,7 +321,7 @@ it('supersedes an initial pre-cancellation read so it cannot restore stale child
   await render();
   await toggleDetached();
   await reason('Stop tree');
-  await click('Cancel run tree');
+  await click('Confirm cancellation');
   expect(reads).toBe(2);
   expect(client.getQueryData(key)).toBe('cancelled');
   await act(async () => stale('waiting'));

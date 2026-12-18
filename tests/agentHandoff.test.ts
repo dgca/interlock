@@ -315,7 +315,7 @@ it('shows active detached work after parent completion without a parent handoff 
     detail.run.status = 'waiting';
     await act(async () => refreshQueries(client));
     expect(container.textContent).toContain(
-      'will keep running if you cancel this run',
+      'keep running unless you include them in the cancellation',
     );
   } finally {
     store.close();
@@ -594,23 +594,29 @@ function chainWithIndependentSuccessorWork(engine: Engine) {
   return { first: first.id, successor, child: child.id, finish };
 }
 
+const cancellationActions = () =>
+  [...container.querySelectorAll('button')]
+    .map((button) => button.textContent)
+    .filter((label) => label?.startsWith('Cancel run'));
+
+it('offers one cancellation preview for an active run', async () => {
+  await render();
+  expect(cancellationActions()).toEqual(['Cancel run…']);
+});
+
 it('opens tree cancellation from a completed predecessor whose terminal successor owns active detached work', async () => {
   const engine = new Engine(new Store(':memory:'), process.cwd());
   try {
     const { first, successor, child } =
       chainWithIndependentSuccessorWork(engine);
     await render(first);
-    expect(
-      [...container.querySelectorAll('button')].some(
-        (b) => b.textContent === 'Cancel run tree',
-      ),
-    ).toBe(true);
+    expect(cancellationActions()).toEqual(['Cancel run…']);
     expect(rpc.preview).toHaveBeenCalledWith({
       id: first,
       includeDetached: true,
       limit: 1,
     });
-    await click('Cancel run tree');
+    await click('Cancel run…');
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog.textContent).toContain('No active runs in this selection.');
     await act(async () =>
@@ -627,7 +633,7 @@ it('opens tree cancellation from a completed predecessor whose terminal successo
     });
     await act(async () =>
       [...dialog.querySelectorAll('button')]
-        .find((b) => b.textContent === 'Cancel run tree')!
+        .find((b) => b.textContent === 'Confirm cancellation')!
         .click(),
     );
     expect(engine.run(child)).toMatchObject({
@@ -637,11 +643,7 @@ it('opens tree cancellation from a completed predecessor whose terminal successo
     expect(engine.run(first).status).toBe('completed');
     expect(engine.run(successor).status).toBe('failed');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(
-      [...container.querySelectorAll('button')].some(
-        (b) => b.textContent === 'Cancel run tree',
-      ),
-    ).toBe(false);
+    expect(cancellationActions()).toEqual([]);
   } finally {
     engine.stop();
     engine.store.close();
@@ -653,11 +655,7 @@ it('refreshes tree cancellation availability when detached work beneath a termin
   try {
     const { first, child, finish } = chainWithIndependentSuccessorWork(engine);
     await render(first);
-    expect(
-      [...container.querySelectorAll('button')].some(
-        (b) => b.textContent === 'Cancel run tree',
-      ),
-    ).toBe(true);
+    expect(cancellationActions()).toEqual(['Cancel run…']);
     const stalePreview = engine.previewRunCancellation({
       id: first,
       includeDetached: true,
@@ -683,17 +681,9 @@ it('refreshes tree cancellation availability when detached work beneath a termin
       includeDetached: true,
       limit: 1,
     });
-    expect(
-      [...container.querySelectorAll('button')].some(
-        (b) => b.textContent === 'Cancel run tree',
-      ),
-    ).toBe(true);
+    expect(cancellationActions()).toEqual(['Cancel run…']);
     await act(async () => resolveStale(stalePreview));
-    expect(
-      [...container.querySelectorAll('button')].some(
-        (b) => b.textContent === 'Cancel run tree',
-      ),
-    ).toBe(false);
+    expect(cancellationActions()).toEqual([]);
     expect(engine.store.historyRuns()).toEqual(before);
     expect(rpc.cancel).not.toHaveBeenCalled();
   } finally {
@@ -727,7 +717,7 @@ it('follows an initial pending availability read after a run change', async () =
     expect(container.textContent).toContain('Loading run…');
     await act(async () => resolve(stale));
     expect(container.textContent).not.toContain('Loading run…');
-    expect(container.textContent).not.toContain('Cancel run tree');
+    expect(cancellationActions()).toEqual([]);
     expect(rpc.cancel).not.toHaveBeenCalled();
   } finally {
     engine.stop();

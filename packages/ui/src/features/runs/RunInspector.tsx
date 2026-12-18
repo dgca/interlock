@@ -637,21 +637,10 @@ export function RunInspector({
                   {retrying ? 'Requesting retry…' : 'Retry failed step'}
                 </Button>
               )}
-            {['queued', 'running', 'waiting'].includes(run.status) && (
-              <Button
-                onClick={() =>
-                  void act(async () => {
-                    await api.runs.cancel.mutate({ id });
-                  }, 'Run cancelled.')
-                }
-              >
-                <Square />
-                Cancel run
-              </Button>
-            )}
             {data.cancellableRunCount > 0 && (
               <Button onClick={() => setCancellationDialog(true)}>
-                Cancel run tree
+                <Square />
+                Cancel run…
               </Button>
             )}
             <Menu
@@ -862,7 +851,7 @@ export function RunInspector({
         <div className={styles.independent}>
           <p>
             {['queued', 'running', 'waiting'].includes(run.status)
-              ? 'These independent runs will keep running if you cancel this run.'
+              ? 'These independent runs keep running unless you include them in the cancellation.'
               : 'These independent runs are still active.'}
           </p>
           <div className="actions">

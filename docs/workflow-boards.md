@@ -137,7 +137,7 @@ Open the card's menu. Each action is an ordinary run operation, applies to the r
 | ------------------- | ------------------------------------------------------------------------------------ |
 | **Open run**        | Opens the run inspector.                                                             |
 | Review link         | Answers the card's oldest request, as on column boards.                              |
-| **Cancel run**      | Cancels the run tree with a reason, after the same preview as the inspector.         |
+| **Cancel run…**     | Previews affected runs. Enter a reason to confirm, as in the inspector.              |
 | **Move to backlog** | Holds a queued start with a reason. It stays queued and admission skips it.          |
 | **Release**         | Returns a held start to admission. It starts when capacity and its conditions allow. |
 
