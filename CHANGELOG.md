@@ -1,5 +1,15 @@
 # @type_of/interlock
 
+## 0.3.3
+
+### Patch Changes
+
+- 1dcb263: Preview affected runs before cancelling from Boards or the run inspector. Independent runs stay out of the selection unless you include them. Enter a reason to confirm cancellation.
+- 13831fe: Open Needs attention directly from the count beside Runs or from an empty Active tab. Repeated failures that need recovery are grouped by workflow and version, with a separate review link for each run.
+- 1b55af7: Review a failed Fetch request and its held resources in Needs attention. See how to verify that remote processing stopped and when releasing a reservation could let a queued retry start.
+- 85015fc: Discard unsaved edits to return to the saved draft, or restore the latest published definition from the workflow editor without changing existing runs.
+- 7c1dbe7: See which workflows have unpublished changes in the library, child workflow list and editor. The editor distinguishes unsaved edits from saved drafts and shows which version will run.
+
 ## 0.3.2
 
 ### Patch Changes
