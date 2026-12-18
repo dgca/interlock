@@ -750,18 +750,13 @@ export class Engine {
       layout,
     );
   }
-  update(
-    id: string,
-    patch: {
-      name?: string;
-      description?: string;
-      archived?: boolean;
-      draft?: WorkflowDefinition;
-      draftRevision?: number;
-      layout?: DraftLayout;
-    },
-  ) {
+  update(id: string, patch: Parameters<WorkflowAuthoring['update']>[1]) {
     return this.authoring.update(id, patch);
+  }
+  restorePublished(
+    input: Parameters<WorkflowAuthoring['restorePublished']>[0],
+  ) {
+    return this.authoring.restorePublished(input);
   }
   validateDraft(id: string, candidate?: unknown) {
     return this.authoring.validateDraft(id, candidate);

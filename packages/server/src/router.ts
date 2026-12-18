@@ -629,6 +629,18 @@ export const appRouter = t.router({
           ),
         ),
       ),
+    restorePublished: p
+      .input(
+        id
+          .extend({
+            draftRevision: z.number().int().positive(),
+            version: z.number().int().positive(),
+          })
+          .strict(),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.engine.describeWorkflow(ctx.engine.restorePublished(input)),
+      ),
     delete: p
       .input(id)
       .mutation(({ ctx, input }) => ctx.engine.deleteWorkflow(input.id)),

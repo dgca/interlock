@@ -60,6 +60,70 @@ it('distinguishes local edits from a saved draft and updates the library after p
   }
 });
 
+it('discards local edits separately from restoring the published definition', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5000);
+  try {
+    const { engine } = app;
+    const original = blankDefinition();
+    original.nodes[1].label = 'Published step';
+    const { id, draftRevision } = engine.create('Release review', '', original);
+    engine.publish(id);
+    const draft = structuredClone(original);
+    draft.nodes[1].label = 'Saved step';
+    const saved = engine.update(id, { draft, draftRevision });
+    const actions = page.getByRole('button', { name: 'Workflow actions' });
+    const dialog = page.getByRole('dialog');
+    const choose = async (name: RegExp) => {
+      await actions.click();
+      await page.getByRole('menuitem', { name }).click();
+      await dialog.waitFor();
+    };
+    const node = page.locator('.react-flow__node[data-id="agent"]');
+    await page.goto(app.url + '/workflows/' + id);
+    await node.dblclick();
+    await dialog
+      .getByRole('textbox', { name: 'Name', exact: true })
+      .fill('Local step');
+    await dialog.getByRole('button', { name: 'Apply changes' }).click();
+    await dialog.waitFor({ state: 'detached' });
+
+    await node.click();
+    await choose(/Restore published/);
+    expect(await dialog.innerText()).toContain('Restore v1?');
+    await dialog.locator(':focus').waitFor();
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await node.getByText('Local step', { exact: true }).waitFor();
+
+    await choose(/Discard changes/);
+    await dialog.getByRole('button', { name: /Discard/ }).click();
+    await node.getByText('Saved step', { exact: true }).waitFor();
+    expect(engine.workflow(id)).toEqual(saved);
+
+    await choose(/Restore published/);
+    await dialog.getByRole('button', { name: /Restore/ }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await node.getByText('Published step', { exact: true }).waitFor();
+    await page.getByText('Published', { exact: true }).waitFor();
+    expect(engine.workflow(id)).toMatchObject({
+      draft: original,
+      latestVersion: 1,
+      draftRevision: saved.draftRevision + 1,
+    });
+    await actions.click();
+    await page.getByRole('menu').waitFor();
+    expect(
+      await page.getByRole('menuitem', { name: /Discard|Restore/ }).count(),
+    ).toBe(0);
+  } finally {
+    await page.close();
+    await app.close();
+  }
+});
+
 it.each([
   [1440, 'settled metadata'],
   [900, 'pending metadata'],

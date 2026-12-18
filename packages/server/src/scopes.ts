@@ -157,6 +157,7 @@ export const procedureScopes: Readonly<
   'workflows.previewVersionDeletion': AUTHOR,
   'workflows.publish': AUTHOR,
   'workflows.publishSummary': AUTHOR,
+  'workflows.restorePublished': AUTHOR,
   'workflows.saveLayout': AUTHOR,
   'workflows.setOwner': AUTHOR,
   'workflows.starters': AUTHOR_OPERATE,
