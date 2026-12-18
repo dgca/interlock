@@ -13,6 +13,7 @@ import { TRPCClientError } from '@interlock/client';
 import { Sidebar, type AttentionFailure } from './components/Sidebar/Sidebar';
 import { RunDialog } from './features/runs/RunDialog';
 import { ConnectDialog } from './components/ConnectDialog/ConnectDialog';
+import { workflowCatalogScopes } from './features/workflows/workflowListConfig';
 import { trpc, useQuery, useQueryClient, refreshQueries } from './lib/query';
 import { subscribeToEngineEvents } from './lib/engineEvents';
 import { isHostedMode } from './lib/apiToken';
@@ -315,23 +316,27 @@ export function App() {
       void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
       queryClient.setQueryData(detailKey, saved);
 
-      const catalogKey = trpc.workflows.catalog.queryKey();
-      const catalog = queryClient.getQueryData(catalogKey);
-      if (!catalog) return;
-      void queryClient.cancelQueries({ queryKey: catalogKey, exact: true });
       const entry = workflowCatalogEntry(saved);
-      queryClient.setQueryData(
-        catalogKey,
-        catalog.some((item) => item.id === saved.id)
-          ? catalog.map((item) => (item.id === saved.id ? entry : item))
-          : [...catalog, entry],
-      );
+      for (const scope of workflowCatalogScopes(saved.ownerWorkflowId)) {
+        const catalogKey = trpc.workflows.catalog.queryKey(scope);
+        const catalog = queryClient.getQueryData(catalogKey);
+        if (!catalog) continue;
+        void queryClient.cancelQueries({ queryKey: catalogKey, exact: true });
+        queryClient.setQueryData(
+          catalogKey,
+          catalog.some((item) => item.id === saved.id)
+            ? catalog.map((item) => (item.id === saved.id ? entry : item))
+            : [...catalog, entry],
+        );
+      }
     },
     onPublicationChecked: (workflowId, latestVersion) => {
       const detailKey = trpc.workflows.get.queryKey({ id: workflowId });
       const detail = queryClient.getQueryData(detailKey);
       const catalogKeys = [
-        trpc.workflows.catalog.queryKey(),
+        ...workflowCatalogScopes(detail?.ownerWorkflowId).map((scope) =>
+          trpc.workflows.catalog.queryKey(scope),
+        ),
         trpc.workflows.catalog.queryKey({ id: workflowId }),
         ...(detail?.boardId
           ? [trpc.workflows.catalog.queryKey({ boardId: detail.boardId })]
@@ -382,7 +387,13 @@ export function App() {
           rows,
           entry && entry.latestVersion < acknowledged
             ? rows?.map((row) =>
-                row === entry ? { ...row, latestVersion: acknowledged } : row,
+                row === entry
+                  ? {
+                      ...row,
+                      latestVersion: acknowledged,
+                      draftMatchesLatest: undefined,
+                    }
+                  : row,
               )
             : rows,
         );

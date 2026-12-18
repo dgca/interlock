@@ -7,6 +7,7 @@ export const workflowCatalogQuerySchema = z
     id: z.string().min(1).optional(),
     boardId: z.string().min(1).optional(),
     ownerWorkflowId: z.string().min(1).optional(),
+    includeDraftState: z.boolean().optional(),
   })
   .strict();
 
@@ -25,9 +26,13 @@ export type WorkflowCatalogEntry = Pick<
 > & {
   nodeCount: number;
   stepCount: number;
+  /** Omitted for selectors. Null when no latest definition is retained. */
+  draftMatchesLatest?: boolean | null;
 };
 
-export function workflowCatalogEntry(workflow: Workflow): WorkflowCatalogEntry {
+export function workflowCatalogEntry(
+  workflow: Workflow & { draftMatchesLatest?: boolean | null },
+): WorkflowCatalogEntry {
   const {
     id,
     name,
@@ -37,6 +42,7 @@ export function workflowCatalogEntry(workflow: Workflow): WorkflowCatalogEntry {
     ownerWorkflowId,
     latestVersion,
     latestPublishedBy,
+    draftMatchesLatest,
     draft,
   } = workflow;
   return {
@@ -48,6 +54,7 @@ export function workflowCatalogEntry(workflow: Workflow): WorkflowCatalogEntry {
     ownerWorkflowId: ownerWorkflowId ?? null,
     latestVersion,
     ...(latestPublishedBy ? { latestPublishedBy } : {}),
+    ...(draftMatchesLatest !== undefined ? { draftMatchesLatest } : {}),
     nodeCount: draft.nodes.length,
     stepCount: draft.nodes.filter(
       ({ kind }) => kind !== 'entry' && kind !== 'exit',

@@ -1,0 +1,14 @@
+.status,
+.dirty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.status {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.dirty {
+  color: var(--attention-text);
+  font-weight: 500;
+}

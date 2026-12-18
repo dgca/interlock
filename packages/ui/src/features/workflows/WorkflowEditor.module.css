@@ -12,15 +12,16 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.editor[data-icon-only] .headerAction {
-  width: var(--control-height);
-  padding-inline: 0;
+.editor[data-phone] .headerActions {
+  gap: 4px;
 }
-.editor[data-icon-only] .headerAction :global(.mantine-Button-label) > span {
+.editor[data-phone] .headerAction {
+  padding-inline: 4px;
+  font-size: 13px;
+  min-width: var(--control-height);
+}
+.editor[data-phone] .headerAction svg {
   display: none;
-}
-.draftStatus[data-dirty] {
-  color: var(--attention-text);
 }
 .body {
   display: flex;

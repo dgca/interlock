@@ -386,9 +386,9 @@ it('moves history into the menu at narrow editor widths and preserves undo, redo
   await render();
   await click('Workflow settings');
   await click('Apply local edit');
-  await resize(525);
+  await resize(390);
   expect(button('Undo')).toBeUndefined();
-  expect(button('Save draft').textContent).toBe('Save');
+  expect(button('Save draft').textContent).toBe('Save draft');
   await click('Workflow actions');
   expect(button('Undo').getAttribute('role')).toBe('menuitem');
   await click('Undo');

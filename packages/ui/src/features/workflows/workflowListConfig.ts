@@ -1,4 +1,19 @@
 import type { Workflow } from '@interlock/core';
+// Only card collections need a comparison with each latest published version.
+export function workflowCardQuery(ownerWorkflowId?: string) {
+  return {
+    includeDraftState: true,
+    ...(ownerWorkflowId && { ownerWorkflowId }),
+  };
+}
+export function workflowCatalogScopes(ownerWorkflowId?: string | null) {
+  return [
+    undefined,
+    workflowCardQuery(),
+    ...(ownerWorkflowId ? [workflowCardQuery(ownerWorkflowId)] : []),
+  ];
+}
+
 export const workflowViews = [
   { value: 'active', label: 'Active' },
   { value: 'archived', label: 'Archived' },

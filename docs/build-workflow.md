@@ -67,6 +67,20 @@ Group members stay visible on the main canvas. Collapsing the group hides them f
 
 `maxItems`, `concurrency` and the workflow's `maxSteps` are separate limits: raising one does not raise the others. Each item run has its own step budget. Larger batches store more runs and can slow the engine and inspector; the maximum is a validation bound, not a throughput guarantee. See [Batch output](https://github.com/dgca/interlock/blob/main/docs/architecture.md#batch-output) for failed-item values.
 
+## Save a draft or publish a version
+
+**Apply changes** puts a node edit on the canvas. **Unsaved changes** means the edit is still local to the editor. Choose **Save draft** to keep your work, even if the graph is incomplete. **Run v3**, for example, still starts v3.
+
+The workflow library, child workflow cards and editor show the state of the saved definition.
+
+| Status                  | What it means                                                               |
+| ----------------------- | --------------------------------------------------------------------------- |
+| **Draft**               | The workflow has never been published. Publish a version before running it. |
+| **Unpublished changes** | The saved draft differs from the latest published version.                  |
+| **Published**           | The saved draft matches the latest published version.                       |
+
+Choose **Review & publish** to compare your edits with the latest version. Confirming publication saves any unsaved edits and creates a new version. You can also return to **Published** by reverting the draft to match the latest version and saving it. Moving nodes alone does not affect publication status.
+
 ## Edit faster
 
 - **Undo** and **Redo** beside **Save draft** reverse up to 50 editor actions (Ctrl/Command+Z, Ctrl/Command+Shift+Z). Leaving the workflow or reloading clears this history. Undo never changes a published version.

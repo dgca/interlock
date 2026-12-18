@@ -13,6 +13,53 @@ afterAll(async () => {
   await browser?.close();
 });
 
+it('distinguishes local edits from a saved draft and updates the library after publication', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5000);
+  try {
+    const workflow = app.engine.create('Release review', '', blankDefinition());
+    app.engine.publish(workflow.id);
+    const card = page
+      .getByRole('listitem')
+      .filter({ hasText: 'Release review' });
+    const open = card.getByRole('link', { name: 'Release review' });
+    const header = page.locator('header').filter({ hasText: 'Release review' });
+    const action = (name: string) =>
+      header.getByRole('button', { name, exact: true });
+    const dialog = page.getByRole('dialog');
+
+    await page.goto(app.url + '/workflows');
+    await card.getByText('Published', { exact: true }).waitFor();
+    await open.click();
+    await page.locator('.react-flow__node[data-id="agent"]').dblclick();
+    await dialog
+      .getByRole('textbox', { name: 'Name', exact: true })
+      .fill('Draft release notes');
+    await dialog.getByRole('button', { name: 'Apply changes' }).click();
+    await header.getByText('Unsaved changes', { exact: true }).waitFor();
+    expect(app.engine.workflow(workflow.id).draft).toEqual(workflow.draft);
+
+    await action('Save draft').click();
+    await header.getByText('Unpublished changes', { exact: true }).waitFor();
+    expect(await action('Save draft').isDisabled()).toBe(true);
+    expect(await action('Run v1').isEnabled()).toBe(true);
+    await action('Back to workflows').click();
+    await card.getByText('Unpublished changes', { exact: true }).waitFor();
+
+    await open.click();
+    await action('Review & publish').click();
+    await dialog.getByRole('button', { name: 'Publish version' }).click();
+    await header.getByText('Published', { exact: true }).waitFor();
+    expect(await action('Run v2').isEnabled()).toBe(true);
+    await action('Back to workflows').click();
+    await card.getByText('Published', { exact: true }).waitFor();
+  } finally {
+    await page.close();
+    await app.close();
+  }
+});
+
 it.each([
   [1440, 'settled metadata'],
   [900, 'pending metadata'],

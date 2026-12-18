@@ -16,6 +16,7 @@ import { isConfirmedWriteRejection } from '../../lib/isConfirmedWriteRejection';
 import type { Action } from '../../lib/useActionFeedback';
 import { useEditorDraft } from '../../lib/useEditorDraft';
 import { flushSync } from 'react-dom';
+import { WorkflowEditorStatus } from './WorkflowPublication';
 import { WorkflowChildren } from './WorkflowChildren';
 import {
   routedSections,
@@ -153,7 +154,10 @@ export function WorkflowEditor({
   sectionView,
   onOpenWorkflow,
 }: {
-  workflow: Workflow & { layoutRevision?: number };
+  workflow: Workflow & {
+    layoutRevision?: number;
+    draftMatchesLatest?: boolean | null;
+  };
   workflows: WorkflowCatalogEntry[];
   workflowsRead?: WorkspaceRead;
   owner?: Workflow;
@@ -199,7 +203,8 @@ export function WorkflowEditor({
     useResizeObserver<HTMLDivElement>();
   const editorRootRef = useMergedRef(editorRef, measureEditor);
   const compactHeader = editorWidth > 0 && editorWidth < 900;
-  const iconOnlyHeader = editorWidth > 0 && editorWidth < 480;
+  const phoneHeader = editorWidth > 0 && editorWidth < 560;
+  const shortLabels = editorWidth > 0 && editorWidth < 390;
   const flowRef = useRef<ReactFlowInstance<CanvasNode> | null>(null);
   const fitAfterTidy = useRef(false);
   const [arranging, setArranging] = useState(false);
@@ -771,12 +776,19 @@ export function WorkflowEditor({
     setDraft((d) =>
       withParallelReturns({ ...d, edges: connectEdges(d.edges, c) }),
     );
+  const saveLabel = pending === 'save' ? 'Saving…' : 'Save draft';
+  const reviewLabel =
+    unconfirmedVersion === undefined
+      ? 'Review & publish'
+      : 'Check published version';
+  const runLabel = workflow.latestVersion
+    ? `Run v${workflow.latestVersion}`
+    : 'Run';
   return (
     <div
       ref={editorRootRef}
       className={styles.editor}
-      data-compact={compactHeader || undefined}
-      data-icon-only={iconOnlyHeader || undefined}
+      data-phone={phoneHeader || undefined}
       inert={navigationPending}
     >
       <PageHeader
@@ -790,19 +802,17 @@ export function WorkflowEditor({
               : 'Back to workflows'
         }
         status={
-          <span className={styles.draftStatus} data-dirty={dirty || undefined}>
-            {dirty ? 'Unsaved changes' : 'Draft saved'} ·{' '}
-            {workflow.latestVersion
-              ? `v${workflow.latestVersion} published`
-              : 'Unpublished'}
-            {layout.saving && <span role="status"> · Saving layout…</span>}
-          </span>
+          <WorkflowEditorStatus
+            workflow={workflow}
+            dirty={dirty}
+            savingLayout={layout.saving}
+          />
         }
         actions={
           <div className={styles.headerActions}>
             <WorkflowPauseButton
               workflowId={workflow.id}
-              compact={iconOnlyHeader}
+              compact={phoneHeader}
             />
             {section === 'editor' && (
               <>
@@ -839,8 +849,8 @@ export function WorkflowEditor({
                 {view === 'visual' && (
                   <Button
                     className={styles.headerAction}
-                    aria-label={pending === 'save' ? 'Saving…' : 'Save draft'}
-                    title={pending === 'save' ? 'Saving…' : 'Save draft'}
+                    aria-label={saveLabel}
+                    title={saveLabel}
                     onClick={() => perform('save', save)}
                     disabled={
                       !dirty || rawInvalid || remoteChanged || Boolean(pending)
@@ -848,26 +858,14 @@ export function WorkflowEditor({
                   >
                     <Save />
                     <span>
-                      {pending === 'save'
-                        ? 'Saving…'
-                        : compactHeader
-                          ? 'Save'
-                          : 'Save draft'}
+                      {shortLabels && pending !== 'save' ? 'Save' : saveLabel}
                     </span>
                   </Button>
                 )}
                 <Button
                   className={styles.headerAction}
-                  aria-label={
-                    unconfirmedVersion === undefined
-                      ? 'Review & publish'
-                      : 'Check published version'
-                  }
-                  title={
-                    unconfirmedVersion === undefined
-                      ? 'Review & publish'
-                      : 'Check published version'
-                  }
+                  aria-label={reviewLabel}
+                  title={reviewLabel}
                   disabled={
                     Boolean(pending) ||
                     (unconfirmedVersion === undefined &&
@@ -887,11 +885,9 @@ export function WorkflowEditor({
                 >
                   <Upload />
                   <span>
-                    {unconfirmedVersion !== undefined
-                      ? 'Check published version'
-                      : compactHeader
-                        ? 'Publish'
-                        : 'Review & publish'}
+                    {shortLabels && unconfirmedVersion === undefined
+                      ? 'Review'
+                      : reviewLabel}
                   </span>
                 </Button>
               </>
@@ -962,8 +958,8 @@ export function WorkflowEditor({
             </Menu>
             <Button
               className={styles.headerAction}
-              aria-label={`Run v${workflow.latestVersion || '—'}`}
-              title={`Run v${workflow.latestVersion || '—'}`}
+              aria-label={runLabel}
+              title={runLabel}
               variant="primary"
               disabled={
                 !workflow.latestVersion ||
@@ -976,7 +972,7 @@ export function WorkflowEditor({
               onClick={() => onRun(workflow)}
             >
               <Play />
-              <span>Run v{workflow.latestVersion || '—'}</span>
+              <span>{runLabel}</span>
             </Button>
           </div>
         }

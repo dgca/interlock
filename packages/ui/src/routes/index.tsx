@@ -40,7 +40,10 @@ import {
   ReportPageSkeleton,
 } from '../features/report/ReportSkeleton';
 import { DiagnosticsPageSkeleton } from '../features/diagnostics/DiagnosticsSkeleton';
-import { workflowSection } from '../features/workflows/workflowListConfig';
+import {
+  workflowCardQuery,
+  workflowSection,
+} from '../features/workflows/workflowListConfig';
 import { ProposalsSection } from '../features/proposals/proposalRoutes';
 import { TestsViewSkeleton } from '../features/testing/TestsViewSkeleton';
 import { MemoryViewSkeleton } from '../features/memory/MemoryViewSkeleton';
@@ -304,7 +307,9 @@ function PromptRoute() {
 
 function LibraryRoute() {
   const { act, onSaved } = useOutletContext<AppContext>();
-  const catalog = useQuery(trpc.workflows.catalog.queryOptions());
+  const catalog = useQuery(
+    trpc.workflows.catalog.queryOptions(workflowCardQuery()),
+  );
   const workflowsRead = workspaceRead('workflows', catalog);
   const navigate = useNavigate();
   return (
@@ -412,16 +417,14 @@ function WorkflowRoute() {
     viewSection === 'children' && workflow?.ownerWorkflowId
       ? 'editor'
       : viewSection;
+  const choices =
+    section === 'children' ? workflowCardQuery(workflowId) : undefined;
   const catalog = useQuery(
-    trpc.workflows.catalog.queryOptions(undefined, {
+    trpc.workflows.catalog.queryOptions(choices, {
       enabled:
         Boolean(workflow) &&
         !redirectToSchedules &&
-        section !== 'runs' &&
-        section !== 'tests' &&
-        section !== 'report' &&
-        section !== 'proposals' &&
-        section !== 'memory',
+        (section === 'editor' || section === 'children'),
     }),
   );
   const ownerId = workflow?.ownerWorkflowId ?? undefined;

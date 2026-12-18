@@ -1,9 +1,22 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type {
-  PromptCatalogEntry,
-  WorkflowCatalogEntry,
-  WorkflowCatalogQuery,
+import {
+  sameWorkflowContent,
+  type PromptCatalogEntry,
+  type WorkflowCatalogEntry,
+  type WorkflowCatalogQuery,
+  type WorkflowDefinition,
 } from '@interlock/core';
+
+function draftMatchesLatest(draft?: string | null, published?: string | null) {
+  if (!draft || !published) return null;
+  return (
+    draft === published ||
+    sameWorkflowContent(
+      JSON.parse(draft) as WorkflowDefinition,
+      JSON.parse(published) as WorkflowDefinition,
+    )
+  );
+}
 
 export function workflowCatalog(db: DatabaseSync, query: WorkflowCatalogQuery) {
   const filters = ["collection = 'workflows'"];
@@ -20,6 +33,20 @@ export function workflowCatalog(db: DatabaseSync, query: WorkflowCatalogQuery) {
     filters.push("json_extract(value, '$.ownerWorkflowId') = ?");
     params.push(query.ownerWorkflowId);
   }
+  // Sort matching row IDs before projecting definitions. Otherwise ORDER BY
+  // can materialize every pair of graphs in a temporary SQLite sort.
+  const scope = filters.join(' AND ');
+  const where = query.includeDraftState
+    ? `rowid IN (SELECT rowid FROM documents WHERE ${scope})`
+    : scope;
+  // Only publication indicators need a lookup of the exact latest version.
+  const draftState = query.includeDraftState
+    ? `CASE WHEN json_extract(value, '$.latestVersion') > 0
+         THEN json_extract(value, '$.draft') END AS draft,
+       (SELECT json_extract(v.value, '$.definition') FROM documents AS v
+        WHERE v.collection = 'versions'
+          AND v.id = w.id || ':' || json_extract(w.value, '$.latestVersion')) AS published,`
+    : '';
   const rows = db
     .prepare(
       `SELECT id,
@@ -30,30 +57,38 @@ export function workflowCatalog(db: DatabaseSync, query: WorkflowCatalogQuery) {
       json_extract(value, '$.ownerWorkflowId') AS ownerWorkflowId,
       json_extract(value, '$.latestVersion') AS latestVersion,
       json_extract(value, '$.latestPublishedBy') AS latestPublishedBy,
+      ${draftState}
       json_array_length(value, '$.draft.nodes') AS nodeCount,
       (SELECT count(*) FROM json_each(w.value, '$.draft.nodes') AS node
         WHERE json_extract(node.value, '$.kind') NOT IN ('entry', 'exit')) AS stepCount
-    FROM documents AS w WHERE ${filters.join(' AND ')} ORDER BY rowid`,
+    FROM documents AS w WHERE ${where} ORDER BY rowid`,
     )
-    .all(...params) as unknown as (Omit<
-    WorkflowCatalogEntry,
-    'archived' | 'boardId' | 'latestPublishedBy'
-  > & {
-    archived: number;
-    boardId: string | null;
-    latestPublishedBy: string | null;
-  })[];
-  return rows.map(
+    .iterate(...params) as unknown as Iterable<
+    Omit<WorkflowCatalogEntry, 'archived' | 'boardId' | 'latestPublishedBy'> & {
+      archived: number;
+      boardId: string | null;
+      latestPublishedBy: string | null;
+      draft?: string | null;
+      published?: string | null;
+    }
+  >;
+  return Array.from(
+    rows,
     ({
       archived,
       boardId,
       latestPublishedBy,
+      draft,
+      published,
       ...workflow
     }): WorkflowCatalogEntry => ({
       ...workflow,
       archived: Boolean(archived),
       ...(boardId === null ? {} : { boardId }),
       ...(latestPublishedBy === null ? {} : { latestPublishedBy }),
+      ...(query.includeDraftState
+        ? { draftMatchesLatest: draftMatchesLatest(draft, published) }
+        : {}),
     }),
   );
 }

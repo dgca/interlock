@@ -601,8 +601,10 @@ it('opens the workflow library and exact draft without observing the prompt cata
   await mount('/workflows');
   expect(container.textContent).toContain('Open workflow');
   expect(queries.workflow).not.toHaveBeenCalled();
+  expect(queries.workflows).toHaveBeenCalledWith({ includeDraftState: true });
   await click('Open workflow');
   expect(container.textContent).toContain('Editor w1');
+  expect(queries.workflows).toHaveBeenLastCalledWith(undefined);
   expect(container.textContent).not.toContain('Prompt library unavailable');
   expect(container.textContent).toContain('Local engine connected');
   expect(queries.workflow).toHaveBeenCalledWith({ id: 'w1' });
@@ -629,7 +631,13 @@ it.each([
         expect.objectContaining({ workflowId: 'w1' }),
       );
       expect(queries.workflows).not.toHaveBeenCalled();
-    } else expect(container.textContent).toContain('Child workflows content');
+    } else {
+      expect(container.textContent).toContain('Child workflows content');
+      expect(queries.workflows).toHaveBeenCalledWith({
+        ownerWorkflowId: 'w1',
+        includeDraftState: true,
+      });
+    }
 
     const editor = container.querySelector('main section');
     await click('Edit draft');
@@ -1382,6 +1390,9 @@ it.each([
   'opens a library $operation without a not-found flash with delayed refresh and prior read $priorRead',
   async ({ operation, priorRead }) => {
     queries.realLibrary = true;
+    const cardKey = trpc.workflows.catalog.queryKey({
+      includeDraftState: true,
+    });
     const original: Workflow = {
       id: 'original',
       name: 'Original workflow',
@@ -1413,14 +1424,12 @@ it.each([
         void libraryClient.refetchQueries(trpc.workflows.catalog.queryFilter());
       });
       // Another acknowledged write during that read must also survive cancellation.
-      libraryClient.setQueryData(
-        trpc.workflows.catalog.queryKey(),
-        (all = []) =>
-          all.map((workflow) =>
-            workflow.id === original.id
-              ? { ...workflow, description: 'Newer acknowledged description' }
-              : workflow,
-          ),
+      libraryClient.setQueryData(cardKey, (all = []) =>
+        all.map((workflow) =>
+          workflow.id === original.id
+            ? { ...workflow, description: 'Newer acknowledged description' }
+            : workflow,
+        ),
       );
     }
     queries.workflows.mockImplementation(
@@ -1460,7 +1469,7 @@ it.each([
         expect(container.textContent).toContain('Editor new-workflow');
         expect(
           libraryClient
-            .getQueryData(trpc.workflows.catalog.queryKey())
+            .getQueryData(cardKey)
             ?.find((workflow) => workflow.id === original.id)?.description,
         ).toBe('Newer acknowledged description');
       }
