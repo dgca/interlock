@@ -44,14 +44,12 @@ it.each([1440, 390])(
     });
     try {
       await page.goto(app.url + galleryPath);
-      await expect
-        .poll(() =>
-          page.locator('[data-gallery-section] > h2').allTextContents(),
-        )
-        .toEqual(sections);
       await page
         .getByRole('textbox', { name: 'Script', exact: true })
         .waitFor();
+      expect(
+        await page.locator('[data-gallery-section] > h2').allTextContents(),
+      ).toEqual(sections);
       await page.getByRole('button', { name: 'Open modal' }).click();
       const dialog = page.getByRole('dialog', { name: 'Rename workflow' });
       await dialog.getByRole('button', { name: 'Cancel' }).click();
