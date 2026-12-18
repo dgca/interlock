@@ -27,10 +27,12 @@ export function RunCancellationDialog({
   runId,
   onClose,
   onOpen,
+  returnFocusTo,
 }: {
   runId: string;
   onClose: () => void;
   onOpen: (id: string) => void;
+  returnFocusTo?: () => HTMLElement | null;
 }) {
   const client = useQueryClient();
   const [includeDetached, setIncludeDetached] = useState(false);
@@ -96,6 +98,8 @@ export function RunCancellationDialog({
       const scopes = [trpc.runs.pathFilter(), trpc.work.pathFilter()];
       await Promise.all(scopes.map((scope) => client.cancelQueries(scope)));
       for (const scope of scopes) void refreshQueries(client, scope);
+      // Board lanes opt out of engine refreshes.
+      void client.invalidateQueries(trpc.boards.view.queryFilter());
       onClose();
     } catch (failure) {
       setError(errorMessage(failure));
@@ -107,13 +111,19 @@ export function RunCancellationDialog({
   };
 
   return (
-    <Modal title="Cancel run tree" onClose={onClose} busy={busy} size={600}>
+    <Modal
+      title="Cancel run"
+      onClose={onClose}
+      returnFocusTo={returnFocusTo}
+      busy={busy}
+      size={600}
+    >
       <ModalBody>
         <Stack gap="lg">
           <Checkbox
             data-autofocus
             label="Include detached descendants"
-            description="Also cancel independent runs started by this tree."
+            description="Independent runs keep running unless you include them."
             checked={includeDetached}
             disabled={busy}
             onChange={(event) => {
@@ -207,8 +217,9 @@ export function RunCancellationDialog({
             onChange={(event) => setReason(event.currentTarget.value)}
           />
           <Text size="sm" c="dimmed">
-            Selection is checked again when you cancel. External work may still
-            need stop confirmation before its resources can be released.
+            Interlock checks the selection again when you confirm. Affected run
+            chains can’t continue or retry. External work may still need stop
+            confirmation before its resources can be released.
           </Text>
           <ActionError message={error} />
           {error && (
@@ -230,10 +241,11 @@ export function RunCancellationDialog({
         </Button>
         <Button
           variant="danger"
+          aria-busy={busy}
           disabled={busy || loading || !preview?.total || !reason.trim()}
           onClick={() => void cancel()}
         >
-          {busy ? 'Cancelling…' : 'Cancel run tree'}
+          Confirm cancellation
         </Button>
       </ModalFooter>
     </Modal>

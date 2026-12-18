@@ -115,7 +115,7 @@ Child creation, the execution link, and dispatch completion commit atomically. A
 
 Global **Runs** includes detached runs under **Active** or **History**, marked **Started independently** with their origin. They remain visible after their parent finishes. The launching execution shows a **Started run** link and its live status. The child's **Started by** button opens the launching execution.
 
-Parent inspection includes detached descendants, but their progress does not make a completed parent appear unfinished. While detached descendants are active, the parent inspector links to them and explains that ordinary cancellation leaves them running. **Cancel run tree** can explicitly include them.
+Parent inspection includes detached descendants, but their progress does not make a completed parent appear unfinished. While detached descendants are active, the parent inspector links to them. **Cancel run…** leaves them running unless you select **Include detached descendants**.
 
 Use existing CLI commands with the returned `runId`:
 
@@ -146,7 +146,9 @@ Waited nodes may [route and map their accepted result](node-data.md). Start and 
 
 ## Cancel a run tree
 
-Use **Cancel run tree** in the run inspector to preview active runs before cancellation. The action remains available on a terminal parent with active descendants. Enable **Include detached descendants** to include independent work, enter a cancellation reason, and confirm. The ordinary **Cancel run** action keeps its existing detached boundaries.
+Choose **Cancel run…** in the run inspector or a board card’s menu to preview the affected runs. The inspector still offers the preview when the parent has finished and descendants are active. Only select **Include detached descendants** if you also want to stop independent work.
+
+Review the count and run list. Cancellation follows forward continuation links and stops affected chains from continuing or retrying. Enter a reason and choose **Confirm cancellation**. Interlock checks the selection again at confirmation. Closing the dialog leaves all runs unchanged.
 
 CLI supports the same preview and cancellation:
 

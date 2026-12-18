@@ -53,8 +53,7 @@ Transcripts have their own capacity and age limits, separate from run-history re
 ## Pause, cancel, or retry
 
 - Pause a workflow to stop new work at execution boundaries. Work already running can finish. Resuming the workflow clears its workflow-scoped pauses; library-wide pauses can still block it.
-- **Cancel run** stops the run and its attached children. Child runs started as independent (detached) runs keep going.
-- **Cancel run tree** also stops detached descendants when you explicitly include them.
+- **Cancel run…** previews the active runs that will stop. Independent runs keep going unless you select **Include detached descendants**. Affected chains cannot continue or retry. Enter a reason, then choose **Confirm cancellation**. Close the preview to leave everything running.
 - **Retry failed step** runs a failed step again. Inspect the error first: a retry can repeat file changes or service calls. Confirm that any uncertain external process has stopped before you retry.
 
 ## Read a large run from the CLI or MCP

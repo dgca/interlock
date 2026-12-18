@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { EllipsisVertical } from 'lucide-react';
 import {
@@ -36,6 +36,7 @@ export function BoardCardActions({
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<'cancel' | 'backlog' | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -81,9 +82,14 @@ export function BoardCardActions({
         </Button>
       )}
       {menu && (
-        <Menu position="bottom-end" withinPortal>
+        <Menu
+          position="bottom-end"
+          withinPortal
+          returnFocus={open !== 'cancel'}
+        >
           <Menu.Target>
             <ActionIcon
+              ref={menuTrigger}
               variant="subtle"
               className={stretched.action}
               aria-label={`Actions for ${title}`}
@@ -102,7 +108,7 @@ export function BoardCardActions({
             )}
             {actions.has('cancel') && (
               <Menu.Item color="red" onClick={() => setOpen('cancel')}>
-                Cancel run
+                Cancel run…
               </Menu.Item>
             )}
           </Menu.Dropdown>
@@ -112,6 +118,7 @@ export function BoardCardActions({
       {open === 'cancel' && (
         <RunCancellationDialog
           runId={card.runId}
+          returnFocusTo={() => menuTrigger.current}
           onClose={() => setOpen(null)}
           onOpen={(id) => void navigate(paths.run(id, { returnTo }))}
         />
