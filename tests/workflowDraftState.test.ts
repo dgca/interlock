@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { Store } from '@interlock/storage';
 import { Engine } from '@interlock/runtime';
-import { blankDefinition } from '@interlock/core';
+import { blankDefinition, workflowCatalogEntry } from '@interlock/core';
 import { appRouter } from '../packages/server/src/router';
 
 const store = new Store(':memory:');
@@ -13,12 +13,16 @@ afterEach(() => {
       store.remove(collection, row.id);
 });
 
-it('derives draft state through both read APIs after publication, edits, and manual reverts', async () => {
+it('agrees on draft state after publication, edits, and manual reverts', async () => {
   const workflow = engine.create('Draft state');
   async function state(expected: boolean | null) {
-    expect(
-      (await caller.workflows.get({ id: workflow.id })).draftMatchesLatest,
-    ).toBe(expected);
+    const detail = await caller.workflows.get({ id: workflow.id });
+    expect(detail.draftMatchesLatest).toBe(expected);
+    const entry = workflowCatalogEntry(detail);
+    expect(entry.draftMatchesLatest).toBe(expected);
+    expect(await caller.workflows.catalog({ includeDraftState: true })).toEqual(
+      [entry],
+    );
     expect(
       (await caller.workflows.list()).find((w) => w.id === workflow.id)
         ?.draftMatchesLatest,
@@ -56,11 +60,21 @@ it('derives draft state through both read APIs after publication, edits, and man
   engine.publish(workflow.id);
   await state(true);
   expect(store.getVersion(workflow.id, 1)?.definition).toEqual(original);
+  store.remove('versions', `${workflow.id}:2`);
+  await state(null);
 });
 
-it('includes layout and array order in structural definition equality', async () => {
+it('ignores layout but preserves array order in draft comparisons', async () => {
   const workflow = engine.create('Layout', '', blankDefinition());
+  engine.saveLayout({
+    id: workflow.id,
+    expectedRevision: 0,
+    positions: { entry: { x: 75, y: 125 } },
+  });
   engine.publish(workflow.id);
+  expect(
+    await caller.workflows.catalog({ includeDraftState: true }),
+  ).toMatchObject([{ draftMatchesLatest: true }]);
   const draft = engine.workflow(workflow.id).draft;
   draft.nodes.reverse();
   engine.update(workflow.id, { draft, draftRevision: workflow.draftRevision });

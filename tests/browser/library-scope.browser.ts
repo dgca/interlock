@@ -101,13 +101,17 @@ it('checks exact children before offering deletion from scoped Runs', async () =
   try {
     const workflow = app.engine.create('Parent workflow');
     app.engine.create('Owned child', '', blankDefinition(), workflow.id);
-    let childReads = 0;
+    const childReads: string[] = [];
     await page.route(
       (url) =>
         url.pathname.includes('workflows.catalog') &&
         url.searchParams.get('input')?.includes('ownerWorkflowId') === true,
       async (route) => {
-        if (++childReads === 1) {
+        const input = new URL(route.request().url()).searchParams.get('input')!;
+        childReads.push(
+          input.includes('includeDraftState') ? 'cards' : 'metadata',
+        );
+        if (childReads.length === 1) {
           await hold;
           return route.abort('failed');
         }
@@ -132,9 +136,10 @@ it('checks exact children before offering deletion from scoped Runs', async () =
       .getByRole('dialog', { name: 'Workflow has child workflows' })
       .waitFor();
     expect(await remove.count()).toBe(0);
+    expect(childReads).toEqual(['metadata', 'metadata']);
     await dialog.getByRole('link', { name: 'View child workflows' }).click();
     await page.getByRole('button', { name: 'Open Owned child' }).waitFor();
-    expect(childReads).toBe(2);
+    expect(childReads).toEqual(['metadata', 'metadata', 'cards']);
   } finally {
     release();
     await page.close();

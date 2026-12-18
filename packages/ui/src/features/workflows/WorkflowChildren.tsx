@@ -1,5 +1,4 @@
 import {
-  Badge,
   Tabs,
   TextInput,
   Button,
@@ -25,6 +24,7 @@ import {
   WorkflowGrid,
 } from '../../components/WorkflowCards/WorkflowCards';
 
+import { WorkflowPublicationBadge } from './WorkflowPublication';
 import { workflowTabs } from './workflowListConfig';
 
 export function WorkflowChildren({
@@ -117,26 +117,8 @@ export function WorkflowChildren({
                   description={child.description}
                   disabled={disabled}
                   onOpen={() => onOpen(child.id)}
-                  status={
-                    <Badge
-                      variant="light"
-                      color={
-                        child.archived
-                          ? 'gray'
-                          : child.latestVersion
-                            ? 'teal'
-                            : 'gray'
-                      }
-                      size="sm"
-                    >
-                      {child.archived
-                        ? 'Archived'
-                        : child.latestVersion
-                          ? `v${child.latestVersion} published`
-                          : 'Draft'}
-                    </Badge>
-                  }
-                  metadata={`${steps} ${steps === 1 ? 'step' : 'steps'} · ${uses ? `Used in ${uses} ${uses === 1 ? 'step' : 'steps'}` : 'Not used in draft'}`}
+                  status={<WorkflowPublicationBadge workflow={child} />}
+                  metadata={`${steps} ${steps === 1 ? 'step' : 'steps'} · ${uses ? `Used in ${uses} ${uses === 1 ? 'step' : 'steps'}` : 'Not used in draft'}${child.latestVersion ? ` · v${child.latestVersion}` : ''}`}
                   actions={
                     <Button
                       variant="secondary"

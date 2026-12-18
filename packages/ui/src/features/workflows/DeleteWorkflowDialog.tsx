@@ -19,6 +19,7 @@ import type { Workflow } from '@interlock/core';
 import { api } from '../../lib/api';
 import type { Action } from '../../lib/useActionFeedback';
 import { trpc, useQuery, useQueryClient } from '../../lib/query';
+import { workflowCatalogScopes } from './workflowListConfig';
 import { forgetWorkflowLayout } from './useWorkflowLayout';
 
 export function DeleteWorkflowDialog({
@@ -28,7 +29,7 @@ export function DeleteWorkflowDialog({
   onDeleted,
   act,
 }: {
-  workflow: Pick<Workflow, 'id' | 'name'>;
+  workflow: Pick<Workflow, 'id' | 'name' | 'ownerWorkflowId'>;
   onClose: () => void;
   returnFocusTo?: () => HTMLElement | null;
   onDeleted: () => void;
@@ -59,11 +60,13 @@ export function DeleteWorkflowDialog({
           queryClient.removeQueries(
             trpc.workflows.get.queryFilter({ id: workflow.id }),
           );
-          const catalog = trpc.workflows.catalog.queryKey();
-          void queryClient.cancelQueries({ queryKey: catalog, exact: true });
-          queryClient.setQueryData(catalog, (items) =>
-            items?.filter((item) => item.id !== workflow.id),
-          );
+          for (const scope of workflowCatalogScopes(workflow.ownerWorkflowId)) {
+            const catalog = trpc.workflows.catalog.queryKey(scope);
+            void queryClient.cancelQueries({ queryKey: catalog, exact: true });
+            queryClient.setQueryData(catalog, (items) =>
+              items?.filter((item) => item.id !== workflow.id),
+            );
+          }
           onDeleted();
         },
         'Workflow permanently deleted.',

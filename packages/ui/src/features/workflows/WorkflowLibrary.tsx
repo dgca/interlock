@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import type { Workflow, WorkflowCatalogEntry } from '@interlock/core';
 
-import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
+import { WorkflowPublicationBadge } from './WorkflowPublication';
 import { api, download } from '../../lib/api';
 import { ImportWorkflowDialog } from './ImportWorkflowDialog';
 import { DeleteWorkflowDialog } from './DeleteWorkflowDialog';
@@ -137,11 +137,7 @@ export function WorkflowLibrary({
                   description={w.description}
                   to={paths.workflow(w.id)}
                   highlighted={importedIds.includes(w.id)}
-                  status={
-                    <StatusBadge
-                      status={w.latestVersion ? 'published' : 'draft'}
-                    />
-                  }
+                  status={<WorkflowPublicationBadge workflow={w} />}
                   metadata={[
                     `${w.nodeCount} nodes`,
                     childCount
@@ -149,7 +145,7 @@ export function WorkflowLibrary({
                       : '',
                     w.latestVersion
                       ? `v${w.latestVersion}${w.latestPublishedBy ? ` by ${w.latestPublishedBy}` : ''}`
-                      : 'Unpublished',
+                      : '',
                   ]
                     .filter(Boolean)
                     .join(' · ')}

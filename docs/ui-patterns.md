@@ -112,6 +112,8 @@ Use this lifecycle for persistent resource editors, including creation dialogs. 
 
 Share lifecycle behavior across editors while keeping validation and persistence specific to the resource. **Apply changes** stages changes into a parent draft; **Save** persists them. Preserve that distinction in labels and dirty state. A child editor's Apply must not imply that the parent draft was saved.
 
+The workflow library, child cards and editor share publication badges. **Draft** means no version has been published. **Published** means the saved definition matches the latest version. **Unpublished changes** means the definitions differ. Layout and workflow metadata are independent. While the editor has local changes, show **Unsaved changes** with the pencil icon in place of the saved state. Keep the published version visible on the Run action.
+
 Workflow **Save draft** and **Publish version** block navigation while a write is pending. Draft text remains editable where the editor allows it, including in Raw. Draft persistence and publication keep their separate validation steps.
 
 If Interlock cannot confirm publication, **Check published version** reads the current workflow before another publication. An observed newer version leaves any local draft edits intact.
