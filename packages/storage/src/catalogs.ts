@@ -53,6 +53,7 @@ export function workflowCatalog(db: DatabaseSync, query: WorkflowCatalogQuery) {
       json_extract(value, '$.name') AS name,
       json_extract(value, '$.description') AS description,
       json_extract(value, '$.archived') AS archived,
+      json_extract(value, '$.folderId') AS folderId,
       json_extract(value, '$.boardId') AS boardId,
       json_extract(value, '$.ownerWorkflowId') AS ownerWorkflowId,
       json_extract(value, '$.latestVersion') AS latestVersion,
@@ -64,8 +65,12 @@ export function workflowCatalog(db: DatabaseSync, query: WorkflowCatalogQuery) {
     FROM documents AS w WHERE ${where} ORDER BY rowid`,
     )
     .iterate(...params) as unknown as Iterable<
-    Omit<WorkflowCatalogEntry, 'archived' | 'boardId' | 'latestPublishedBy'> & {
+    Omit<
+      WorkflowCatalogEntry,
+      'archived' | 'folderId' | 'boardId' | 'latestPublishedBy'
+    > & {
       archived: number;
+      folderId: string | null;
       boardId: string | null;
       latestPublishedBy: string | null;
       draft?: string | null;
@@ -76,6 +81,7 @@ export function workflowCatalog(db: DatabaseSync, query: WorkflowCatalogQuery) {
     rows,
     ({
       archived,
+      folderId,
       boardId,
       latestPublishedBy,
       draft,
@@ -84,6 +90,7 @@ export function workflowCatalog(db: DatabaseSync, query: WorkflowCatalogQuery) {
     }): WorkflowCatalogEntry => ({
       ...workflow,
       archived: Boolean(archived),
+      ...(folderId === null ? {} : { folderId }),
       ...(boardId === null ? {} : { boardId }),
       ...(latestPublishedBy === null ? {} : { latestPublishedBy }),
       ...(query.includeDraftState
@@ -122,4 +129,36 @@ export function suiteRuns(db: DatabaseSync, suiteId: string): unknown[] {
     )
     .all(suiteId)
     .map((row) => JSON.parse(row.value as string) as unknown);
+}
+
+// Reverse references require inspecting every workflow's latest published graph.
+// Probe the exact version key, and return just the matching step metadata.
+export function workflowCallers(db: DatabaseSync, id: string) {
+  return db
+    .prepare(
+      `
+    SELECT w.id AS workflowId, json_extract(w.value, '$.name') AS name,
+      json_extract(w.value, '$.latestVersion') AS version,
+      json_extract(step.value, '$.id') AS stepId,
+      json_extract(step.value, '$.label') AS stepName,
+      json_extract(step.value, '$.version') AS pinnedVersion
+    FROM documents w
+    CROSS JOIN documents v
+    JOIN json_each(v.value, '$.definition.nodes') step
+    WHERE w.collection = 'workflows'
+      AND v.collection = 'versions'
+      AND v.id = w.id || ':' || json_extract(w.value, '$.latestVersion')
+      AND json_extract(step.value, '$.kind') = 'workflow'
+      AND json_extract(step.value, '$.workflowId') = ?
+    ORDER BY w.rowid, step.key
+  `,
+    )
+    .all(id) as unknown as {
+    workflowId: string;
+    name: string;
+    version: number;
+    stepId: string;
+    stepName: string;
+    pinnedVersion: number;
+  }[];
 }

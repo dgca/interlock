@@ -10,6 +10,7 @@ import type { FetchRequest } from './fetch.js';
 import type { ExecutionProvenance } from './executionProvenance.js';
 export interface Workflow {
   id: string;
+  folderId?: string;
   boardId?: string;
   boardStageColumns?: Record<string, string | null>;
   boardSuggestion?: import('./workflowBoards.js').BoardSuggestion;

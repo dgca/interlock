@@ -51,6 +51,9 @@
   flex: 1;
   min-width: 0;
 }
+.title[data-compact] {
+  flex: 0 1 auto;
+}
 .title h1 {
   font-size: 28px;
   line-height: 32px;
@@ -181,6 +184,7 @@
   font-weight: 600;
 }
 .count {
+  display: var(--workspace-tab-count-display, inline);
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;

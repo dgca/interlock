@@ -136,6 +136,14 @@ export const procedureScopes: Readonly<
 
   // Workflows
   'workflows.list': AUTHOR_OPERATE,
+  'workflows.folders': AUTHOR_OPERATE,
+  'workflows.dependencies': AUTHOR_OPERATE,
+  'workflows.createFolder': AUTHOR,
+  'workflows.renameFolder': AUTHOR,
+  'workflows.removeFolder': AUTHOR,
+  'workflows.moveToFolder': AUTHOR,
+  'workflows.makeReusable': AUTHOR,
+  'workflows.reusePreview': AUTHOR,
   'workflows.catalog': AUTHOR_OPERATE,
   'workflows.get': AUTHOR_OPERATE,
   'workflows.versions': AUTHOR_OPERATE,

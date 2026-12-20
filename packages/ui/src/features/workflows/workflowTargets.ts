@@ -7,6 +7,7 @@ export function workflowTargets<
   return workflows
     .filter(
       (w) =>
+        (w.id !== ownerId || w.id === selectedId) &&
         (!w.ownerWorkflowId || w.ownerWorkflowId === ownerId) &&
         (!w.archived || w.id === selectedId),
     )

@@ -24,6 +24,7 @@ import { WorkspaceReads, workspaceRead } from '../components/WorkspaceReads';
 import { workflowCatalogEntry } from '@interlock/core';
 import { errorMessage } from '../lib/api';
 import { trpc, useQuery } from '../lib/query';
+import { LibraryRoute } from './LibraryRoute';
 import { RouteSkeleton } from './RouteSkeleton';
 
 import { RunListSkeleton } from '../features/runs/RunListSkeleton';
@@ -44,6 +45,7 @@ import {
   workflowCardQuery,
   workflowSection,
 } from '../features/workflows/workflowListConfig';
+import { useWorkflowEditorNavigation } from '../features/workflows/workflowLibraryNavigation';
 import { ProposalsSection } from '../features/proposals/proposalRoutes';
 import { TestsViewSkeleton } from '../features/testing/TestsViewSkeleton';
 import { MemoryViewSkeleton } from '../features/memory/MemoryViewSkeleton';
@@ -62,11 +64,6 @@ const TestsView = lazy(() =>
 const MemoryView = lazy(() =>
   import('../features/memory/MemoryView').then((m) => ({
     default: m.MemoryView,
-  })),
-);
-const WorkflowLibrary = lazy(() =>
-  import('../features/workflows/WorkflowLibrary').then((m) => ({
-    default: m.WorkflowLibrary,
   })),
 );
 const WorkflowEditor = lazy(() =>
@@ -305,32 +302,6 @@ function PromptRoute() {
   );
 }
 
-function LibraryRoute() {
-  const { act, onSaved } = useOutletContext<AppContext>();
-  const catalog = useQuery(
-    trpc.workflows.catalog.queryOptions(workflowCardQuery()),
-  );
-  const workflowsRead = workspaceRead('workflows', catalog);
-  const navigate = useNavigate();
-  return (
-    <WorkspaceReads
-      reads={[workflowsRead]}
-      subject="workflows"
-      title="Workflows"
-      loading={<RouteSkeleton subject="workflows" />}
-    >
-      <Suspense fallback={<RouteSkeleton subject="workflows" />}>
-        <WorkflowLibrary
-          workflows={catalog.data ?? []}
-          onSaved={onSaved}
-          act={act}
-          onOpen={(id) => void navigate(paths.workflow(id))}
-        />
-      </Suspense>
-    </WorkspaceReads>
-  );
-}
-
 function VariablesRoute() {
   return (
     <Suspense fallback={<VariableLibrarySkeleton />}>
@@ -351,7 +322,11 @@ function VariableItemRoute() {
 }
 
 function useRunPage() {
-  const [search, setSearch] = useSearchParams();
+  const [search, update] = useSearchParams();
+  const state: unknown = useLocation().state;
+  // Workflow tabs and their run filters share the editor's return context.
+  const setSearch = (change: Parameters<typeof update>[0]) =>
+    update(change, { state });
   const page = {
     tab: parseRunTab(search.get('tab')),
     mode: runMode(search.get('mode')),
@@ -405,7 +380,6 @@ function useRunPage() {
 function WorkflowRoute() {
   const { workflowId } = useParams();
   const context = useOutletContext<AppContext>();
-  const navigate = useNavigate();
   const { search, setSearch, page } = useRunPage();
   const read = useQuery(trpc.workflows.get.queryOptions({ id: workflowId! }));
   const workflow = read.data;
@@ -424,10 +398,17 @@ function WorkflowRoute() {
       enabled:
         Boolean(workflow) &&
         !redirectToSchedules &&
-        (section === 'editor' || section === 'children'),
+        (section === 'editor' ||
+          section === 'children' ||
+          section === 'dependencies'),
     }),
   );
-  const ownerId = workflow?.ownerWorkflowId ?? undefined;
+  const navigation = useWorkflowEditorNavigation(
+    workflowId!,
+    workflow?.name ?? '',
+    workflow?.ownerWorkflowId,
+  );
+  const { ownerId, pinForNode, openWorkflow, goBack } = navigation;
   const owner = useQuery(
     trpc.workflows.get.queryOptions(
       { id: ownerId ?? '' },
@@ -466,6 +447,7 @@ function WorkflowRoute() {
         workflows={catalog.data ?? [workflowCatalogEntry(workflow)]}
         workflowsRead={workspaceRead('workflow choices', catalog)}
         owner={owner.data}
+        pinForNode={pinForNode}
         ownerRead={
           ownerId ? workspaceRead('parent workflow', owner) : undefined
         }
@@ -474,21 +456,12 @@ function WorkflowRoute() {
         onSaved={context.onSaved}
         onPublicationChecked={context.onPublicationChecked}
         onRun={context.onRun}
-        onBack={() =>
-          void navigate(
-            workflow.ownerWorkflowId
-              ? paths.workflow(workflow.ownerWorkflowId)
-              : paths.workflows,
-          )
-        }
-        onOpenWorkflow={(id) => void navigate(paths.workflow(id))}
+        onBack={goBack}
+        navigation={navigation}
+        onOpenWorkflow={openWorkflow}
         onDeleted={() => {
           flushSync(() => context.onDirty(false));
-          void navigate(
-            workflow.ownerWorkflowId
-              ? paths.workflow(workflow.ownerWorkflowId)
-              : paths.workflows,
-          );
+          goBack();
         }}
         section={section}
         onSectionChange={(section) => {

@@ -1,6 +1,7 @@
+import { Link } from 'react-router';
 import type { WorkflowCatalogEntry } from '@interlock/core';
 import { Pencil } from 'lucide-react';
-import { Badge } from '../../design-system';
+import { Anchor, Badge } from '../../design-system';
 import classes from './WorkflowPublication.module.css';
 
 type Publication = Pick<
@@ -44,10 +45,12 @@ export function WorkflowEditorStatus({
   workflow,
   dirty,
   savingLayout,
+  parentLink,
 }: {
   workflow: Publication;
   dirty: boolean;
   savingLayout: boolean;
+  parentLink?: { name: string; to: string; state: unknown };
 }) {
   const { latestVersion, draftMatchesLatest } = workflow;
   return (
@@ -70,6 +73,20 @@ export function WorkflowEditorStatus({
               ? 'Draft saved'
               : `v${latestVersion}`}
       </span>
+      {parentLink && (
+        <span>
+          · Child of{' '}
+          <Anchor
+            component={Link}
+            to={parentLink.to}
+            state={parentLink.state}
+            underline="hover"
+            fz="inherit"
+          >
+            {parentLink.name}
+          </Anchor>
+        </span>
+      )}
       {savingLayout && <span>· Saving layout…</span>}
     </div>
   );

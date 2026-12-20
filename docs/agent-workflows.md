@@ -159,7 +159,7 @@ For consumers upgrading from 0.1, see [MCP response defaults in 0.2](upgrading.m
 
 ## Discover workflows and read results
 
-MCP `list_workflows` returns compact summaries by default, with `id`, `name`, `description`, `ownerWorkflowId`, `archived`, `latestVersion`, `draftRevision`, `createdAt`, `updatedAt`, and `draftMatchesLatest`. Node definitions, prompts, and contracts are omitted. Use `get_workflow` to read one complete draft or `list_workflows` with `includeDraft: true` for the previous full listing. Owner and archive filters apply to both shapes. Shared HTTP API `workflows.list` and CLI `interlock workflows` retain full drafts. The browser editor loads the selected draft by ID.
+MCP `list_workflows` returns compact summaries by default, with `id`, `name`, `description`, `ownerWorkflowId`, `archived`, `latestVersion`, `draftRevision`, `createdAt`, `updatedAt`, and `draftMatchesLatest`. Node definitions, prompts, and contracts are omitted. Use `get_workflow` to read one complete draft or `list_workflows` with `includeDraft: true` for the previous full listing. Owner and archive filters apply to both shapes. Shared HTTP API `workflows.list` and CLI `interlock workflows` retain full drafts. Full records for workflows in folders include a local `folderId`. Manage folders in the Workflows UI. The browser editor loads the selected draft by ID.
 
 Successful MCP tools return `structuredContent` alongside the existing JSON text. Object results such as `get_workflow`, `export_workflow`, and `get_run` appear directly in `structuredContent`. Array results such as `list_workflows`, `list_prompts`, and `list_work` use `structuredContent.items`; scalar or null results use `structuredContent.value`. These values match the parsed JSON text. Error responses retain `isError` and their text message without success data. No output wrapper changes the JSON text payload.
 
@@ -522,7 +522,7 @@ Skip a suggestion by omitting its choice. Skip all suggestions by omitting `boar
 
 ## Change workflow ownership
 
-Use `preview_workflow_ownership` with an existing `id` and proposed `ownerWorkflowId`. Set the proposed owner to a library workflow ID for adoption or reparenting, or explicit `null` to release a child to the library. The shared API operations are `workflows.previewOwnership` and `workflows.setOwner`. UI move controls and CLI move commands are not provided.
+Use `preview_workflow_ownership` with an existing `id` and proposed `ownerWorkflowId`. Set the proposed owner to a library workflow ID for adoption or reparenting, or explicit `null` to release a child to the library. The shared API operations are `workflows.previewOwnership` and `workflows.setOwner`. The UI also offers **Make reusable** to release a child into a selected folder or directly into Workflows. The CLI has no ownership commands.
 
 Preview returns `id`, `name`, `currentOwnerWorkflowId`, proposed `ownerWorkflowId`, `unchanged`, `canSetOwner`, and `blockers`. Each blocker includes `kind`, `workflowId`, `name` and `reason`; references also include `nodeId`, `nodeLabel`, and either `draft: true` or `version` with `latest`. All drafts and retained published versions are checked, including archived callers, unresolved draft pins, self-references and Workflow nodes inside Batch. Only the proposed owner may reference an owned child.
 
@@ -538,7 +538,7 @@ If the preview permits the move, call `set_workflow_owner` with the same target/
 }
 ```
 
-The mutation rechecks the expected owner and current reference rules inside one transaction. Stale ownership or new blockers reject without changes; preview again before retrying. The response contains `applied` and the workflow record. Effective moves update only `ownerWorkflowId` and `updatedAt`; no-op preserves the timestamp. IDs, drafts, revisions, version numbers, cleanup identities, run history, work, events, and execution ancestry are preserved. Ownership changes do not publish or execute workflows.
+The mutation rechecks the expected owner and current reference rules inside one transaction. Stale ownership or new blockers reject without changes; preview again before retrying. The response contains `applied` and the workflow record. Effective moves update `ownerWorkflowId` and `updatedAt`. Adoption removes any folder assignment. Releasing through MCP places the workflow directly in Workflows. A no-op preserves the timestamp and folder. IDs, drafts, revisions, version numbers, cleanup identities, run history, work, events, and execution ancestry are preserved. Ownership changes do not publish or execute workflows. Releasing a child ends caller harness inheritance and removes it from the old owner’s child-scoped event triggers.
 
 Remove foreign current references through draft editing and publication. Historical references remain blockers until the person explicitly selects obsolete caller versions for [version cleanup](version-cleanup.md), including its history-loss acknowledgment. Ownership changes never delete or rewrite those callers. Restoring a deleted foreign caller after adoption fails the usual ownership checks, even when its definition is original.
 

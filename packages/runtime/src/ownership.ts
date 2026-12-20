@@ -119,6 +119,7 @@ export class Ownership {
         ownerWorkflowId: parsed.ownerWorkflowId,
         updatedAt: new Date().toISOString(),
       };
+      if (parsed.ownerWorkflowId) delete workflow.folderId;
       this.store.put('workflows', workflow);
       return { applied: true, workflow };
     });

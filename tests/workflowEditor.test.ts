@@ -1307,7 +1307,7 @@ it('saves local parent edits with child creation before navigating', async () =>
     rpc.createChild.mock.calls[0][0].parent.definition.nodes[0].position,
   ).toEqual({ x: 200, y: 250 });
   expect(saved).toHaveBeenCalledTimes(2);
-  expect(opened).toHaveBeenCalledWith('child');
+  expect(opened).toHaveBeenCalledWith('child', 'child-node');
   expect(onDirty).toHaveBeenLastCalledWith(false);
   expect(rpc.update).not.toHaveBeenCalled();
 });

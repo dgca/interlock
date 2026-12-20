@@ -1,0 +1,21 @@
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent-text);
+  cursor: pointer;
+  font: inherit;
+  min-height: 24px;
+  text-align: left;
+}
+.hint:hover {
+  text-decoration: underline;
+}
+.hint:focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: 2px;
+}

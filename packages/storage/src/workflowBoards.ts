@@ -31,6 +31,16 @@ export function referencedBoardColumns(db: DatabaseSync, ids: string[]) {
   return rows.map((row) => row.id as string);
 }
 
+export function workflowBoardId(db: DatabaseSync, workflowId: string) {
+  const row = db
+    .prepare(
+      `SELECT json_extract(value, '$.boardId') AS boardId
+         FROM documents WHERE collection = 'workflows' AND id = ?`,
+    )
+    .get(workflowId);
+  return (row?.boardId as string | null | undefined) ?? null;
+}
+
 export function workflowBoardStageColumn(
   db: DatabaseSync,
   workflowId: string,

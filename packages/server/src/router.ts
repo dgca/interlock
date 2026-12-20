@@ -101,6 +101,7 @@ import { pricesRouter } from './prices.js';
 import { launcherRouter } from './launcherRouter.js';
 import { runnersRouter } from './runnerProcedures.js';
 import { evaluationProcedures } from './evaluationProcedures.js';
+import { workflowLibraryProcedures } from './workflowLibraryProcedures.js';
 import { runReadProcedures } from './runReadProcedures.js';
 import { runControlProcedures } from './runControlProcedures.js';
 import { workMutationProcedures } from './workMutationProcedures.js';
@@ -122,6 +123,7 @@ const createWorkflowInput = z.object({
   definition: definitionSchema.optional(),
   ownerWorkflowId: z.string().min(1).nullable().optional(),
   imported: z.boolean().optional(),
+  folderId: z.string().min(1).optional(),
 });
 const updateWorkflowInput = id.extend({
   layout: draftLayoutSchema.optional(),
@@ -360,6 +362,7 @@ export const appRouter = t.router({
       ),
   }),
   workflows: t.router({
+    ...workflowLibraryProcedures,
     starters: startersQuery,
     importStarter: p
       .input(starterImportSchema)
@@ -592,6 +595,9 @@ export const appRouter = t.router({
           ownerWorkflowId: z.string(),
           name: z.string().trim().min(1).max(120),
           parentDraftRevision: z.number().int(),
+          reusable: z
+            .object({ folderId: z.string().min(1).optional() })
+            .optional(),
           parent: z.object({
             name: z.string().trim().min(1).max(120),
             description: z.string(),
@@ -601,7 +607,9 @@ export const appRouter = t.router({
         }),
       )
       .mutation(({ ctx, input }) => {
-        const result = ctx.engine.createChild(input);
+        const result = agentDraftEdit(ctx, input.ownerWorkflowId, () =>
+          ctx.engine.createChild(input),
+        );
         return {
           parent: ctx.engine.describeWorkflow(result.parent),
           child: ctx.engine.describeWorkflow(result.child),
@@ -612,6 +620,7 @@ export const appRouter = t.router({
         z.object({
           id: z.string(),
           childId: z.string(),
+          reusable: z.boolean().optional(),
           nodeId: z.string(),
           version: z.number().int().positive(),
           draftRevision: z.number().int(),

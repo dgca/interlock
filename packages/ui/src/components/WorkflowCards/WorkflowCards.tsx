@@ -1,7 +1,7 @@
 import { Anchor, LoadingSkeleton, Placeholder } from '../../design-system';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, type LinkProps } from 'react-router';
 import { ChevronRight, GitBranch } from 'lucide-react';
 
 import classes from './WorkflowCards.module.css';
@@ -15,7 +15,10 @@ type CardProps = {
   actions?: ReactNode;
   highlighted?: boolean;
 } & (
-  | { to: string; onOpen?: never; disabled?: never }
+  | ({ to: string; onOpen?: never; disabled?: never } & Pick<
+      LinkProps,
+      'state' | 'onClick'
+    >)
   | { onOpen: () => void; to?: never; disabled?: boolean }
 );
 
@@ -29,6 +32,7 @@ export function WorkflowCard({
   to,
   onOpen,
   disabled,
+  ...linkProps
 }: CardProps) {
   const paragraph = useRef<HTMLParagraphElement>(null);
   const disclosure = useRef<HTMLButtonElement>(null);
@@ -87,6 +91,7 @@ export function WorkflowCard({
         <h2 ref={heading} tabIndex={-1}>
           {to !== undefined ? (
             <Link
+              {...linkProps}
               className={`${classes.link} ${stretched.link}`}
               to={to}
               ref={(element) => {

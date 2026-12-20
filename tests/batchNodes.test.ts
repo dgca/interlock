@@ -582,12 +582,16 @@ it('creates a named unpublished child from Add node and keeps the dialog after a
     container.querySelector<HTMLInputElement>('input[value="existing"]')!
       .checked,
   ).toBe(true);
+  const add = Array.from(container.querySelectorAll('button')).find(
+    (b) => b.textContent === 'Add node',
+  )!;
+  expect(add.disabled).toBe(true);
   await act(async () =>
-    container.querySelector<HTMLInputElement>('input[value="child"]')!.click(),
+    container.querySelector<HTMLInputElement>('input[value="new"]')!.click(),
   );
   expect(container.textContent).not.toContain('Pinned version');
   const label = Array.from(container.querySelectorAll('label')).find((el) =>
-    el.textContent?.startsWith('Child workflow name'),
+    el.textContent?.startsWith('Workflow name'),
   )!;
   const input = document.getElementById(label.htmlFor) as HTMLInputElement;
   await act(async () => {
@@ -657,9 +661,9 @@ it('offers only library workflows and the current parents children as targets', 
       ),
     ),
   );
-  const options = Array.from(container.querySelectorAll('option')).map(
-    (o) => o.textContent,
-  );
+  const options = Array.from(
+    container.querySelectorAll('[aria-label="Workflow choices"] button span'),
+  ).map((o) => o.textContent);
   expect(options).toContain('My child · Not published');
   expect(options).toContain('Library');
   expect(options).not.toContain('Other child');

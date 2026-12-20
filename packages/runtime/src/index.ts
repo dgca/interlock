@@ -44,7 +44,6 @@ import {
   agentAliasReference,
   assertContract,
   assertOwnPropertyContract,
-  blankDefinition,
   continuationLimitSchema,
   hasFailureRoute,
   HoldDeadlineError,
@@ -100,6 +99,7 @@ import { Variables } from './variables.js';
 import { ModelAliases } from './modelAliases.js';
 export { ModelAliases } from './modelAliases.js';
 import { VersionCleanup } from './versionCleanup.js';
+import { WorkflowLibrary } from './workflowLibrary.js';
 import { Ownership } from './ownership.js';
 import { Testbench } from './testbench.js';
 import { Simulations } from './simulation.js';
@@ -139,6 +139,7 @@ export class Engine {
   readonly variables: Variables;
   readonly modelAliases: ModelAliases;
   readonly versions: VersionCleanup;
+  readonly library: WorkflowLibrary;
   readonly ownership: Ownership;
   readonly testbench: Testbench;
   readonly simulations: Simulations;
@@ -341,6 +342,13 @@ export class Engine {
         Boolean(this.inspection.handledWorkflowFailure(run)),
     });
     this.ownership = new Ownership(store);
+    this.library = new WorkflowLibrary(
+      store,
+      this.ownership,
+      (id) =>
+        this.executors.profiles().find((profile) => profile.id === id)?.name ??
+        id,
+    );
     this.usage = new Usage(store, (runId) => {
       this.budgets.refresh();
       this.resources.refresh();
@@ -735,20 +743,8 @@ export class Engine {
   report(filter: ReportFilter): WorkflowReport {
     return generateWorkflowReport(this.store, this, filter);
   }
-  create(
-    name: string,
-    description = '',
-    definition = blankDefinition(),
-    ownerWorkflowId: string | null = null,
-    layout?: DraftLayout,
-  ): Workflow {
-    return this.authoring.create(
-      name,
-      description,
-      definition,
-      ownerWorkflowId,
-      layout,
-    );
+  create(...args: Parameters<WorkflowAuthoring['create']>): Workflow {
+    return this.authoring.create(...args);
   }
   update(id: string, patch: Parameters<WorkflowAuthoring['update']>[1]) {
     return this.authoring.update(id, patch);
@@ -776,26 +772,10 @@ export class Engine {
       layout,
     );
   }
-  createChild(input: {
-    ownerWorkflowId: string;
-    name: string;
-    parentDraftRevision: number;
-    parent: {
-      name: string;
-      description: string;
-      definition: WorkflowDefinition;
-    };
-    nodeId?: string;
-  }) {
+  createChild(input: Parameters<WorkflowAuthoring['createChild']>[0]) {
     return this.authoring.createChild(input);
   }
-  useChildVersion(input: {
-    id: string;
-    childId: string;
-    nodeId: string;
-    version: number;
-    draftRevision: number;
-  }) {
+  useChildVersion(input: Parameters<WorkflowAuthoring['useChildVersion']>[0]) {
     return this.authoring.useChildVersion(input);
   }
   deleteWorkflow(id: string) {

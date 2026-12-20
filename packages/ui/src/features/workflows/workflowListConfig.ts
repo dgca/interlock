@@ -36,6 +36,7 @@ const workflowSections = [
   'proposals',
   'memory',
   'children',
+  'dependencies',
 ] as const;
 export type WorkflowSection = (typeof workflowSections)[number];
 export function workflowSection(view: string | null): WorkflowSection {
@@ -47,6 +48,7 @@ export function sectionTabs(
   workflow: { ownerWorkflowId?: string | null },
   proposals?: number,
   memory?: number,
+  children?: number,
 ) {
   return [
     { value: 'editor', label: 'Editor' },
@@ -56,8 +58,9 @@ export function sectionTabs(
     { value: 'proposals', label: 'Proposals', count: proposals },
     { value: 'memory', label: 'Memory', count: memory },
     ...(!workflow.ownerWorkflowId
-      ? [{ value: 'children', label: 'Child workflows' }]
+      ? [{ value: 'children', label: 'Child workflows', count: children }]
       : []),
+    { value: 'dependencies', label: 'Dependencies' },
   ];
 }
 
@@ -69,3 +72,14 @@ export const routedSections = [
   'proposals',
   'memory',
 ] as const;
+
+export const workflowResultsTable = {
+  minWidth: 0,
+  columns: [
+    { label: 'Workflow' },
+    { label: 'Location' },
+    { label: 'Status', width: '180px' },
+    { label: 'Version', width: '78px' },
+    { label: 'Actions', fitContent: true },
+  ],
+};

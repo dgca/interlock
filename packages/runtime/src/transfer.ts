@@ -609,6 +609,7 @@ export function importWorkflows(
         name: entry.name,
         description: entry.description,
         archived: existing?.archived ?? false,
+        folderId: existing?.folderId,
         boardId: existing?.boardId,
         ...(existing?.boardStageColumns
           ? { boardStageColumns: existing.boardStageColumns }

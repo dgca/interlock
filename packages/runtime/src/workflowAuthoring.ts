@@ -33,6 +33,7 @@ import {
   readWorkflowLayout,
   saveWorkflowLayout,
 } from './workflowLayouts.js';
+import { assignFolder } from './workflowLibrary.js';
 import { publishObserver } from './workflowSyncHooks.js';
 
 const now = () => new Date().toISOString();
@@ -94,6 +95,7 @@ export class WorkflowAuthoring {
     definition = blankDefinition(),
     ownerWorkflowId: string | null = null,
     layout?: DraftLayout,
+    folderId?: string,
   ): Workflow {
     if (ownerWorkflowId) {
       const owner = this.workflow(ownerWorkflowId);
@@ -120,7 +122,11 @@ export class WorkflowAuthoring {
       workflow.draft,
       this.store.workflows(),
     );
-    this.store.put('workflows', workflow);
+    if (folderId !== undefined)
+      this.store.transaction(() =>
+        assignFolder(this.store, workflow, folderId),
+      );
+    else this.store.put('workflows', workflow);
     return workflow;
   }
   update(
@@ -420,14 +426,26 @@ export class WorkflowAuthoring {
       definition: WorkflowDefinition;
     };
     nodeId?: string;
+    reusable?: { folderId?: string };
   }) {
     return this.store.transaction(() => {
       const parent = this.workflow(input.ownerWorkflowId);
       if (parent.draftRevision !== input.parentDraftRevision)
         throw new InterlockError(
-          'Draft changed elsewhere. Reload before creating a child.',
+          'Draft changed elsewhere. Reload before creating a workflow.',
         );
-      const child = this.create(input.name, '', blankDefinition(), parent.id);
+      if (input.reusable && !input.nodeId)
+        throw new InterlockError(
+          'Select a Workflow step to create a reusable workflow.',
+        );
+      const child = this.create(
+        input.name,
+        '',
+        blankDefinition(),
+        input.reusable ? null : parent.id,
+        undefined,
+        input.reusable?.folderId,
+      );
       const draft = definitionSchema.parse(input.parent.definition);
       if (input.nodeId) {
         const node = draft.nodes.find((n) => n.id === input.nodeId);
@@ -449,6 +467,7 @@ export class WorkflowAuthoring {
   useChildVersion(input: {
     id: string;
     childId: string;
+    reusable?: boolean;
     nodeId: string;
     version: number;
     draftRevision: number;
@@ -460,7 +479,9 @@ export class WorkflowAuthoring {
         throw new InterlockError(
           'Draft changed elsewhere. Reload before selecting a version.',
         );
-      if (child.ownerWorkflowId !== parent.id)
+      if (input.reusable && (child.ownerWorkflowId || child.id === parent.id))
+        throw new InterlockError('Select an independent workflow.');
+      if (!input.reusable && child.ownerWorkflowId !== parent.id)
         throw new InterlockError('Child does not belong to this workflow');
       if (!this.store.getVersion(child.id, input.version))
         throw new InterlockError('Workflow version not found');
@@ -487,6 +508,9 @@ export class WorkflowAuthoring {
         `${w.name} copy`,
         w.description,
         this.describeWorkflow(w).draft,
+        null,
+        undefined,
+        w.folderId,
       );
       // A copy keeps the source's unapproved imported content unapproved.
       this.scriptApprovals.copyPending(id, copy.id);

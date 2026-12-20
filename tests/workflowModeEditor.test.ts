@@ -17,8 +17,12 @@ const versions = vi.hoisted(() => vi.fn());
 vi.mock('../packages/ui/src/lib/api', () => ({
   api: {
     workflows: { versions: { query: versions } },
+    boards: { list: { query: () => Promise.resolve([]) } },
     [Symbol.for('trpc_untypedClient')]: {
-      query: (_path: string, input: unknown) => versions(input),
+      query: (path: string, input: unknown) =>
+        path === 'workflows.folders'
+          ? Promise.resolve([{ id: 'shared', name: 'Shared steps' }])
+          : versions(input),
     },
   },
   errorMessage: (error: Error) => error.message,
@@ -92,6 +96,7 @@ async function render(
       ? structuredClone(STARTED_RUN_SCHEMA)
       : { type: 'string' };
   const onApply = vi.fn();
+  const onCreateChild = vi.fn();
   await act(async () =>
     root.render(
       h(
@@ -107,7 +112,7 @@ async function render(
               (id) =>
                 ({
                   id,
-                  name: 'Child',
+                  name: id,
                   description: '',
                   archived: false,
                   latestVersion: 2,
@@ -123,11 +128,12 @@ async function render(
             .map(workflowCatalogEntry),
           onClose: vi.fn(),
           onApply,
+          onCreateChild,
         }),
       ),
     ),
   );
-  return { onApply, node };
+  return { onApply, node, onCreateChild };
 }
 async function choose(mode: string) {
   await act(async () =>
@@ -136,10 +142,10 @@ async function choose(mode: string) {
       .click(),
   );
 }
-async function apply() {
+async function apply(label = 'Apply changes') {
   await act(async () =>
     Array.from(container.querySelectorAll('button'))
-      .find((b) => b.textContent === 'Apply changes')!
+      .find((b) => b.textContent === label)!
       .click(),
   );
 }
@@ -297,14 +303,15 @@ it('ignores an old target read that finishes after the workflow reference change
       : Promise.resolve([published(2, { type: 'boolean' }, 'other-child')]),
   );
   const { onApply } = await render('detached');
-  const label = Array.from(container.querySelectorAll('label')).find(
-    (label) => label.textContent === 'Referenced workflow',
-  )!;
-  const select = document.getElementById(label.htmlFor) as HTMLSelectElement;
-  await act(async () => {
-    select.value = 'other-child';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  await act(async () =>
+    Array.from(
+      container.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="Workflow choices"] button',
+      ),
+    )
+      .find((b) => b.textContent?.includes('other-child'))!
+      .click(),
+  );
   await act(async () => resolve([published(1, { type: 'string' })]));
   await choose('wait');
   await apply();
@@ -382,5 +389,92 @@ it('restores result branches and output fields when a detached toggle is reverse
   expect(onApply.mock.calls[0][0].definition.nodes[1]).toMatchObject({
     routing,
     outputBindings,
+  });
+});
+
+it('can create a reusable workflow from an existing pinned step while preserving the step id', async () => {
+  const { onCreateChild, onApply, node } = await render();
+  await choose('new');
+  expect(container.textContent).toContain('Only Supervisor');
+  expect(container.textContent).not.toContain('Location');
+  await choose('shared');
+  expect(container.textContent).toContain('Location');
+  const label = Array.from(container.querySelectorAll('label')).find((el) =>
+    el.textContent?.startsWith('Workflow name'),
+  )!;
+  const name = document.getElementById(label.htmlFor) as HTMLInputElement;
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(name, 'Security review');
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await apply('Save and create');
+  expect(onApply).not.toHaveBeenCalled();
+  expect(onCreateChild).toHaveBeenCalledOnce();
+  expect(onCreateChild.mock.calls[0]).toMatchObject([
+    'Security review',
+    {
+      definition: {
+        nodes: [{}, { id: node.id, label: node.label, version: null }, {}],
+      },
+    },
+    node.id,
+    { folderId: undefined },
+  ]);
+});
+it('adds an unpinned step when the only other workflow is unpublished', async () => {
+  const parent = {
+    id: 'parent',
+    name: 'Parent',
+    description: '',
+    archived: false,
+    latestVersion: 1,
+    nodeCount: 3,
+    stepCount: 1,
+  };
+  const onApply = vi.fn();
+  act(() =>
+    root.render(
+      h(
+        DesignSystemProvider,
+        {},
+        h(SettingsDialog, {
+          name: parent.name,
+          description: '',
+          definition: blankDefinition(),
+          workflowId: parent.id,
+          workflows: [
+            parent,
+            {
+              ...parent,
+              id: 'unpublished',
+              name: 'Unpublished',
+              latestVersion: 0,
+            },
+          ],
+          creating: true,
+          onClose: vi.fn(),
+          onApply,
+        }),
+      ),
+    ),
+  );
+  act(() => {
+    const select = container.querySelector('select')!;
+    select.value = 'workflow';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await apply('Add node');
+  expect(onApply.mock.calls[0][0]).toMatchObject({
+    definition: {
+      nodes: [
+        {},
+        {},
+        {},
+        { kind: 'workflow', workflowId: 'unpublished', version: null },
+      ],
+    },
   });
 });

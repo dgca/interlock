@@ -540,7 +540,7 @@ export function createMcpServer(
   );
   tool(
     'set_workflow_owner',
-    'Adopt, reparent or release (ownerWorkflowId:null). Preview first and supply expectedOwnerWorkflowId, null for a library workflow. Stale ownership or reference blockers reject atomically. New owners must be active library workflows. A workflow with children cannot become a child. Same-owner calls are no-ops. Effective moves preserve identity, definitions and runs.',
+    'Adopt, reparent or release (ownerWorkflowId:null). Preview first and supply expectedOwnerWorkflowId, null for a library workflow. Stale ownership or reference blockers reject atomically. New owners must be active library workflows. A workflow with children cannot become a child. Adoption clears folder membership. Release ends caller harness inheritance and excludes this child from parent-scoped triggers. Same-owner calls are no-ops. Moves preserve identity, definitions and runs.',
     ownershipChangeSchema.shape,
     (input) => client.workflows.setOwner(input),
   );

@@ -41,6 +41,7 @@ Next, [connect an agent](https://dgca.github.io/interlock/docs/agents/) or impor
 
 - **Run agent steps** through any MCP client, or let Interlock launch Claude Code, Codex or Pi for you. [Run agents](https://dgca.github.io/interlock/docs/agents/)
 - **Build workflows** from Agent, Script, Fetch, Branch, Wait, Human input, Workflow, Parallel and Batch steps. [Build workflows](https://dgca.github.io/interlock/docs/build-workflow/), [Parallel steps](https://dgca.github.io/interlock/docs/parallel/)
+- **Organize workflows** in folders, find child workflows across the library and see which versions other workflows call. [Reuse work](https://dgca.github.io/interlock/docs/reuse-work/)
 - **Start from starters** for software delivery, pull request repair, issue intake and comparison grading. [Starter workflows](https://dgca.github.io/interlock/docs/starter-workflows/)
 - **Automate starts** on a schedule or when another run finishes. [Automations](https://dgca.github.io/interlock/docs/automation-guide/)
 - **Inspect runs** step by step, answer requests, and pause, cancel or retry. [Inspect and manage runs](https://dgca.github.io/interlock/docs/inspect-runs/)
