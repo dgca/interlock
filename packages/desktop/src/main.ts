@@ -25,6 +25,7 @@ import {
   createOwnedSnapshot,
 } from './notifications.js';
 import { installCliCommandInPath } from './cliInstall.js';
+import { bindUpdateBridge, blockingUpdateWindow } from './updateBridge.js';
 import { DesktopUpdater, type UpdaterLike } from './updater.js';
 import {
   buildAppMenuTemplate,
@@ -74,14 +75,26 @@ function resolveUiPath(): string {
   return resolve(import.meta.dirname, '../../../dist/ui');
 }
 
-function updateMenus(): void {
+function explainBlockedRestart(win?: BrowserWindow) {
+  if (!win || win.isDestroyed()) return;
+  win.show();
+  win.focus();
+  dialog.showMessageBoxSync(win, {
+    type: 'info',
+    message: 'Interlock couldn’t restart',
+    detail:
+      'Finish loading this window and save or discard any unsaved edits, then try the update again.',
+  });
+}
+
+function updateMenus(updaterStatus = updater.getStatus()): void {
   const menuContext: MenuContextOptions = {
     mode: lifecycle.getMode() === 'owned' ? 'owned' : 'attached',
     port: lifecycle.getPort(),
     workdir: lifecycle.getWorkdir(),
     attentionCount: lastAttentionCount,
-    activeRunCount: lifecycle.activeRunCount(),
-    updaterStatus: updater.getStatus(),
+    activeRunCount: updaterStatus.activeRuns,
+    updaterStatus,
     onOpenWindow: () => {
       if (mainWindow) {
         mainWindow.show();
@@ -98,8 +111,10 @@ function updateMenus(): void {
       void updater.checkForUpdates();
     },
     onApplyUpdate: () => {
-      void updater.requestRestartToApply();
+      if (updater.hasUnsavedEdits) explainBlockedRestart(mainWindow);
+      else void updater.requestRestartToApply();
     },
+    onCancelRestart: () => updater.cancelRestart(),
     onQuit: () => {
       app.quit();
     },
@@ -263,12 +278,64 @@ const startup = app.whenReady().then(async () => {
     lifecycle.readApiToken(),
   );
 
+  let autoUpdater: UpdaterLike | undefined;
+  try {
+    autoUpdater = (await import('electron-updater'))
+      .autoUpdater as unknown as UpdaterLike;
+  } catch {
+    // The desktop shell also works without a packaged updater.
+  }
+
+  updater = new DesktopUpdater({
+    updater: autoUpdater,
+    getActiveRunCount: () => lifecycle.activeRunCount(),
+    canRestart: async () => {
+      const blocked = await blockingUpdateWindow(
+        BrowserWindow.getAllWindows(),
+        lifecycle.getEngineUrl(),
+      );
+      if (blocked) explainBlockedRestart(blocked);
+      return !blocked && !isQuitting;
+    },
+    beforeRestart: async () => {
+      // Electron closes windows before before-quit during quitAndInstall.
+      isQuitting = true;
+      for (const win of BrowserWindow.getAllWindows()) win.setEnabled(false);
+      notificationTracker.stop();
+      unsubscribeEngine?.();
+      await lifecycle.stop();
+    },
+    onStatusChange: (status) => {
+      if (
+        status.state === 'error' &&
+        isQuitting &&
+        mainWindow &&
+        !mainWindow.isDestroyed()
+      ) {
+        isQuitting = false;
+        for (const win of BrowserWindow.getAllWindows()) win.setEnabled(true);
+        dialog.showErrorBox(
+          'Interlock couldn’t restart',
+          'Quit and reopen Interlock to reconnect to the engine.',
+        );
+      }
+      bridge.publish(status);
+      updateMenus(status);
+    },
+  });
+
   mainWindow = createMainWindow({
     uiUrl: state.uiUrl,
     isQuitting: () => isQuitting,
     BrowserWindowConstructor: BrowserWindow,
     openExternal: (url) => shell.openExternal(url),
   });
+
+  const bridge = bindUpdateBridge(
+    mainWindow.webContents,
+    lifecycle.getEngineUrl(),
+    updater,
+  );
 
   const icon = nativeImage.createFromDataURL(TRAY_ICON_1X_DATA_URL);
   if (typeof icon.addRepresentation === 'function') {
@@ -331,30 +398,6 @@ const startup = app.whenReady().then(async () => {
   });
   bindOwnedEngineSubscription();
   notificationTracker.start();
-
-  try {
-    const { autoUpdater } = await import('electron-updater');
-    updater = new DesktopUpdater({
-      updater: autoUpdater as unknown as UpdaterLike,
-      getActiveRunCount: () => lifecycle.activeRunCount(),
-      beforeRestart: async () => {
-        await lifecycle.stop();
-      },
-      onStatusChange: () => {
-        updateMenus();
-      },
-    });
-  } catch {
-    updater = new DesktopUpdater({
-      getActiveRunCount: () => lifecycle.activeRunCount(),
-      beforeRestart: async () => {
-        await lifecycle.stop();
-      },
-      onStatusChange: () => {
-        updateMenus();
-      },
-    });
-  }
 
   updateMenus();
 });

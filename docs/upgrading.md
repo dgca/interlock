@@ -9,6 +9,10 @@ Upgrading installs a new package and lets Interlock upgrade its database on the 
 
 ## Install an update
 
+In the macOS app, choose **Interlock → Check for Updates…** and open **Update ready** in the sidebar when the download finishes. See [desktop restart options](installation.md#install-an-update).
+
+For the CLI, follow these steps.
+
 1. Stop the running Interlock server with Ctrl+C.
 2. Record the installed version:
 
@@ -24,7 +28,7 @@ Upgrading installs a new package and lets Interlock upgrade its database on the 
 
 4. Start `interlock` with the same data directory, `--db`, and `--workdir` settings as before.
 
-The macOS desktop app updates itself and shares the database with the CLI. After the app applies a schema upgrade, an older `interlock` from npm will not open the database until you update it too.
+The macOS desktop app shares the database with the CLI. After the app applies a schema upgrade, an older `interlock` from npm will not open the database until you update it too.
 
 Only one server can use a database at a time. A second server started on the same database exits with an error naming it.
 

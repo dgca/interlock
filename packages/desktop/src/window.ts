@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type { BrowserWindow as BrowserWindowType } from 'electron';
 
 export const DESKTOP_TITLEBAR_CSS = `
@@ -77,6 +78,10 @@ export function createMainWindow(
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      preload: resolve(import.meta.dirname, 'preload.cjs'),
+      additionalArguments: [
+        `--interlock-ui-origin=${new URL(options.uiUrl).origin}`,
+      ],
     },
   });
 

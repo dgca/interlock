@@ -126,7 +126,7 @@ What Interlock implements today, grouped by area. See [current limits](v1.md) fo
 - Configurable default working directory defaulting to `~`, with a native folder picker in settings to choose the fallback directory for workflow executions.
 - Dock badge count and native desktop notifications for runs requiring human input or entering failure states.
 - Background persistence keeping the engine running in the Dock and Menu Bar when windows are closed, plus an "Install `interlock` Command in PATH…" menu action.
-- Safe background updates via GitHub Releases that download update artifacts automatically and defer restart while workflow runs remain active.
+- **Check for Updates…** downloads available releases in the background. The **Update ready** sidebar action offers release notes and a restart you can schedule after active runs or cancel while queued.
 
 ## Package
 

@@ -41,11 +41,16 @@ The app and CLI use `~/.interlock/interlock.db` and `http://127.0.0.1:4310` by d
 - **Workflows without their own directory run in your home folder,** not the folder where you started the CLI. Pick another folder with **Change Default Working Directory…** in the menu, and set a directory on workflows that depend on one.
 - **Tools on your `PATH` are available.** The app reads the `PATH` from your login shell, so Scripts and agents find tools installed with Homebrew, mise, nvm or asdf.
 - **The `interlock` command is optional.** Choose **Install 'interlock' Command in PATH…** to add it at `/usr/local/bin/interlock`. macOS may ask for your password.
-- **Updates install themselves.** The app downloads a new version in the background and waits for active runs to finish before it restarts. **Check for Updates…** checks immediately.
 
 ## Install an update
 
-The desktop app updates itself. For the CLI, stop the running server with Ctrl+C, then install the latest version:
+On macOS, choose **Interlock → Check for Updates…**. If a new version is available, Interlock downloads it in the background. Select **Update ready** above the engine status in the sidebar to see the version and any release notes.
+
+- Choose **Restart now** to install the update. Save or discard unsaved edits first.
+- If the app is running workflows, choose **Restart after runs** to wait until they finish. To change your mind, open **Restart queued** and choose **Cancel restart**. Unsaved edits in the main window cancel a queued restart. Interlock checks other open windows for unsaved work before restarting. Runs on a separate CLI engine continue independently.
+- Choose **Later** to close the prompt. The update stays available in the sidebar and installs when you quit Interlock.
+
+For the CLI, stop the running server with Ctrl+C, then install the latest version:
 
 ```sh
 npm install -g @type_of/interlock@latest

@@ -18,6 +18,7 @@
     "packages/desktop": {
       "entry": [
         "src/main.ts",
+        "src/preload.ts",
         "src/index.ts",
         "scripts/*.mjs",
         "electron-builder.mjs"

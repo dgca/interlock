@@ -47,11 +47,6 @@ import {
 } from '../packages/desktop/src/cliInstall.js';
 import { createDesktopBuilderConfig } from '../packages/desktop/src/builderConfig.js';
 import {
-  DesktopUpdater,
-  type UpdaterInfo,
-  type UpdaterLike,
-} from '../packages/desktop/src/updater.js';
-import {
   DESKTOP_VERSION,
   TRAY_ICON_1X_DATA_URL,
   TRAY_ICON_2X_DATA_URL,
@@ -611,6 +606,11 @@ describe('window & navigation', () => {
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
+        preload: join(
+          import.meta.dirname,
+          '../packages/desktop/src/preload.cjs',
+        ),
+        additionalArguments: ['--interlock-ui-origin=http://127.0.0.1:4310'],
       },
     });
     expect(winMock.loadURL).toHaveBeenCalledWith('http://127.0.0.1:4310');
@@ -728,68 +728,6 @@ describe('cliInstall & bin wrapper', () => {
   });
 });
 
-describe('updater', () => {
-  interface MockUpdater extends UpdaterLike {
-    trigger: (e: string, ...args: unknown[]) => void;
-  }
-
-  function makeMockUpdater(): MockUpdater {
-    const listeners: Record<string, ((...args: unknown[]) => void)[]> = {};
-    return {
-      autoDownload: false,
-      autoInstallOnAppQuit: false,
-      checkForUpdates: vi.fn().mockResolvedValue(undefined),
-      quitAndInstall: vi.fn(),
-      on: (event: string, fn: (...args: unknown[]) => void) => {
-        listeners[event] = listeners[event] || [];
-        listeners[event].push(fn);
-      },
-      trigger: (event: string, ...args: unknown[]) => {
-        for (const l of listeners[event] || []) l(...args);
-      },
-    };
-  }
-
-  it('defers update restart when runs are active, and applies when runs finish', async () => {
-    const mock = makeMockUpdater();
-    let activeRuns = 2;
-    const beforeRestart = vi.fn();
-    const statusHistory: string[] = [];
-
-    const updater = new DesktopUpdater({
-      updater: mock,
-      getActiveRunCount: () => activeRuns,
-      beforeRestart,
-      onStatusChange: (s) => statusHistory.push(s.state),
-    });
-
-    expect(mock.autoDownload).toBe(true);
-    expect(mock.autoInstallOnAppQuit).toBe(true);
-
-    mock.trigger('checking-for-update');
-    expect(updater.getStatus().state).toBe('checking');
-
-    const info: UpdaterInfo = { version: '1.2.0' };
-    mock.trigger('update-available', info);
-    expect(updater.getStatus().state).toBe('available');
-    expect(updater.getStatus().version).toBe('1.2.0');
-
-    mock.trigger('update-downloaded', { version: '1.2.0' });
-    expect(updater.getStatus().state).toBe('downloaded');
-
-    const firstAttempt = await updater.requestRestartToApply();
-    expect(firstAttempt).toEqual({ applied: false, deferred: true });
-    expect(updater.getStatus().restartDeferred).toBe(true);
-    expect(mock.quitAndInstall).not.toHaveBeenCalled();
-
-    activeRuns = 0;
-    const secondAttempt = await updater.onRunsChanged();
-    expect(secondAttempt).toEqual({ applied: true, deferred: false });
-    expect(beforeRestart).toHaveBeenCalledTimes(1);
-    expect(mock.quitAndInstall).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe('menus', () => {
   it('builds tray and app menu templates displaying engine status and attention count', () => {
     const trayMenu = buildTrayMenuTemplate({
@@ -804,6 +742,7 @@ describe('menus', () => {
       onInstallCli: vi.fn(),
       onCheckUpdates: vi.fn(),
       onApplyUpdate: vi.fn(),
+      onCancelRestart: vi.fn(),
       onQuit: vi.fn(),
     });
 
@@ -811,20 +750,40 @@ describe('menus', () => {
     expect(labels).toContain('Interlock Engine: Owned (:4310)');
     expect(labels).toContain('Runs Needing Attention: 3');
     expect(labels).toContain('Working Directory: /Users/test/workspace');
-    expect(labels).toContain('Update Ready — Waiting for Active Runs…');
+    expect(labels).toContain('Update Ready — Restart After Runs');
 
-    const appMenu = buildAppMenuTemplate({
-      mode: 'attached',
+    const menuOptions = {
+      mode: 'attached' as const,
       port: 4310,
       workdir: '/Users/test/workspace',
-      updaterStatus: { state: 'idle' },
       onOpenWindow: vi.fn(),
       onChangeWorkdir: vi.fn(),
       onInstallCli: vi.fn(),
       onCheckUpdates: vi.fn(),
       onApplyUpdate: vi.fn(),
+      onCancelRestart: vi.fn(),
       onQuit: vi.fn(),
+    };
+    const appMenu = buildAppMenuTemplate(menuOptions);
+    expect(appMenu[0].submenu).toContainEqual({
+      label: 'Check for Updates…',
+      click: menuOptions.onCheckUpdates,
     });
+    for (const [state, label] of [
+      ['checking', 'Checking for Updates…'],
+      ['available', 'Downloading Update…'],
+    ]) {
+      const options = { ...menuOptions, updaterStatus: { state } };
+      const item = { label, enabled: false };
+      expect(buildTrayMenuTemplate(options)).toContainEqual(item);
+      expect(buildAppMenuTemplate(options)[0].submenu).toContainEqual(item);
+    }
+    const queued = buildTrayMenuTemplate({
+      ...menuOptions,
+      updaterStatus: { state: 'downloaded', restartDeferred: true },
+    });
+    queued.find((item) => item.label === 'Cancel Scheduled Restart')?.click?.();
+    expect(menuOptions.onCancelRestart).toHaveBeenCalledOnce();
 
     expect(DESKTOP_VERSION).toBe(VERSION);
     expect(TRAY_ICON_1X_DATA_URL).toMatch(/^data:image\/png;base64,/);

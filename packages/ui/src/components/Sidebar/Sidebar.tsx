@@ -21,6 +21,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { SessionPrincipal } from '../../lib/auth';
 import { paths } from '../../routes/paths';
+import { DesktopUpdate } from './DesktopUpdate';
 import styles from './Sidebar.module.css';
 export type AttentionFailure = {
   source: 'requests' | 'automations';
@@ -29,6 +30,7 @@ export type AttentionFailure = {
 };
 
 export function Sidebar({
+  restartGuard,
   page,
   attentionCount,
   attentionFailures,
@@ -42,6 +44,7 @@ export function Sidebar({
   onSignOut,
   compactAt960,
 }: {
+  restartGuard?: 'dirty' | 'saving';
   page:
     | 'workflows'
     | 'runs'
@@ -261,6 +264,12 @@ export function Sidebar({
           <button className={styles.connect} onClick={onConnect}>
             Connect with MCP <ArrowUpRight size={12} />
           </button>
+        )}
+        {typeof window !== 'undefined' && window.interlockUpdates && (
+          <DesktopUpdate
+            bridge={window.interlockUpdates}
+            guard={restartGuard}
+          />
         )}
         <footer role="status">
           <i className={connected ? styles.online : styles.offline} />

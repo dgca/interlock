@@ -21,6 +21,16 @@ await build({
   },
 });
 
+await build({
+  entryPoints: [resolve(desktopRoot, 'src/preload.ts')],
+  outfile: resolve(distDir, 'preload.cjs'),
+  bundle: true,
+  platform: 'node',
+  target: 'node24',
+  format: 'cjs',
+  external: ['electron'],
+});
+
 try {
   await chmod(binInterlock, 0o755);
 } catch {
