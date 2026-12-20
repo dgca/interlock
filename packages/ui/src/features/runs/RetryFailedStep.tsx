@@ -93,7 +93,7 @@ export function RetryFailedStep({
   definition: WorkflowDefinition;
   busy: boolean;
   retry: (
-    onSuccess?: () => void,
+    closeDialog?: () => void,
     onError?: (message: string) => void,
   ) => Promise<void>;
 }) {

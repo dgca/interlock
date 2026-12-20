@@ -60,6 +60,8 @@ For a Script or a Fetch that sends POST, PUT, PATCH or DELETE, the inspector ask
 
 The inspector also asks when a retry can switch to a newer compatible version, since the operation may change. These checks include attached child runs that resume with their parent. You still need to resolve any [Fetch recovery](#verify-a-failed-fetch) or Script reconciliation request.
 
+If the retry response is lost, the inspector refreshes the run. If that refresh fails, select **Retry run details** to check the latest attempt before requesting another retry.
+
 ## Read a large run from the CLI or MCP
 
 `interlock run RUN_ID` and MCP `get_run` return the full inspection while it is under 64 KiB. Above that, the response is shortened:

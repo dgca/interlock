@@ -38,6 +38,7 @@ import {
   MoreHorizontal,
 } from 'lucide-react';
 
+import { isConfirmedWriteRejection } from '../../lib/isConfirmedWriteRejection';
 import { api, download, errorMessage } from '../../lib/api';
 import {
   refreshQueries,
@@ -270,7 +271,7 @@ export function RunInspector({
     setSelected(target);
   };
   const retry = async (
-    onSuccess?: () => void,
+    closeDialog?: () => void,
     onError: (message: string) => void = setRetryError,
   ) => {
     if (retryPending.current) return;
@@ -281,9 +282,17 @@ export function RunInspector({
     try {
       await act(
         async () => {
-          await api.runs.retry.mutate({ id });
-          setRetryRequested(true);
-          onSuccess?.();
+          try {
+            await api.runs.retry.mutate({ id });
+            setRetryRequested(true);
+          } catch (error) {
+            if (isConfirmedWriteRejection(error)) throw error;
+            // Finish the action so act refreshes the run before unlocking retry.
+            setRetryError(
+              'The retry may have started. Check the latest attempt and any external changes before retrying.',
+            );
+          }
+          closeDialog?.();
         },
         undefined,
         onError,
@@ -608,6 +617,8 @@ export function RunInspector({
               )}
             {run.status === 'failed' &&
               definition &&
+              !detail.error &&
+              !detail.isPaused &&
               !data.handledFailure &&
               !run.parallelBranch && (
                 <RetryFailedStep
