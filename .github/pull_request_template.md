@@ -8,9 +8,9 @@
 
 ## MCP impact
 
-<!-- Optional: remove this section when MCP behavior or context is unaffected.
-Describe changes to tools, server instructions, schemas, defaults, or responses.
-Explain any added discovery text or response volume and why it earns its context cost. Note reductions or on-demand alternatives where relevant; label estimates as estimates.
+<!-- Keep for user-facing capabilities or MCP changes. Otherwise remove.
+How does an agent discover, perform and verify the task? Name the tools and profiles, or explain any deliberate gap.
+For MCP changes, note compatibility and the change in discovery size and typical response size. Label estimates and justify extra context.
 -->
 
 ## UI evidence

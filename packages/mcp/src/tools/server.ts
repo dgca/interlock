@@ -541,14 +541,8 @@ export function createMcpServer(
     authoringResponseSchema,
   );
   tool(
-    'get_workflow',
-    'Read draft, saved positions and input contract. draftMatchesLatest ignores positions and is null before publication. Use draftRevision for edits.',
-    { id: z.string() },
-    (input) => client.workflows.get(input),
-  );
-  tool(
     'start_run',
-    'Start a run of a retained published version, the latest when version is omitted. Missing required aliases, or presets without an eligible harness, can block a start; repair the configuration and start again. A repeated requestId returns the original run read-only, so keep the creation arguments identical. title is optional and survives continuation. Tags are inherited by children and chains. Capacity limits or after gates can return a queued run without assignments; after dependencies must succeed, and higher priority admits first with FIFO ties. The summary response supplies runId, cursor and next work; ok means the start was accepted, not that the run completed. Continue with briefings, waits and claims. detail:full returns inspection. Detached work may outlive its parent.',
+    'Start a published version (default latest). Use get_workflow view:"contract" and pass the returned version and matching input. Resolve missing aliases or ineligible presets first. Repeat identical arguments with the same requestId to recover a start. Titles persist across continuation and tags pass to children and chains. Runs may queue until capacity is free and after dependencies succeed, with higher priority first and FIFO ties. ok means accepted. Follow the returned runId, cursor and next work to completion. Detached work can outlive its parent.',
     {
       detail: mcpMutationDetailSchema,
       limit: continuationLimitSchema,

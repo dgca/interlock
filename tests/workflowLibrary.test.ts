@@ -247,10 +247,15 @@ it('reports step pins from current publications, skipping drafts and retained ca
     uses: [{ ...dependency, workflowId: target.id, name: 'Review' }],
     usedBy: [],
   });
+  expect(await api.contract({ id: old.id })).toMatchObject({
+    workflowId: old.id,
+    version: 2,
+  });
   expect(history).not.toHaveBeenCalled();
   expect(read.mock.calls).toEqual([
     [target.id, 1],
     [parent.id, 1],
+    [old.id, 2],
   ]);
 });
 

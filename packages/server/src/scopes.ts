@@ -137,6 +137,7 @@ export const procedureScopes: Readonly<
   // Workflows
   'workflows.list': AUTHOR_OPERATE,
   'workflows.folders': AUTHOR_OPERATE,
+  'workflows.contract': AUTHOR_OPERATE,
   'workflows.dependencies': AUTHOR_OPERATE,
   'workflows.createFolder': AUTHOR,
   'workflows.renameFolder': AUTHOR,

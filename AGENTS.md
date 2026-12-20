@@ -37,6 +37,8 @@ Before implementing a new screen, get a short written layout proposal approved. 
 
 ## Keep documentation and MCP definitions current
 
+For each new or changed user capability, check whether an agent can discover the target, get the required inputs, complete the action and verify the result through MCP. Prefer extending a relevant tool when it keeps discovery small and the action clear. If a step belongs to a person, an operator or a local device, explain that boundary in the PR. Preserve authorization and review safeguards across interfaces.
+
 After changes that could affect documented behavior or agent usage, check README.md, related docs, CLI help, and [MCP definitions](packages/mcp/src/tools/server.ts) against the final implementation before declaring the task complete or opening or updating a PR. Update affected instructions, examples, UI labels, supported operations, and limits in the same change.
 
 Review the full affected MCP workflow, including existing tools that interact with the changed behavior. Check server instructions, tool descriptions, parameter schemas and descriptions, defaults, bounds, returned fields, and error and lifecycle guidance against the shared server API. Keep guidance consistent across tools that accept the same data or participate in the same operation.
@@ -49,7 +51,7 @@ Keep `.tasks/` artifacts local and ignored. At task completion, move lasting dec
 
 Keep changeset summaries focused on user-visible changes since the latest published release, omitting intermediate designs that never shipped.
 
-When opening or updating a PR, use the [PR template](.github/pull_request_template.md), including when supplying the body through the CLI. Remove its optional MCP impact section when unaffected.
+When opening or updating a PR, use the [PR template](.github/pull_request_template.md), including when supplying the body through the CLI. Remove the MCP impact section only when the change affects neither user capabilities nor MCP.
 
 ## Work locally
 

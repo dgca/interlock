@@ -164,8 +164,8 @@ export function createHttpApi(
           latestVersion: w.latestVersion,
           // A deleted latest version has no retained contract to report.
           inputSchema:
-            engine.store.getVersion(w.id, w.latestVersion)?.definition
-              .inputSchema ?? null,
+            engine.library.publishedContract(w.id, w.latestVersion)
+              ?.inputSchema ?? null,
         }));
       return c.json({ items });
     } catch (error) {

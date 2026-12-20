@@ -99,7 +99,7 @@ Every tool definition a client lists costs context in each conversation. Profile
 | `all`     | Every tool. The default, so existing configurations keep the same tools.                                                                            | `/mcp` or `/mcp/all` |
 | `execute` | Assignment execution: list, claim, renew, preflight, submit, fail and hold work, tool calls, usage, resources, memory, run reads, change proposals. | `/mcp/execute`       |
 | `author`  | Workflows, versions, ownership, change proposals, prompts, variables, presets, triggers, boards and the testbench.                                  | `/mcp/author`        |
-| `operate` | Starting, inspecting, waiting on, pausing, holding, retrying and cancelling runs, resource release, executors and budgets.                          | `/mcp/operate`       |
+| `operate` | Workflow inspection, starting, inspecting, waiting on, pausing, holding, retrying and cancelling runs, resource release, executors and budgets.     | `/mcp/operate`       |
 
 Select a profile with the URL path, such as `http://127.0.0.1:4310/mcp/execute`, or send the header `X-Interlock-Mcp-Profile: execute` to `/mcp`. Unknown profiles are rejected; a path and header that disagree are rejected. For the stdio bridge, use `interlock mcp --profile execute` or set `INTERLOCK_MCP_PROFILE`. Connect more than one profile under different names when an agent needs tools from several. A tool outside the connected profile is not found, and the profile's server instructions, tool descriptions and schemas omit guidance and values that name one. When a compact mutation would suggest a `nextCall` tool outside the profile, it suggests `get_run_briefing` for the same run instead. A profile without `claim_work` reports `next: wait_for_worker` with a `wait_for_run_change` call where other profiles report `claim_work`.
 
@@ -156,7 +156,7 @@ To have Interlock launch installed Claude Code, Codex, or Pi itself, set its def
 
 ## Complete a run
 
-Ask the harness to find a workflow by name or description with `list_workflows`, inspect it with `get_workflow`, and use its ID and input contract. If several workflows match, identify the intended one before starting a run.
+Ask the harness to find a workflow by name or description with `list_workflows`. If several workflows match, identify the intended one. Call `get_workflow` with `{"id":"WORKFLOW_ID","view":"contract"}` for the [published input contract](agent-workflows.md#inspect-a-workflow-with-mcp). Pass the returned `workflowId` and `version` to `start_run` with input matching `inputSchema`.
 
 Fresh libraries start empty. Explicitly add [SDLC workflow](sdlc-workflow-v2.md) through the starter picker, CLI or MCP before using it. It requires a coding agent with Git and repository access, plus a fresh session or isolated subagent for final review. Connected-agent execution requires the caller to provide the fresh reviewer. A configured managed profile can launch it. Existing libraries retain their workflows when upgraded.
 
@@ -253,7 +253,7 @@ When a workflow has [memory](memory.md) turned on, claimed prompts include a Mem
 | Test-suite and workflow-comparison tools                                        | Save cases and run bounded paired comparisons through the connected executor.                     |
 | `list_prompts`, `get_prompt`, `create_prompt`, `update_prompt`, `delete_prompt` | Discover and maintain shared instructions with revision and reference protection.                 |
 | `manage_workflow_folders`                                                       | Create, rename or remove local folders and move library workflows.                                |
-| `list_workflows`, `get_workflow`                                                | Find workflows and inspect drafts, contracts, and published version numbers.                      |
+| `list_workflows`, `get_workflow`                                                | Find workflows and inspect drafts, published input contracts and dependency pins.                 |
 | `create_workflow`, `update_workflow`, `publish_workflow`                        | Author a draft and publish an immutable version.                                                  |
 | `start_run`, `get_run`                                                          | Start a published version and inspect its execution and descendants.                              |
 | `get_run_briefing`, `get_run_result`, `wait_for_run_change`                     | Resume with bounded snapshots, selected values, and finite scoped change waits.                   |

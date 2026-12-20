@@ -30,7 +30,7 @@ import {
 export const mcpMutationDetailSchema = mutationDetailSchema
   .default('summary')
   .describe(
-    'summary (default) returns run status, bounded next work, a wait cursor and suggested next call. full includes the workflow definition, execution history and input/output payloads. Read selected values with get_run_result, or inspect an existing run with get_run.',
+    'summary returns status, bounded next work, cursor and nextCall. full includes definitions, history and payloads. Use get_run_result for selected data.',
   );
 
 export { withNextCall } from '@interlock/core';

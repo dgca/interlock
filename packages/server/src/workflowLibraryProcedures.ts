@@ -53,9 +53,25 @@ export const workflowLibraryProcedures = {
     ctx.engine.library.moveToFolder(input.id, input.folderId);
     return { workflowId: input.id, folderId: input.folderId };
   }),
+  contract: p
+    .input(id.extend({ version: z.number().int().positive().optional() }))
+    .query(({ ctx, input }) =>
+      ctx.engine.library.contract(input.id, input.version),
+    ),
   dependencies: p
-    .input(id)
-    .query(({ ctx, input }) => ctx.engine.library.dependencies(input.id)),
+    .input(
+      id.extend({
+        page: z
+          .object({
+            offset: z.number().int().nonnegative(),
+            limit: z.number().int().min(1).max(100),
+          })
+          .optional(),
+      }),
+    )
+    .query(({ ctx, input }) =>
+      ctx.engine.library.dependencies(input.id, input.page),
+    ),
   reusePreview: p
     .input(id)
     .query(({ ctx, input }) => ctx.engine.library.reusePreview(input.id)),
