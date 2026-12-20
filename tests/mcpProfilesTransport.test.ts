@@ -168,6 +168,21 @@ it('serves bounded tool profiles over MCP without changing the default tool set'
           .map((tool) => tool.name)
           .sort(),
       ).toEqual(names[profile ?? 'default']);
+    // Board types require author scope even though operators can view boards.
+    for (const profile of ['author', 'operate']) {
+      const client = connected[profile];
+      const read = (await client.listTools()).tools.find(
+        (tool) => tool.name === 'read_workflow_boards',
+      )!;
+      expect(JSON.stringify(read.inputSchema).includes('"types"')).toBe(
+        profile === 'author',
+      );
+      expect(
+        (await client.listResources()).resources.some(
+          ({ uri }) => uri === 'interlock://schemas/board-type',
+        ),
+      ).toBe(profile === 'author');
+    }
     // The shared workflow schema is published once as a resource.
     const author = connected.author;
     const create = (await author.listTools()).tools.find(

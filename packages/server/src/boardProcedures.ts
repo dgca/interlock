@@ -48,6 +48,13 @@ export const boardTypesRouter = t.router({
     .input(saveBoardTypeSchema)
     .mutation(({ ctx, input }) => ctx.engine.boards.types.save(input)),
   delete: p
-    .input(id)
-    .mutation(({ ctx, input }) => ctx.engine.boards.types.delete(input.id)),
+    .input(
+      id.extend({
+        expectedRevision: z.number().int().nonnegative().optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => {
+      ctx.engine.boards.types.delete(input.id, input.expectedRevision);
+      return { id: input.id, deleted: true };
+    }),
 });

@@ -3,9 +3,12 @@ import {
   boardMembershipSchema,
   boardQuerySchema,
   columnBoardSchema,
+  saveBoardSchema,
+  saveBoardTypeSchema,
 } from '@interlock/core';
 import type { createMcpClient } from '../client.js';
 import type { createProfileServer } from './register.js';
+import { sharedBoardTypeSchema } from './schemas.js';
 
 function withoutAction<T extends { action: string }>(
   request: T,
@@ -15,22 +18,47 @@ function withoutAction<T extends { action: string }>(
   return rest;
 }
 
-/** Board reads and column-board management. */
+const page = boardQuerySchema.pick({ offset: true, limit: true });
+const byId = boardQuerySchema.pick({ id: true });
+const typeReads = [
+  page.extend({ action: z.literal('types') }),
+  byId.extend({ action: z.literal('type') }),
+];
+
+// Keep the original column save's required arrays. Omitting either on an
+// update must never clear columns or unassign workflows through API defaults.
+const typedBoard = saveBoardSchema
+  .innerType()
+  .omit({ columns: true, workflowIds: true, expectedBoards: true })
+  .required({ typeId: true });
+
+function summaries<T, U>(
+  items: T[],
+  { offset, limit }: { offset: number; limit: number },
+  summarize: (item: T) => U,
+) {
+  return {
+    items: items.slice(offset, offset + limit).map(summarize),
+    total: items.length,
+    nextOffset: offset + limit < items.length ? offset + limit : null,
+  };
+}
+
 export function registerBoardTools(
   tool: ReturnType<typeof createProfileServer>['tool'],
   client: ReturnType<typeof createMcpClient>,
+  boardTypes: boolean,
 ) {
   tool(
     'read_workflow_boards',
-    'List board IDs, names and counts (offset 0, limit 30, max 100, total and nextOffset). settings reads revision, ordered columns, workflowIds and protectedColumnIds. get pages one column, including queued or unstaged, with per-column totals and optional workflowId/status filters. view returns lanes with cards (limit per lane) for a board id, or a workflowId alone for its stage board. Pass card.request to workflow_requests get.',
+    'list pages board summaries. Typed workflowCount counts explicit IDs only. Check settings for scope and revision even when zero. get pages a column (including queued or unstaged). view shows lanes for a board id or a workflowId alone. Pass card.request to workflow_requests get.' +
+      (boardTypes
+        ? ' types pages saved types and presets. type reads one by id.'
+        : ''),
     {
       request: z.discriminatedUnion('action', [
-        boardQuerySchema
-          .pick({ offset: true, limit: true })
-          .extend({ action: z.literal('list') }),
-        boardQuerySchema.pick({ id: true }).extend({
-          action: z.literal('settings'),
-        }),
+        page.extend({ action: z.literal('list') }),
+        byId.extend({ action: z.literal('settings') }),
         boardQuerySchema.extend({
           action: z.literal('get'),
           column: boardQuerySchema.shape.id,
@@ -45,50 +73,75 @@ export function registerBoardTools(
             limit: z.number().int().min(1).max(100).default(10),
           })
           .strict(),
+        ...(boardTypes ? typeReads : []),
       ]),
     },
     async ({ request }) => {
+      if (request.action === 'types') {
+        const types = await client.boardTypes.list({ builtIn: true });
+        return summaries(
+          types,
+          request,
+          ({ id, name, revision, boardCount }) => ({
+            id,
+            name,
+            revision,
+            boardCount,
+          }),
+        );
+      }
+      if (request.action === 'type')
+        return client.boardTypes.get({ id: request.id });
       if (request.action === 'list') {
-        const { offset, limit } = request;
         const boards = await client.boards.list();
-        return {
-          items: boards
-            .slice(offset, offset + limit)
-            .map(({ id, name, workflowIds, attentionCount }) => ({
-              id,
-              name,
-              workflowCount: workflowIds.length,
-              attentionCount,
-            })),
-          total: boards.length,
-          nextOffset: offset + limit < boards.length ? offset + limit : null,
-        };
+        return summaries(
+          boards,
+          request,
+          ({ id, name, typeId, workflowIds, attentionCount }) => ({
+            id,
+            name,
+            ...(typeId && { typeId }),
+            workflowCount: workflowIds.length,
+            attentionCount,
+          }),
+        );
       }
       if (request.action === 'settings')
         return client.boards.settings({ id: request.id });
       if (request.action === 'view')
-        return client.boards.view({
-          id: request.id,
-          workflowId: request.workflowId,
-          lane: request.lane,
-          offset: request.offset,
-          limit: request.limit,
-        });
+        return client.boards.view(withoutAction(request));
       return client.boards.get(withoutAction(request));
     },
   );
   tool(
     'manage_workflow_boards',
-    "Save boards or assign workflows to them. save replaces a board's ordered columns and workflowIds. To update, pass id and expectedRevision from settings, keep existing column IDs, and omit IDs for new columns; protected columns cannot be removed. Guard workflow moves with expectedBoards, mapping each selected workflow to its current board ID or null. To create, omit id and expectedRevision, and check the list before retrying. assign takes workflowId, boardId and expectedBoardId (null means unassigned). Membership changes apply immediately, and moving a workflow clears its imported stage mappings.",
+    'save replaces columns and workflowIds (keep column IDs, guard moves with expectedBoards) or typeId and optional scope, stageMap and fieldPaths. Omitted scope includes all workflows. assign moves a workflow between column boards (null unassigns), clearing imported mappings. save_type replaces rules for all boards using the type. For updates use id and expectedRevision from settings or type (preset revision 0). Omit both to create and check the list before retrying. delete_type removes an unused saved type.',
     {
-      request: z.discriminatedUnion('action', [
+      request: z.union([
         columnBoardSchema.extend({ action: z.literal('save') }),
+        typedBoard.extend({ action: z.literal('save') }),
         boardMembershipSchema.extend({ action: z.literal('assign') }),
+        saveBoardTypeSchema.extend({
+          action: z.literal('save_type'),
+          type: sharedBoardTypeSchema,
+        }),
+        byId.extend({
+          action: z.literal('delete_type'),
+          expectedRevision: z.number().int().positive(),
+        }),
       ]),
     },
     async ({ request }) => {
       if (request.action === 'save')
         return client.boards.save(withoutAction(request));
+      if (request.action === 'save_type') {
+        const { id, name, revision } = await client.boardTypes.save(
+          withoutAction(request),
+        );
+        return { id, name, revision };
+      }
+      if (request.action === 'delete_type')
+        return client.boardTypes.delete(withoutAction(request));
       const workflow = await client.boards.assign(withoutAction(request));
       return { workflowId: workflow.id, boardId: workflow.boardId ?? null };
     },

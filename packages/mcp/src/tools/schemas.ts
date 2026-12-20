@@ -2,11 +2,13 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import { z } from 'zod';
 import {
+  boardTypeContentSchema,
   definitionSchema,
   variableMutationError,
   variableMutationSchema,
 } from '@interlock/core';
 
+const boardTypeUri = 'interlock://schemas/board-type';
 const definitionUri = 'interlock://schemas/workflow-definition';
 const bundleUri = 'interlock://schemas/workflow-bundle';
 
@@ -16,6 +18,11 @@ const bundleUri = 'interlock://schemas/workflow-bundle';
 function published<T extends z.ZodTypeAny>(schema: T, description: string) {
   return z.any().pipe(schema).describe(description);
 }
+
+export const sharedBoardTypeSchema = published(
+  boardTypeContentSchema,
+  `Board type with name and ordered lanes. See ${boardTypeUri} for rules, fields and actions.`,
+);
 
 export const sharedDefinitionSchema = published(
   definitionSchema,
@@ -34,6 +41,7 @@ export function sharedBundle<T extends z.ZodTypeAny>(bundleSchema: T) {
 export function publishSchemaResources(
   server: McpServer,
   bundleSchema: z.ZodTypeAny,
+  boardTypes: boolean,
 ) {
   for (const [name, uri, schema, description] of [
     [
@@ -48,7 +56,14 @@ export function publishSchemaResources(
       bundleSchema,
       'JSON Schema for import_workflows bundles.',
     ],
-  ] as const)
+    [
+      'board-type-schema',
+      boardTypeUri,
+      boardTypeContentSchema,
+      'JSON Schema for manage_workflow_boards save_type.type.',
+    ],
+  ] as const) {
+    if (uri === boardTypeUri && !boardTypes) continue;
     server.registerResource(
       name,
       uri,
@@ -68,6 +83,7 @@ export function publishSchemaResources(
         ],
       }),
     );
+  }
 }
 
 // SDK enum errors may quote malformed input; validate sensitive bodies first.

@@ -87,9 +87,12 @@ export class BoardTypes {
     return saved;
   }
 
-  delete(id: string) {
+  delete(id: string, expectedRevision?: number) {
     this.store.transaction(() => {
-      if (!this.get(id).revision)
+      const { revision } = this.get(id);
+      if (expectedRevision !== undefined && expectedRevision !== revision)
+        throw new InterlockError(boardTypeRevisionConflict);
+      if (!revision)
         throw new InterlockError('Built-in board types cannot be deleted');
       if (
         this.store
