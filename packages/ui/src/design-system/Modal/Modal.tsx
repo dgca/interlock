@@ -99,6 +99,11 @@ export function Modal({
           <ArrowLeft size={18} aria-hidden="true" />
         ) : undefined,
       }}
+      onKeyDown={(event) => {
+        // A document-level delete shortcut must not modify the workspace behind a dialog.
+        if (event.key === 'Backspace' || event.key === 'Delete')
+          event.stopPropagation();
+      }}
       onFocusCapture={(event) => {
         if (event.target instanceof HTMLElement)
           lastFocused.current = event.target;

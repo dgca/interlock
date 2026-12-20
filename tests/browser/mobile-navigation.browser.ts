@@ -117,3 +117,39 @@ it('omits a zero count and respects the workspace discard guard', async () => {
     await app.close();
   }
 });
+
+it('protects the selected step while Menu is open and restores focus after Connect', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5000);
+  try {
+    const workflow = app.engine.create('Release review', '', blankDefinition());
+    await page.goto(app.url + paths.workflow(workflow.id));
+    const step = page.locator('.react-flow__node[data-id="agent"]');
+    await step.click();
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
+    await menu.click();
+    const dialog = page.getByRole('dialog', { name: 'Interlock' });
+    await dialog.waitFor();
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    expect(await step.isVisible()).toBe(true);
+    await page.getByRole('button', { name: 'Back to workflows' }).click();
+    await page.getByRole('heading', { name: 'Workflows' }).waitFor();
+    await menu.focus();
+    await page.keyboard.press('Enter');
+    await dialog.getByRole('button', { name: 'Connect with MCP' }).click();
+    const connect = page.getByRole('dialog', { name: 'Connect with MCP' });
+    await connect.waitFor();
+    await page.keyboard.press('Escape');
+    await connect.waitFor({ state: 'hidden' });
+    await expect
+      .poll(() => menu.evaluate((el) => document.activeElement === el))
+      .toBe(true);
+  } finally {
+    await page.close();
+    await app.close();
+  }
+});

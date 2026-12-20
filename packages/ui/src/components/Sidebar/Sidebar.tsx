@@ -27,7 +27,13 @@ import {
   LogOut,
 } from 'lucide-react';
 import { VERSION } from '@interlock/core/version';
-import { useCallback, useLayoutEffect, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Link, useLocation } from 'react-router';
 import type { SessionPrincipal } from '../../lib/auth';
 import { paths } from '../../routes/paths';
@@ -76,7 +82,7 @@ export function Sidebar({
   hosted?: boolean;
   showTokens?: boolean;
   principal?: SessionPrincipal;
-  onConnect?: () => void;
+  onConnect?: (returnFocusTo?: () => HTMLElement | null) => void;
   onSignOut?: () => void;
   compactAt960?: boolean;
 }) {
@@ -84,10 +90,15 @@ export function Sidebar({
     getInitialValueInEffect: false,
   });
   const location = useLocation();
+  const headerButton = useRef<HTMLButtonElement>(null);
+  const fallbackButton = useRef<HTMLButtonElement>(null);
+  // A page can replace its loading header while a dialog is open.
+  const menuButton = () => headerButton.current ?? fallbackButton.current;
   const [opened, setOpened] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [hasHeader, setHasHeader] = useState(false);
   const headerTrigger = useCallback((button: HTMLButtonElement | null) => {
+    headerButton.current = button;
     setHasHeader(Boolean(button));
   }, []);
   useLayoutEffect(() => setOpened(false), [location.key, mobile]);
@@ -318,7 +329,7 @@ export function Sidebar({
             className={styles.connect}
             onClick={() => {
               close();
-              onConnect();
+              onConnect(mobile ? menuButton : undefined);
             }}
           >
             Connect with MCP <ArrowUpRight size={12} />
@@ -373,7 +384,7 @@ export function Sidebar({
       )}
       {mobile && !hasHeader && (
         <div className={styles.mobileBar}>
-          <Button variant="ghost" {...trigger}>
+          <Button variant="ghost" ref={fallbackButton} {...trigger}>
             <Menu size={18} /> Menu
           </Button>
           {shortcut}
@@ -404,6 +415,7 @@ export function Sidebar({
         <Modal
           fullScreen
           covered={updateOpen}
+          returnFocusTo={menuButton}
           title={<span className={styles.menuTitle}>{logo}</span>}
           onClose={close}
         >
