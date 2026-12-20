@@ -13,6 +13,7 @@ export function MemoryViewSkeleton() {
       <div className={workspacePage.toolbar} aria-hidden="true">
         <Placeholder h={12} w={180} />
         <div className={workspacePage.filters}>
+          <Placeholder h={40} w={165} />
           <Placeholder h={40} w={110} />
         </div>
       </div>

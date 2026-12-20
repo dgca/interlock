@@ -78,8 +78,9 @@ vi.mock('../packages/ui/src/features/workflows/WorkflowEditor', () => ({
     sectionView,
   }: {
     section: string;
-    sectionView: unknown;
-  }) => (section === 'report' ? sectionView : h('p', null, 'Workflow editor')),
+    sectionView: () => unknown;
+  }) =>
+    section === 'report' ? sectionView() : h('p', null, 'Workflow editor'),
 }));
 vi.mock('../packages/ui/src/features/runs/RunList', () => ({
   RunList: () => h('div', null, 'Runs route'),

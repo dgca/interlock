@@ -1,6 +1,7 @@
 import {
   Alert,
   Button,
+  EmptyState,
   Group,
   Switch,
   Modal,
@@ -15,7 +16,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 
-import { Trash2 } from 'lucide-react';
+import { Clock, Trash2, Zap } from 'lucide-react';
 import { PageTabs } from '../../components/PageLayout/PageLayout';
 
 import { api, errorMessage } from '../../lib/api';
@@ -298,6 +299,10 @@ export function AutomationDetail({ id }: { id: string }) {
             )}
             {view === 'settings' ? (
               <Settings data={data!} />
+            ) : !trigger.enabled &&
+              history?.total === 0 &&
+              !trigger.lastFireAt ? (
+              <DisabledActivity trigger={trigger} />
             ) : (
               <>
                 <dl className={classes.summary}>
@@ -577,5 +582,30 @@ function Settings({ data }: { data: Inspection }) {
         )}
       </dl>
     </div>
+  );
+}
+
+function DisabledActivity({ trigger }: { trigger: Inspection['trigger'] }) {
+  const schedule = trigger.kind === 'schedule';
+  const canStart =
+    trigger.canEnable && !trigger.holdCount && !trigger.autoPaused;
+  const when =
+    schedule && trigger.timing.type === 'interval'
+      ? timingLabel(trigger).toLowerCase()
+      : schedule
+        ? 'on schedule'
+        : 'when a matching event arrives';
+  return (
+    <EmptyState
+      icon={schedule ? <Clock size={22} /> : <Zap size={22} />}
+      title={schedule ? 'Schedule disabled' : 'Event listener disabled'}
+      description={
+        <>
+          No runs have started from this{' '}
+          {schedule ? 'schedule' : 'event listener'}.
+          {canStart && ` Enable it to start ${trigger.workflowName} ${when}.`}
+        </>
+      }
+    />
   );
 }

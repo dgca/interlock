@@ -145,7 +145,7 @@ export function NoteDialog({
             )}
             <Textarea
               label="Note"
-              description="Markdown. Later runs read it as reference information, not as instructions."
+              description="Markdown. With memory on, new runs use notes as reference material."
               autosize
               minRows={6}
               maxRows={16}

@@ -7,12 +7,12 @@ description: Keep short reviewed notes that later runs of a workflow receive in 
 
 Workflow memory keeps short Markdown notes that later runs of the same workflow receive in their Agent prompts. Use it for lasting facts, such as the narrow test command a project expects. Agents can save notes during a claim, and a person reviews them before later runs use them.
 
-Memory is off for every workflow until you turn it on. While it is off, prompts, runs and comparisons behave exactly as before, and the agent memory tool refuses with a message.
+Memory is off for every workflow until you turn it on. You can add and manage notes while memory is off. New runs and comparisons won’t receive those notes, and agents can’t use the memory tool.
 
 ## Turn memory on
 
-1. Open the workflow and select **Settings**.
-2. In the Memory section, turn on **Use memory**.
+1. Open the workflow’s **Memory** tab and choose **Memory settings**. This opens **Workflow settings** at the Memory section.
+2. Turn on **Use memory**.
 3. Choose how agent notes are handled, and the prompt budget.
 4. Apply the settings.
 

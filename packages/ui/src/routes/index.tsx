@@ -472,7 +472,7 @@ function WorkflowRoute() {
             return next;
           });
         }}
-        sectionView={
+        sectionView={(openMemorySettings) =>
           section === 'tests' ? (
             <Suspense fallback={<TestsViewSkeleton />}>
               <TestsView workflow={workflow} />
@@ -481,7 +481,11 @@ function WorkflowRoute() {
             <ProposalsSection workflow={workflow} act={context.act} />
           ) : section === 'memory' ? (
             <Suspense fallback={<MemoryViewSkeleton />}>
-              <MemoryView workflow={workflow} act={context.act} />
+              <MemoryView
+                workflow={workflow}
+                act={context.act}
+                onSettings={openMemorySettings}
+              />
             </Suspense>
           ) : section === 'report' ? (
             <Suspense fallback={<ReportLoadingContent />}>

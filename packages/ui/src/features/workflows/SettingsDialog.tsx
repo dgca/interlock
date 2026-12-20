@@ -44,6 +44,7 @@ import { WorkspaceSettings } from './WorkspaceSettings';
 import { PermissionPolicySettings } from './PermissionPolicySettings';
 import { nodeDescriptions } from './nodeDescriptions';
 import type { NodeSectionName } from './NodeSettingsSections';
+import { trpc, useQueryClient } from '../../lib/query';
 import { api, download } from '../../lib/api';
 import {
   CANVAS_GAP,
@@ -63,6 +64,7 @@ export function SettingsDialog({
   node,
   creating = false,
   focusVersion,
+  focusMemory,
   parentBatchId,
   parentParallel,
   name,
@@ -99,6 +101,7 @@ export function SettingsDialog({
   node?: WorkflowNode;
   creating?: boolean;
   focusVersion?: boolean;
+  focusMemory?: boolean;
   parentBatchId?: string;
   parentParallel?: { parallelId: string; parallelBranchId: string };
   workflows: WorkflowCatalogEntry[];
@@ -113,6 +116,7 @@ export function SettingsDialog({
   );
   const [originalBoardId] = useState(workflowBoardId ?? null);
   const [boardId, setBoardId] = useState(originalBoardId);
+  const queryClient = useQueryClient();
   const [memory, setMemory] = useState<MemorySettingsDraft>({});
   const [boards, setBoards] =
     useState<Awaited<ReturnType<typeof api.boards.list.query>>>();
@@ -388,11 +392,20 @@ export function SettingsDialog({
         }
         if (workflowId && Object.keys(memory).length) {
           setBusy(true);
-          await api.memory.manage.mutate({
+          const saved = await api.memory.manage.mutate({
             action: 'configure',
             workflowId,
             ...memory,
           });
+          const key = trpc.memory.read.queryKey({ action: 'list', workflowId });
+          await queryClient.cancelQueries({ queryKey: key });
+          if ('enabled' in saved)
+            queryClient.setQueryData(key, (current) =>
+              current && 'notes' in current
+                ? { ...current, settings: saved }
+                : current,
+            );
+          void queryClient.invalidateQueries({ queryKey: key });
           setMemory({});
         }
         onApply(settings);
@@ -634,6 +647,7 @@ export function SettingsDialog({
                     />
                     {workflowId && (
                       <MemorySettingsFields
+                        focusMemory={focusMemory}
                         workflowId={workflowId}
                         value={memory}
                         onChange={setMemory}
@@ -753,8 +767,9 @@ export function SettingsDialog({
                 )}
               {!node && !creating && (
                 <p className="hint">
-                  Changes apply to the draft. Save and publish from the workflow
-                  toolbar.
+                  {focusMemory || Object.keys(memory).length
+                    ? 'Memory settings take effect on Apply changes. Workflow edits still need to be saved and published.'
+                    : 'Changes apply to the draft. Save and publish from the workflow toolbar.'}
                 </p>
               )}
             </>
@@ -768,7 +783,7 @@ export function SettingsDialog({
             onClick={apply}
             disabled={busy || (creating && !nodeDraft) || missingTarget}
           >
-            {busy
+            {busy && creatingTarget
               ? 'Creating…'
               : creatingTarget
                 ? source.shared

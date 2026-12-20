@@ -1,7 +1,13 @@
 import { useState, type ReactNode } from 'react';
-import { Plus } from 'lucide-react';
+import { FileText, Plus, Settings2 } from 'lucide-react';
 import type { MemoryListing, MemoryNote, Workflow } from '@interlock/core';
-import { Alert, Button, PageToolbar, workspacePage } from '../../design-system';
+import {
+  Alert,
+  Button,
+  EmptyState,
+  PageToolbar,
+  workspacePage,
+} from '../../design-system';
 import {
   WorkspaceReadWarning,
   workspaceRead,
@@ -31,9 +37,11 @@ const newestFirst = (a: MemoryNote, b: MemoryNote) =>
 export function MemoryView({
   workflow,
   act,
+  onSettings,
 }: {
   workflow: Pick<Workflow, 'id' | 'draft'>;
   act: Action;
+  onSettings?: () => void;
 }) {
   const query = useQuery(
     trpc.memory.read.queryOptions({ action: 'list', workflowId: workflow.id }),
@@ -59,6 +67,7 @@ export function MemoryView({
     ...agents.map((node) => ({ value: node.id, label: `Step: ${node.label}` })),
   ];
   const settings = data?.settings;
+  const showNotes = data && (settings?.enabled || notes.length > 0);
   const done = (message: string) => {
     setDialog(undefined);
     void act(() => query.refetch(), message);
@@ -131,6 +140,18 @@ export function MemoryView({
         }
       >
         <Button
+          leftSection={<Settings2 size={14} aria-hidden="true" />}
+          disabled={!data || !onSettings}
+          title={
+            onSettings
+              ? undefined
+              : 'Save or discard raw changes before editing settings'
+          }
+          onClick={onSettings}
+        >
+          Memory settings
+        </Button>
+        <Button
           variant="primary"
           leftSection={<Plus size={14} aria-hidden="true" />}
           disabled={!data}
@@ -145,12 +166,20 @@ export function MemoryView({
             inline
             reads={[workspaceRead('memory', query)]}
           />
-          {settings && !settings.enabled && (
-            <Alert title="Memory is off">
-              Runs don&apos;t receive these notes and agents can&apos;t save new
-              ones. Turn on Use memory in the workflow&apos;s Settings.
-            </Alert>
-          )}
+          {settings &&
+            !settings.enabled &&
+            (notes.length ? (
+              <Alert title="Memory is off">
+                New runs won’t receive these notes and agents can’t add notes
+                until you turn on Use memory.
+              </Alert>
+            ) : (
+              <EmptyState
+                icon={<FileText size={22} />}
+                title="Memory is off"
+                description="You can save notes here. New runs won’t receive them and agents can’t add notes until you turn on Use memory."
+              />
+            ))}
           {pending.length > 0 &&
             section(
               <>
@@ -192,29 +221,31 @@ export function MemoryView({
                 ))}
               </ul>,
             )}
-          {section(
-            'Workflow notes',
-            list(
-              live.filter((note) => !note.nodeId),
-              'No workflow notes. Every Agent step receives these.',
-            ),
-          )}
-          {section(
-            'Step notes',
-            agents.length ? (
-              agents.map((node) => (
-                <div key={node.id} className={styles.section}>
-                  <h3>{node.label}</h3>
-                  {list(
-                    live.filter((note) => note.nodeId === node.id),
-                    'No notes for this step.',
-                  )}
-                </div>
-              ))
-            ) : (
-              <p className={styles.hint}>This workflow has no Agent steps.</p>
-            ),
-          )}
+          {showNotes &&
+            section(
+              'Workflow notes',
+              list(
+                live.filter((note) => !note.nodeId),
+                'No workflow notes.',
+              ),
+            )}
+          {showNotes &&
+            section(
+              'Step notes',
+              agents.length ? (
+                agents.map((node) => (
+                  <div key={node.id} className={styles.section}>
+                    <h3>{node.label}</h3>
+                    {list(
+                      live.filter((note) => note.nodeId === node.id),
+                      'No notes for this step.',
+                    )}
+                  </div>
+                ))
+              ) : (
+                <p className={styles.hint}>This workflow has no Agent steps.</p>
+              ),
+            )}
           {removed.length > 0 &&
             section(
               'Removed steps',

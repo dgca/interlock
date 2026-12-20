@@ -1,6 +1,10 @@
-import { blankDefinition, nodeSchema } from '@interlock/core';
+import {
+  blankDefinition,
+  nodeSchema,
+  scheduleConfigSchema,
+} from '@interlock/core';
 import { chromium, type Browser } from 'playwright';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { openBrowserApp } from './app';
 
 let browser: Browser;
@@ -381,6 +385,123 @@ it('opens the owner from a direct child link without changing the unresolved ste
       .getByRole('button', { name: 'Use v1', exact: true })
       .waitFor();
   } finally {
+    await page.close();
+    await app.close();
+  }
+});
+
+it('keeps manual notes available and opens the memory switch without changing it', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5000);
+  try {
+    const workflow = app.engine.create('Release review', '', blankDefinition());
+    await page.goto(app.url + '/workflows/' + workflow.id + '?view=memory');
+    const button = (name: string) =>
+      page.getByRole('button', { name, exact: true });
+    await page.getByRole('heading', { name: 'Memory is off' }).waitFor();
+    expect(await page.getByText('Workflow notes').count()).toBe(0);
+    await button('Add note').click();
+    const dialog = page.getByRole('dialog');
+    await dialog
+      .getByRole('textbox', { name: 'Note' })
+      .fill('Check the changelog.');
+    await dialog.getByRole('button', { name: 'Add note' }).click();
+    const note = page.getByText('Check the changelog.');
+    await note.waitFor();
+    const settings = button('Memory settings');
+    await settings.press('Enter');
+    const toggle = dialog.getByRole('switch', { name: 'Use memory' });
+    await expect
+      .poll(() =>
+        toggle.evaluate((el) => {
+          const { top, bottom } = el.getBoundingClientRect();
+          return (
+            document.activeElement === el &&
+            top > 0 &&
+            bottom < window.innerHeight
+          );
+        }),
+      )
+      .toBe(true);
+    expect(await toggle.isChecked()).toBe(false);
+    await page.keyboard.press('Escape');
+    await expect
+      .poll(() => settings.evaluate((el) => document.activeElement === el))
+      .toBe(true);
+    expect(app.engine.memory.list(workflow.id).settings.enabled).toBe(false);
+    await settings.click();
+    await toggle.press('Space');
+    await button('Apply changes').click();
+    await page.getByText(/Agent notes wait for review/).waitFor();
+    expect(app.engine.memory.list(workflow.id).settings.enabled).toBe(true);
+    expect(await note.isVisible()).toBe(true);
+  } finally {
+    await page.close();
+    await app.close();
+  }
+});
+
+it('offers manual proposals when agents are off and scopes the guidance to the open queue', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  try {
+    const workflow = app.engine.create('Release review', '', blankDefinition());
+    await page.goto(app.url + '/workflows/' + workflow.id + '?view=proposals');
+    const guidance = page.getByText(/You can propose a change yourself/);
+    await guidance.waitFor();
+    await page.getByRole('button', { name: 'New proposal' }).click();
+    await page.getByRole('dialog', { name: 'New proposal' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByText('Approved', { exact: true }).click();
+    await page
+      .getByRole('heading', { name: 'No approved proposals' })
+      .waitFor();
+    expect(await guidance.count()).toBe(0);
+  } finally {
+    await page.close();
+    await app.close();
+  }
+});
+
+it('explains a disabled schedule only until there is activity to inspect', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  try {
+    const engine = app.engine;
+    const workflow = engine.create('Repository review', '', blankDefinition());
+    engine.publish(workflow.id);
+    const schedule = engine.triggers.mutate({
+      action: 'create',
+      workflowId: workflow.id,
+      config: scheduleConfigSchema.parse({
+        name: 'Review',
+        timing: { type: 'interval', intervalMs: 300000 },
+      }),
+    }).trigger!;
+    await page.goto(app.url + '/automations/' + schedule.id);
+    const message = page.getByText(
+      /Enable it to start Repository review every 5 minutes/,
+    );
+    await message.waitFor();
+    await page.getByRole('switch', { name: 'Enabled' }).press('Space');
+    await page.getByText('Next scheduled run').waitFor();
+    expect(await message.count()).toBe(0);
+    vi.setSystemTime(Date.now() + 300000);
+    engine.pump();
+    const { trigger } = engine.triggers.inspect(schedule.id);
+    engine.triggers.mutate({
+      action: 'disable',
+      id: schedule.id,
+      expectedRevision: trigger.revision,
+    });
+    await page.reload();
+    await page.getByRole('link', { name: 'View run' }).waitFor();
+    expect(await message.count()).toBe(0);
+  } finally {
+    vi.useRealTimers();
     await page.close();
     await app.close();
   }

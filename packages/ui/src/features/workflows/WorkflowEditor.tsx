@@ -169,8 +169,7 @@ export function WorkflowEditor({
   section?: WorkflowSection;
   onSectionChange?: (section: WorkflowSection) => void;
   onOpenWorkflow?: (id: string, pinForNode?: string) => void;
-  /** Content of the selected Runs, Tests or Report section. */
-  sectionView?: ReactNode;
+  sectionView?: (openMemorySettings?: () => void) => ReactNode;
 }) {
   const [actionDialog, setActionDialog] = useState<'move' | 'delete'>();
   const [recovery, setRecovery] = useState<DraftRecovery>();
@@ -272,6 +271,7 @@ export function WorkflowEditor({
   const workflowActions = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState<{
     focusVersion?: boolean;
+    focusMemory?: boolean;
     node?: WorkflowNode;
     creating?: boolean;
     batchId?: string;
@@ -576,6 +576,8 @@ export function WorkflowEditor({
     onDirty(dirty);
     return () => onDirty(false);
   }, [dirty, onDirty]);
+  const openMemorySettings =
+    rawEdited || pending ? undefined : () => setEditing({ focusMemory: true });
   const historyBlocked = Boolean(
     editing ||
     actionDialog ||
@@ -1408,7 +1410,7 @@ export function WorkflowEditor({
             value={value}
             className={`${styles.runsView} ${styles.runListView}`}
           >
-            {section === value && sectionView}
+            {section === value && sectionView?.(openMemorySettings)}
           </Tabs.Panel>
         ))}
       </Tabs>
@@ -1510,6 +1512,7 @@ export function WorkflowEditor({
         <SettingsDialog
           workflowsRead={workflowsRead}
           node={editing.node}
+          focusMemory={editing.focusMemory}
           focusVersion={editing.focusVersion}
           creating={editing.creating}
           parentBatchId={editing.batchId}
@@ -1524,6 +1527,7 @@ export function WorkflowEditor({
           onBoardSaved={onSaved}
           canExport={true}
           returnFocusTo={() => {
+            if (editing.focusMemory) return null;
             const id = editing.node?.id ?? editing.parallel?.parallelId;
             if (!id) return editing.creating ? null : workflowActions.current;
             return nodeFocusTarget(
