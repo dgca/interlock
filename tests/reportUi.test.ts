@@ -633,7 +633,9 @@ it('lists attention requests, held and queued runs, longest wait first, and leav
   const panel = container.querySelector('[aria-labelledby="attention-title"]')!;
   expect(panel.textContent).toContain('1 need attention · 1 held · 1 queued');
   expect(
-    [...panel.querySelectorAll('li a')].map((link) => link.textContent),
+    [...panel.querySelectorAll('li a')].map(
+      (link) => link.textContent?.split(' · ')[0],
+    ),
   ).toEqual(['On hold', 'Needs approval', 'In queue']);
   expect(panel.textContent).toContain('Approval requested');
   expect(panel.textContent).toContain('1 d');
@@ -714,7 +716,7 @@ it.each(['/report?workflow=w1', '/workflows/w1?view=report&workflow=other'])(
       '&period=24h&basis=pausedMs&tags=' +
       encodeURIComponent(JSON.stringify(tags));
     activeRuns = ['abcdefgh-1', '87654321-2'].map((id) =>
-      activeRun('Release', 1, { id }),
+      activeRun('Release', 1, { id, waiting: wait('hold', 1) }),
     );
     const data = report(2);
     data.approvals = {
@@ -725,7 +727,7 @@ it.each(['/report?workflow=w1', '/workflows/w1?view=report&workflow=other'])(
       ],
     };
     query.mockResolvedValue(data);
-    await mount(path);
+    await mount(path.replace('?', '/?'));
     const input = reportFilterSchema.parse(query.mock.lastCall![0]);
     expect(input).toMatchObject({ workflowId: 'w1', tags });
     expect(Date.parse(input.until!) - Date.parse(input.since!)).toBe(86400000);
@@ -742,7 +744,13 @@ it.each(['/report?workflow=w1', '/workflows/w1?view=report&workflow=other'])(
     ]);
     const links =
       container.querySelectorAll<HTMLAnchorElement>('a[href^="/runs/"]');
-    expect(links).toHaveLength(3);
+    const pending = container.querySelectorAll(
+      'section[aria-labelledby="attention-title"] li a',
+    );
+    expect([...pending].map((link) => link.textContent)).toEqual(
+      [...recent].map((link) => link.textContent),
+    );
+    expect(links).toHaveLength(5);
     for (const link of links) {
       const back = new URL(link.href).searchParams.get('returnTo');
       expect(runReturnLocation(back)).toMatchObject({

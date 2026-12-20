@@ -1,6 +1,6 @@
 import { reportFilterSchema } from '@interlock/core';
 import { useLocation, useSearchParams } from 'react-router';
-import { runTagFilter } from '../../routes/paths';
+import { paths, runTagFilter } from '../../routes/paths';
 
 export function useReportScope(workflowId?: string) {
   const location = useLocation();
@@ -25,7 +25,9 @@ export function useReportScope(workflowId?: string) {
       period === '24h' || period === '30d' || period === 'all' ? period : '7d',
     timeBasis: basis === 'activeMs' || basis === 'pausedMs' ? basis : 'wall',
     tags: runTagFilter(search.get('tags')),
-    returnTo: location.pathname + location.search,
+    returnTo:
+      (workflowId ? paths.workflow(workflowId) : paths.report) +
+      location.search,
     setSelectedWorkflowId: (value: string | null) => update('workflow', value),
     setTimePreset: (value: string | null) =>
       update('period', value === '7d' ? null : value),
