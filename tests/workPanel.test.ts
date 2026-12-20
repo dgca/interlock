@@ -271,3 +271,29 @@ it('shows a durable blocker and resumes without retaining the old manual claim',
   expect(container.textContent).toContain('Claim for manual completion');
   expect(container.textContent).not.toContain('Submit result');
 });
+
+it('shows the working directory blocker before offering a manual claim', async () => {
+  work.cwdBlocked = { reason: 'Directory is outside allowed roots' };
+  await render();
+  expect(container.textContent).toContain(work.cwdBlocked.reason);
+  expect(container.textContent).not.toContain('Claim for manual completion');
+  expect(container.textContent).not.toContain('submit the result yourself');
+});
+
+it.each([
+  'interrupted',
+  'needs_model',
+  'starting',
+  'running',
+  'needs_human',
+] as const)('keeps manual claims out of managed %s work', async (state) => {
+  work.executor = 'codex';
+  work.managedExecution = {
+    profileId: 'codex',
+    state,
+    reason: 'Managed session requires attention',
+  };
+  await render();
+  expect(container.textContent).toContain('Managed session requires attention');
+  expect(container.textContent).not.toContain('Claim for manual completion');
+});

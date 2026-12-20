@@ -84,8 +84,21 @@ export function WorkPanel({
       setBusy(false);
     }
   };
+  const managedBusy =
+    managedRecovery ||
+    ['starting', 'running', 'needs_human'].includes(
+      work.managedExecution?.state ?? '',
+    );
+  const claimBlocker =
+    work.cwdBlocked?.reason ??
+    (managedBusy
+      ? (work.managedExecution?.reason ??
+        'Resolve the managed execution before claiming this assignment.')
+      : undefined);
   const manualEligible =
     work.status === 'available' &&
+    !work.cwdBlocked &&
+    !managedBusy &&
     !work.budgetBlocked &&
     !work.resourceBlocked &&
     work.context.mode === 'current' &&
@@ -121,7 +134,9 @@ export function WorkPanel({
     <section
       className={`work-panel ${styles.workPanel} ${hasManagedExecution ? styles.managed : styles.connected}`}
     >
-      {!hasManagedExecution && (
+      {work.status === 'available' && claimBlocker ? (
+        <p className="hint">{claimBlocker}</p>
+      ) : !hasManagedExecution ? (
         <p className="hint">
           {work.status === 'available'
             ? work.pauseBlocked
@@ -144,14 +159,15 @@ export function WorkPanel({
                   ? 'Nobody claimed this assignment before its deadline. The run followed Timeout with the original input.'
                   : `Assignment ${work.status}.`}
         </p>
-      )}
-      {hasManagedExecution && work.status === 'available' && (
-        <p className="hint">
-          {work.budgetBlocked
-            ? 'Budget blocked. Adjust the governing run budget to resume claims.'
-            : (work.managedExecution?.reason ??
-              'Queued for automatic execution.')}
-        </p>
+      ) : (
+        work.status === 'available' && (
+          <p className="hint">
+            {work.budgetBlocked
+              ? 'Budget blocked. Adjust the governing run budget to resume claims.'
+              : (work.managedExecution?.reason ??
+                'Queued for automatic execution.')}
+          </p>
+        )
       )}
       {hasManagedExecution && (
         <ManagedExecutionPanel work={work} onRefresh={onRefresh}>

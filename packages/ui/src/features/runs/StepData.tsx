@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useClipboard } from '@mantine/hooks';
 import { Copy } from 'lucide-react';
 import type { NodeExecution, Run } from '@interlock/core';
 import { ActionError, Button, JsonEditor } from '../../design-system';
@@ -13,29 +13,21 @@ function AssignmentCopy({
   work: VisibleWork;
   multiple: boolean;
 }) {
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState('');
-  const copy = async () => {
-    setError('');
-    setCopied(false);
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(work, null, 2));
-      setCopied(true);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
+  const { copied, copy, error, reset } = useClipboard();
   return (
     <div>
       <Button
         variant="ghost"
-        onClick={() => void copy()}
+        onClick={() => {
+          reset();
+          copy(JSON.stringify(work, null, 2));
+        }}
         leftSection={<Copy size={16} />}
       >
         {copied ? 'Assignment JSON copied' : 'Copy assignment JSON'}
         {multiple && ` · ${work.id.slice(0, 8)}`}
       </Button>
-      <ActionError message={error} />
+      {error && <ActionError message={errorMessage(error)} />}
     </div>
   );
 }
