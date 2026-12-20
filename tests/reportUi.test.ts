@@ -8,9 +8,11 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
   blankDefinition,
   calculateDistribution,
+  reportFilterSchema,
   type WorkflowReport,
 } from '@interlock/core';
 import { routes } from '../packages/ui/src/routes';
+import { paths, runReturnLocation } from '../packages/ui/src/routes/paths';
 
 const query = vi.hoisted(() => vi.fn());
 const summaries = vi.hoisted(() => vi.fn());
@@ -340,7 +342,11 @@ it('applies every literal tag only on Apply and clears back to the unfiltered re
   expect(
     container.querySelector('button[aria-haspopup="dialog"]')!.textContent,
   ).toContain('(2)');
+  expect(new URLSearchParams(router.state.location.search).get('tags')).toBe(
+    '{"repo.name":"org/repo","__proto__":"batch=1"}',
+  );
   await click('Clear all');
+  expect(router.state.location.search).toBe('');
   expect(query.mock.lastCall![0]).not.toHaveProperty('tags');
   expect(runCount()).toContain('4');
   expect(
@@ -697,4 +703,83 @@ it('states changes from the previous period, and hides sampled changes when a pe
   expect(card('Runs')).toContain('↑ from 0');
   expect(card('Attributed spend')).not.toContain('vs previous');
   expect(card('Attributed spend')).toContain('10% in the previous 7 days');
+});
+
+it.each(['/report?workflow=w1', '/workflows/w1?view=report&workflow=other'])(
+  'keeps the report scope on run links from %s',
+  async (source) => {
+    const tags = { channel: 'stable', 'repo.name': 'org/repo' };
+    const path =
+      source +
+      '&period=24h&basis=pausedMs&tags=' +
+      encodeURIComponent(JSON.stringify(tags));
+    activeRuns = ['abcdefgh-1', '87654321-2'].map((id) =>
+      activeRun('Release', 1, { id }),
+    );
+    const data = report(2);
+    data.approvals = {
+      prompted: 1,
+      autoAllowed: 0,
+      byRun: [
+        { runId: 'abcdefgh-1', workflowId: 'w1', prompted: 1, autoAllowed: 0 },
+      ],
+    };
+    query.mockResolvedValue(data);
+    await mount(path);
+    const input = reportFilterSchema.parse(query.mock.lastCall![0]);
+    expect(input).toMatchObject({ workflowId: 'w1', tags });
+    expect(Date.parse(input.until!) - Date.parse(input.since!)).toBe(86400000);
+    expect(
+      container.querySelector<HTMLInputElement>('[aria-label="Duration basis"]')
+        ?.value,
+    ).toBe('Paused time');
+    const recent = container.querySelectorAll(
+      'section[aria-labelledby="recent-title"] a',
+    );
+    expect([...recent].map((link) => link.textContent)).toEqual([
+      'Release · abcdefgh',
+      'Release · 87654321',
+    ]);
+    const links =
+      container.querySelectorAll<HTMLAnchorElement>('a[href^="/runs/"]');
+    expect(links).toHaveLength(3);
+    for (const link of links) {
+      const back = new URL(link.href).searchParams.get('returnTo');
+      expect(runReturnLocation(back)).toMatchObject({
+        path,
+        label: 'Back to report',
+      });
+    }
+    const active = [...container.querySelectorAll('a')].find(
+      (link) => link.textContent === 'Active runs',
+    );
+    expect(active?.getAttribute('href')).toBe(
+      paths.workflowRuns('w1', 'active', 0, tags),
+    );
+  },
+);
+
+it('falls back to report defaults on malformed filters and counts active runs outside the sample', async () => {
+  dashboardOverrides = {
+    limited: true,
+    counts: {
+      current: { runs: 1200, completed: 0, failed: 0, cancelled: 0 },
+      previous: null,
+    },
+  };
+  await mount(
+    '/report?workflow=%20&period=constructor&basis=invalid&tags=invalid',
+  );
+  const input = reportFilterSchema.parse(query.mock.lastCall![0]);
+  expect(input.workflowId).toBeUndefined();
+  expect(input.tags).toBeUndefined();
+  expect(Date.parse(input.until!) - Date.parse(input.since!)).toBe(
+    7 * 86400000,
+  );
+  expect(
+    container.querySelector<HTMLInputElement>('[aria-label="Duration basis"]')
+      ?.value,
+  ).toBe('Wall time');
+  expect(card('Runs')).toContain('1200 active · 0 finished');
+  expect(card('Success rate')).toContain('No completed or failed runs');
 });

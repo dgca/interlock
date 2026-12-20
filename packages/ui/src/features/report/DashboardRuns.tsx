@@ -1,4 +1,4 @@
-import { Link, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import {
   Anchor,
   Group,
@@ -84,12 +84,12 @@ function ListSkeleton() {
 export function DashboardRuns({
   workflowId,
   tags,
+  returnTo,
 }: {
+  returnTo: string;
   workflowId?: string;
   tags?: Record<string, string>;
 }) {
-  const location = useLocation();
-  const returnTo = location.pathname + location.search;
   const scope = { workflowId, tags };
   const attention = useQuery(
     trpc.runs.summaries.queryOptions({
@@ -145,8 +145,8 @@ export function DashboardRuns({
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
     .slice(0, shownRecent);
   const runsHref = workflowId
-    ? paths.workflowRuns(workflowId, 'active')
-    : paths.runs('active');
+    ? paths.workflowRuns(workflowId, 'active', 0, tags)
+    : paths.runs('active', 0, tags);
   const runHref = (run: RunRow) =>
     paths.run(run.id, {
       returnTo,
@@ -234,7 +234,10 @@ export function DashboardRuns({
                   </span>
                   <div className={styles.rowMain}>
                     <Anchor component={Link} to={runHref(run)} fw={500}>
-                      {runName(run, workflowId)}
+                      {run.title || (!workflowId && run.workflowName) || 'Run'}{' '}
+                      <Text span size="xs" c="dimmed">
+                        · <code title={run.id}>{run.id.slice(0, 8)}</code>
+                      </Text>
                     </Anchor>
                     <Text
                       size="xs"

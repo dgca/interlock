@@ -231,7 +231,8 @@ function ReportRoute() {
 // Earlier workflow report links open the workflow's Report tab.
 function WorkflowReportRedirect() {
   const { workflowId } = useParams<{ workflowId: string }>();
-  return <Navigate replace to={paths.workflowReport(workflowId!)} />;
+  const [search] = useSearchParams();
+  return <Navigate replace to={paths.workflowReport(workflowId!, search)} />;
 }
 
 function PromptsRoute() {
@@ -586,6 +587,7 @@ function RunRoute() {
     while (original) {
       if (
         original.label === 'Back to runs' ||
+        original.label === 'Back to report' ||
         original.label === 'Back to board'
       )
         return original.path;

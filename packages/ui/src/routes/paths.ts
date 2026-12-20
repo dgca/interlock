@@ -100,8 +100,14 @@ export const paths = {
   automation: (id: string) => `/automations/${encodeURIComponent(id)}`,
   automationEdit: (id: string) => `/automations/${encodeURIComponent(id)}/edit`,
   report: '/report',
-  workflowReport: (id: string) =>
-    `/workflows/${encodeURIComponent(id)}?view=report`,
+  workflowReport: (id: string, filters?: URLSearchParams) => {
+    const query = new URLSearchParams({ view: 'report' });
+    for (const key of ['period', 'basis', 'tags']) {
+      const value = filters?.get(key);
+      if (value) query.set(key, value);
+    }
+    return `/workflows/${encodeURIComponent(id)}?${query}`;
+  },
   diagnostics: '/settings/diagnostics',
   tokens: '/settings/tokens',
   harnesses: '/settings/ai',

@@ -604,6 +604,7 @@ export function RunInspector({
               <span>{run.workflowName}</span>
             )}
             <span>Version {run.version}</span>
+            <code title={run.id}>{run.id.slice(0, 8)}</code>
             {run.startedBy && <span>Started by {run.startedBy}</span>}
             <ExternalTaskLink task={run.externalTask} />
             <StatusBadge status={runDisplayStatus(run)} />
@@ -1272,7 +1273,6 @@ export function RunInspector({
           <div className={styles.log}>
             <div className="section-heading">
               <h3>Execution timeline</h3>
-              <code>{run.id.slice(0, 8)}</code>
             </div>
             {run.error &&
               !run.executions.some(

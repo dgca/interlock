@@ -4,7 +4,13 @@ import { Table, Text, Title, workspacePage } from '../../design-system';
 import { paths } from '../../routes/paths';
 
 /** Managed Agent permission requests per run: asked of a person or allowed by policy. */
-export function ReportApprovals({ approvals }: { approvals: ApprovalsReport }) {
+export function ReportApprovals({
+  approvals,
+  returnTo,
+}: {
+  approvals: ApprovalsReport;
+  returnTo: string;
+}) {
   return (
     <section className={workspacePage.card} aria-label="Permission approvals">
       <Title order={2} size="h4" mb="xs">
@@ -28,7 +34,9 @@ export function ReportApprovals({ approvals }: { approvals: ApprovalsReport }) {
             {approvals.byRun.map((run) => (
               <Table.Tr key={run.runId}>
                 <Table.Td>
-                  <Link to={paths.run(run.runId)}>{run.runId.slice(0, 8)}</Link>
+                  <Link to={paths.run(run.runId, { returnTo })}>
+                    {run.runId.slice(0, 8)}
+                  </Link>
                 </Table.Td>
                 <Table.Td>{run.prompted}</Table.Td>
                 <Table.Td>{run.autoAllowed}</Table.Td>
