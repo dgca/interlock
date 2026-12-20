@@ -151,7 +151,36 @@ export class WorkflowLibrary {
     };
   }
 
-  dependencies(id: string) {
+  publishedContract(id: string, version: number) {
+    const published = this.store.getVersion(id, version);
+    if (published)
+      return {
+        workflowId: id,
+        version,
+        inputSchema: published.definition.inputSchema ?? null,
+      };
+  }
+
+  contract(id: string, version?: number) {
+    const workflow = this.workflow(id);
+    if (
+      workflow.archived ||
+      (workflow.ownerWorkflowId &&
+        this.workflow(workflow.ownerWorkflowId).archived)
+    )
+      throw new InterlockError('Restore this workflow before starting it');
+    const selected = version ?? workflow.latestVersion;
+    if (!selected)
+      throw new InterlockError('Workflow has no published version');
+    const contract = this.publishedContract(id, selected);
+    if (!contract)
+      throw new InterlockError(
+        `Published workflow version ${selected} is unavailable`,
+      );
+    return contract;
+  }
+
+  dependencies(id: string, page?: { offset: number; limit: number }) {
     const workflow = this.workflow(id);
     const version = workflow.latestVersion || null;
     const source = version
@@ -159,20 +188,34 @@ export class WorkflowLibrary {
       : workflow.draft;
     if (!source)
       throw new InterlockError('Published workflow version not found');
-    const uses = source.nodes.flatMap((step) => {
-      if (step.kind !== 'workflow') return [];
+    const steps = source.nodes.filter((step) => step.kind === 'workflow');
+    const end = page && page.offset + page.limit;
+    const uses = steps.slice(page?.offset, end).map((step) => {
       const [target] = this.store.workflowCatalog({ id: step.workflowId });
-      return [
-        {
-          workflowId: step.workflowId,
-          name: target?.name ?? step.workflowId,
-          version: target?.latestVersion || null,
-          stepId: step.id,
-          stepName: step.label,
-          pinnedVersion: step.version,
-        },
-      ];
+      return {
+        workflowId: step.workflowId,
+        name: target?.name ?? step.workflowId,
+        version: target?.latestVersion || null,
+        stepId: step.id,
+        stepName: step.label,
+        pinnedVersion: step.version,
+      };
     });
-    return { version, uses, usedBy: this.store.workflowCallers(id) };
+    // The UI reads both lists in full. Paged callers share an offset across
+    // directions and need just one extra reverse reference to detect more.
+    const usedBy = this.store.workflowCallers(
+      id,
+      page?.offset,
+      page && page.limit + 1,
+    );
+    if (!page) return { version, uses, usedBy };
+    const next = page.offset + page.limit;
+    return {
+      version,
+      uses,
+      usedBy: usedBy.slice(0, page.limit),
+      nextOffset:
+        steps.length > next || usedBy.length > page.limit ? next : null,
+    };
   }
 }

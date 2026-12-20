@@ -475,8 +475,8 @@ export class Store {
   workflowCatalog(query: WorkflowCatalogQuery = {}) {
     return catalogs.workflowCatalog(this.db, query);
   }
-  workflowCallers(id: string) {
-    return catalogs.workflowCallers(this.db, id);
+  workflowCallers(id: string, offset?: number, limit?: number) {
+    return catalogs.workflowCallers(this.db, id, offset, limit);
   }
   promptCatalog() {
     return catalogs.promptCatalog(this.db);

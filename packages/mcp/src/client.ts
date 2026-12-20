@@ -74,6 +74,8 @@ export function createMcpClient(url?: string) {
       delete: client.prompts.delete.mutate,
     },
     workflows: {
+      contract: client.workflows.contract.query,
+      dependencies: client.workflows.dependencies.query,
       folders: client.workflows.folders.query,
       createFolder: client.workflows.createFolder.mutate,
       renameFolder: client.workflows.renameFolder.mutate,

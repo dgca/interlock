@@ -163,6 +163,13 @@ MCP `list_workflows` returns compact summaries by default, with `id`, `name`, `d
 
 Successful MCP tools return `structuredContent` alongside the existing JSON text. Object results such as `get_workflow`, `export_workflow`, and `get_run` appear directly in `structuredContent`. Array results such as `list_workflows`, `list_prompts`, and `list_work` use `structuredContent.items`; scalar or null results use `structuredContent.value`. These values match the parsed JSON text. Error responses retain `isError` and their text message without success data. No output wrapper changes the JSON text payload.
 
+## Inspect a workflow with MCP
+
+In the author and operate profiles, call `get_workflow` with `{"id":"<id>"}` for the saved draft and its `draftRevision`. The draft can differ from what runs.
+
+- Before starting a run, use `{"id":"<id>","view":"contract"}`. This returns only `workflowId`, `version` and `inputSchema` for the latest publication. Add `"version":2` for a specific retained version. Pass the returned version to `start_run` so a later publication cannot change which inputs the run expects. An archived workflow or owner, missing publication or unavailable version returns an error.
+- To trace references, use `{"id":"<id>","view":"dependencies"}`. The response identifies the `source` and `version` for `uses`, from the latest publication or the draft if unpublished. `usedBy` lists steps in callers’ latest publications. Each row shows the workflow, its latest version, the step and its `pinnedVersion`. Both lists share a zero-based `offset` and a `limit` per list (default 20, maximum 100). Pass `nextOffset` as `offset` until it is null.
+
 ## Organize workflows with MCP
 
 Call `list_workflows` with `{"source":"folders"}` to find folder IDs and names, including empty folders. Use `{"folderId":"<id>"}` to list one folder or `{"folderId":null}` to list the library root. Both exclude children. Omit the filter for the entire library. Set `includeArchived:false` to hide archived workflows.
@@ -183,7 +190,7 @@ Pass `folderId` to `create_workflow` to create a library workflow directly in a 
 
 ## Inspect draft publication state
 
-`list_workflows` and `get_workflow`, through shared API `workflows.list` and `workflows.get`, include `draftMatchesLatest`. It is `true` when the draft structurally equals the latest published definition, `false` when it differs, and `null` when there is no published version. Object key order does not affect equality; array order does. A manually reverted draft can match again. Metadata edits such as renaming do not change definition equality.
+`list_workflows` and the default draft view of `get_workflow`, through shared API `workflows.list` and `workflows.get`, include `draftMatchesLatest`. It is `true` when the draft structurally equals the latest published definition, `false` when it differs, and `null` when there is no published version. Object key order does not affect equality; array order does. A manually reverted draft can match again. Metadata edits such as renaming do not change definition equality.
 
 `draftRevision` counts draft saves and `latestVersion` counts publications. Comparing these numbers does not indicate unpublished changes. The field is derived on read without changing stored records, versions, or exports. The editor's publication comparison remains available; a persistent draft-state marker in the editor is a follow-up.
 

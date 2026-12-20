@@ -77,6 +77,7 @@ const operate = [
   'doctor',
   'workflow_report',
   'list_workflows',
+  'get_workflow',
   'read_workflow_boards',
   'read_workflow_triggers',
   'start_run',

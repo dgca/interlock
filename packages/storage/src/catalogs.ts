@@ -151,7 +151,12 @@ export function suiteRuns(db: DatabaseSync, suiteId: string): unknown[] {
 
 // Reverse references require inspecting every workflow's latest published graph.
 // Probe the exact version key, and return just the matching step metadata.
-export function workflowCallers(db: DatabaseSync, id: string) {
+export function workflowCallers(
+  db: DatabaseSync,
+  id: string,
+  offset = 0,
+  limit = -1,
+) {
   return db
     .prepare(
       `
@@ -168,10 +173,10 @@ export function workflowCallers(db: DatabaseSync, id: string) {
       AND v.id = w.id || ':' || json_extract(w.value, '$.latestVersion')
       AND json_extract(step.value, '$.kind') = 'workflow'
       AND json_extract(step.value, '$.workflowId') = ?
-    ORDER BY w.rowid, step.key
+    ORDER BY w.rowid, step.key LIMIT ? OFFSET ?
   `,
     )
-    .all(id) as unknown as {
+    .all(id, limit, offset) as unknown as {
     workflowId: string;
     name: string;
     version: number;

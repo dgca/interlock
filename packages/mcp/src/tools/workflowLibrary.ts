@@ -66,6 +66,36 @@ export function registerWorkflowLibraryTools(
     },
   );
   tool(
+    'get_workflow',
+    'draft returns saved content and draftRevision for edits. contract returns workflowId, version and inputSchema for a retained publication (latest by default). Pass its version to start_run. dependencies pages uses (latest publication or draft if unpublished) and usedBy (latest publications) with step pins. Follow nextOffset for both lists, 20 per direction by default.',
+    z.strictObject({
+      id,
+      view: z.enum(['draft', 'contract', 'dependencies']).default('draft'),
+      version: z.number().int().positive().optional(),
+      offset: z.number().int().nonnegative().optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    }),
+    async ({ id, view, version, offset, limit }) => {
+      if (view !== 'contract' && version !== undefined)
+        throw new Error('version requires view:"contract".');
+      if (view === 'dependencies') {
+        const result = await client.workflows.dependencies({
+          id,
+          page: { offset: offset ?? 0, limit: limit ?? 20 },
+        });
+        return {
+          source: result.version === null ? 'draft' : 'published',
+          ...result,
+        };
+      }
+      if (offset !== undefined || limit !== undefined)
+        throw new Error('offset and limit require view:"dependencies".');
+      if (view === 'contract')
+        return client.workflows.contract({ id, version });
+      return client.workflows.get({ id });
+    },
+  );
+  tool(
     'manage_workflow_folders',
     'Use list_workflows source:folders for IDs. Names are unique ignoring case. Remove returns workflows to root. Move to folderId:null for root. Release children via set_workflow_owner.',
     {
