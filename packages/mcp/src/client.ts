@@ -35,6 +35,12 @@ export function createMcpClient(url?: string) {
     },
     executors: { manage: client.executors.manage.mutate },
     proposals: { create: client.proposals.create.mutate },
+    boardTypes: {
+      list: client.boardTypes.list.query,
+      get: client.boardTypes.get.query,
+      save: client.boardTypes.save.mutate,
+      delete: client.boardTypes.delete.mutate,
+    },
     boards: {
       list: client.boards.list.query,
       get: client.boards.get.query,

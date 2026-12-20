@@ -270,7 +270,7 @@ When a workflow has [memory](memory.md) turned on, claimed prompts include a Mem
 
 Use `propose_workflow_change` to suggest a draft edit for a person to review, during a claim with its `workId` and `token` or with a `workflowId`. It is in the `execute` and `author` profiles, and refuses unless the workflow allows agent proposals. People review and decide outside MCP. See [proposed workflow changes](workflow-proposals.md).
 
-Use `read_workflow_boards` and `manage_workflow_boards` to inspect run cards, save board settings, and assign workflows. See [Manage boards through MCP](workflow-boards.md#manage-boards-through-mcp).
+Use `read_workflow_boards` and `manage_workflow_boards` to inspect run cards, manage shared board types, scope typed boards and assign workflows to column boards. See [Manage boards through MCP](workflow-boards.md#manage-boards-through-mcp).
 
 `list_work` returns available assignments, excluding claimed, held, resource-blocked and budget-blocked work. An empty list does not mean the execution has completed. A queued start has no assignment until admission; inspect its admission_queue waiting projection and dependency/capacity blockers. Use `get_run_briefing` for its status, claimed assignments, blockers, and detached progress. When given an existing run ID, resume it rather than calling `start_run` again.
 

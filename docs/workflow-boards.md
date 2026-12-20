@@ -182,15 +182,29 @@ interlock board save '{"name":"Delivery","typeId":"coding"}'
 | --------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
 | CLI       | `interlock board view`                                                               | `interlock board types`, `interlock board save-type`       |
 | HTTP      | `GET /api/boards/view?id=BOARD_ID` or `?workflowId=`, with `lane`, `offset`, `limit` | `GET /api/board-types`; `POST /api/boards` creates a board |
-| MCP       | `read_workflow_boards` with `request.action: "view"` and `id` or `workflowId`        | Read only through board views                              |
+| MCP       | `read_workflow_boards` with `request.action: "view"` and `id` or `workflowId`        | `types`, `type`, `save_type` and `delete_type`             |
 
-Board types are managed in the UI, the CLI and the shared API. See the [HTTP API](http-api.md) for request details.
+See the [HTTP API](http-api.md) for request details.
 
 ## Reference
 
 ### Manage boards through MCP
 
-These tools manage column boards.
+The `author` and `all` profiles support board and type management. The `operate` profile can inspect boards and their cards. Each action goes inside `request`.
+
+Use `read_workflow_boards` with `action: "types"` for a page of type IDs, names, revisions and board counts, including presets. Use `action: "type"` with an `id` for the full definition. Both `list` and `types` accept `offset` and `limit`.
+
+**Typed boards.** To create a board from the Coding preset, call `manage_workflow_boards` with these arguments.
+
+```json
+{ "request": { "action": "save", "name": "Delivery", "typeId": "coding" } }
+```
+
+An omitted `scope` includes all workflows. The list’s `workflowCount` counts explicit workflow IDs, so a zero can include every workflow. To narrow the board, supply `scope.workflowIds`, `scope.tags` or `scope.systems`. For each workflow ID, `stageMap` maps authored stages to the type’s stages and `fieldPaths` maps field IDs to sources such as `node.review.result`. Updates replace the configuration. Read `settings` first, then pass `id` and `expectedRevision` and keep any settings you still need. Use `read_workflow_boards` with `action: "view"` and the board’s `id` to inspect lanes.
+
+**Shared types.** Use `manage_workflow_boards` with `action: "save_type"` and the full `type` content. The schema is available at `interlock://schemas/board-type`. To edit a type, send its `id` and `expectedRevision` alongside `type`. This changes every board using it. To create an independent copy, omit both and check `types` before retrying a lost response. Use `action: "delete_type"` with the `id` and current `expectedRevision` to delete a saved type with no boards.
+
+**Column boards.**
 
 - Find boards: `read_workflow_boards` with `request.action: "list"` returns board IDs, workflow counts and attention counts, with `total` and `nextOffset`.
 - Read one: `action: "settings"` with the board's `id` returns its revision, columns, protected column IDs and member workflows.

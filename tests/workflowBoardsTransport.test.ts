@@ -6,7 +6,12 @@ import { blankDefinition, nodeSchema } from '@interlock/core';
 import { Engine } from '@interlock/runtime';
 import { Store } from '@interlock/storage';
 import { expect, it } from 'vitest';
+import { z } from 'zod';
 import { createApp } from '../packages/server/src/app';
+
+let discovery: unknown;
+const revisioned = z.object({ id: z.string(), revision: z.number() });
+const pageOfItems = z.object({ items: z.array(z.unknown()) });
 
 it.each(['http', 'stdio'])(
   'discovers and manages workflow boards through MCP %s',
@@ -43,6 +48,11 @@ it.each(['http', 'stdio'])(
       );
 
       const { tools } = await client.listTools();
+      const contract = tools.filter(
+        ({ name }) => name === readTool || name === manageTool,
+      );
+      if (discovery) expect(contract).toEqual(discovery);
+      else discovery = contract;
       const readSchema = JSON.stringify(
         tools.find((tool) => tool.name === readTool)?.inputSchema,
       );
@@ -51,6 +61,8 @@ it.each(['http', 'stdio'])(
       );
       for (const field of [
         'list',
+        'types',
+        'type',
         'settings',
         'get',
         'column',
@@ -62,12 +74,25 @@ it.each(['http', 'stdio'])(
         expect(readSchema).toContain(`"${field}"`);
       for (const field of [
         'save',
+        'save_type',
+        'delete_type',
+        'typeId',
+        'scope',
+        'stageMap',
+        'fieldPaths',
         'assign',
         'expectedRevision',
         'expectedBoards',
         'expectedBoardId',
       ])
         expect(manageSchema).toContain(`"${field}"`);
+      const typeUri = 'interlock://schemas/board-type';
+      expect(manageSchema).toContain(typeUri);
+      expect(manageSchema).not.toContain('"lanes"');
+      const resource = await client.readResource({ uri: typeUri });
+      expect((resource.contents[0] as { text: string }).text).toContain(
+        '"lanes"',
+      );
       expect(
         tools.find((tool) => tool.name === 'workflow_requests')?.description,
       ).toContain(readTool);
@@ -190,6 +215,16 @@ it.each(['http', 'stdio'])(
       await call(manageTool, update, 'Board settings changed');
       await call(
         manageTool,
+        {
+          action: 'save',
+          id: revisioned.parse(saved).id,
+          expectedRevision: revisioned.parse(saved).revision,
+          name: 'Delivery',
+        },
+        'Invalid',
+      );
+      await call(
+        manageTool,
         { ...update, expectedRevision: saved.revision, columns: [build] },
         'Columns still used',
       );
@@ -249,6 +284,93 @@ it.each(['http', 'stdio'])(
       expect(await call(readTool, cardQuery)).toMatchObject({
         attentionCount: 0,
       });
+
+      const presets: unknown = await call(readTool, {
+        action: 'types',
+        limit: 1,
+      });
+      expect(presets).toMatchObject({
+        nextOffset: 1,
+        total: 3,
+        items: [{ revision: 0, boardCount: 0 }],
+      });
+      expect(pageOfItems.parse(presets).items[0]).not.toHaveProperty('lanes');
+      expect(
+        await call(readTool, { action: 'type', id: 'coding' }),
+      ).toMatchObject({ revision: 0 });
+
+      const lane = { id: 'review', name: 'Review' };
+      const type = {
+        name: 'Review',
+        lanes: [lane],
+        fields: [{ id: 'result', label: 'Result', source: 'workflow' }],
+      };
+      await call(
+        manageTool,
+        { action: 'save_type', type: { ...type, lanes: [lane, lane] } },
+        'Lane IDs must be unique',
+      );
+      const created = revisioned.parse(
+        await call(manageTool, { action: 'save_type', type }),
+      );
+      const id = created.id;
+      const editType = {
+        action: 'save_type',
+        id,
+        expectedRevision: created.revision,
+        type: { ...type, name: 'Plan review' },
+      };
+      const edited = revisioned.parse(await call(manageTool, editType));
+      await call(manageTool, editType, 'Board type changed');
+      expect(await call(readTool, { action: 'type', id })).toMatchObject({
+        ...editType.type,
+        revision: edited.revision,
+      });
+
+      const typedSettings = {
+        name: 'Reviews',
+        typeId: id,
+        scope: { workflowIds: [workflow.id] },
+        fieldPaths: { [workflow.id]: { result: 'node.agent.result' } },
+        stageMap: { [workflow.id]: { plan: 'review' } },
+      };
+      const typed = revisioned.parse(
+        await call(manageTool, {
+          action: 'save',
+          ...typedSettings,
+        }),
+      );
+      expect(
+        await call(readTool, { action: 'settings', id: typed.id }),
+      ).toMatchObject(typedSettings);
+      expect(
+        await call(readTool, { action: 'types', offset: 3 }),
+      ).toMatchObject({ items: [{ id, boardCount: 1 }] });
+      expect(
+        pageOfItems.parse(await call(readTool, { action: 'list' })).items,
+      ).toContainEqual(expect.objectContaining({ id: typed.id, typeId: id }));
+      const removeType = {
+        action: 'delete_type',
+        id,
+        expectedRevision: edited.revision,
+      };
+      await call(manageTool, removeType, 'Boards still use');
+      const switchType = {
+        action: 'save',
+        id: typed.id,
+        expectedRevision: typed.revision,
+        name: typedSettings.name,
+        typeId: 'coding',
+      };
+      await call(manageTool, switchType);
+      await call(manageTool, switchType, 'Board settings changed');
+      await call(
+        manageTool,
+        { ...removeType, expectedRevision: created.revision },
+        'Board type changed',
+      );
+      expect(await call(manageTool, removeType)).toEqual({ id, deleted: true });
+      await call(readTool, { action: 'type', id }, 'Board type not found');
     } finally {
       await client.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));

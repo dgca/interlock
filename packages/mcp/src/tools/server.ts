@@ -65,7 +65,7 @@ import {
 } from './responses.js';
 import { createProfileServer } from './register.js';
 import { registerAssignmentTools } from './assignmentTools.js';
-import { parseMcpProfile } from './profiles.js';
+import { inMcpProfile, parseMcpProfile } from './profiles.js';
 import { VERSION } from '@interlock/core/version';
 import type { createMcpClient } from '../client.js';
 import { registerWorkflowLibraryTools } from './workflowLibrary.js';
@@ -86,11 +86,10 @@ export function createMcpServer(
   client: ReturnType<typeof createMcpClient>,
   profile?: string,
 ) {
-  const { server, tool } = createProfileServer(
-    parseMcpProfile(profile),
-    VERSION,
-  );
-  publishSchemaResources(server, workflowBundleSchema);
+  const selected = parseMcpProfile(profile);
+  const { server, tool } = createProfileServer(selected, VERSION);
+  const boardTypes = inMcpProfile(selected, 'manage_workflow_boards');
+  publishSchemaResources(server, workflowBundleSchema, boardTypes);
   tool(
     'doctor',
     'Read-only readiness check. Reports storage paths and their sources, the operator config path and whether it was found at startup, effective startup settings and their sources, disk and harness status, trigger failures and automatic pauses, active pauses and uncertain resource reservations, and variable, model alias and prompt dependencies of the latest published workflow versions. Set live:true to also probe model connectivity.',
@@ -99,7 +98,7 @@ export function createMcpServer(
   );
   tool(
     'workflow_report',
-    'Report performance and cost for the newest matching runs of a workflow or the whole library: durations, waits, reliability, measured spend and its coverage, and exits. usage.pricing lists derived prices and unpriced models. Optional tags match runs that have every exact, case-sensitive pair, using the tag index before sampling. limit defaults to 500 and caps at 5000. since and until are inclusive createdAt instants normalized to UTC; there is no default date range. All metrics cover only the selected sample. Scalar cost groups that mix currencies return costMicros:null and currency:"mixed"; totals and alias groups keep currencies separate. usage.byAlias groups by the retained assignment alias, revision and candidate together with the reported model and provider; a null alias is unknown and includes run overhead. Duration distributions keep wall-time values and add pausedMs and activeMs distributions; active time excludes the union of applicable library and workflow pauses.',
+    'Report durations, waits, reliability, exits and measured cost/coverage for one workflow or the library. Newest runs only (default 500, max 5000). Filter by inclusive createdAt range (UTC, default unrestricted) and all exact case-sensitive tag pairs before sampling. activeMs excludes overlapping pauses once. Mixed scalar costs return costMicros:null and currency:"mixed". Totals and byAlias separate currencies. usage.pricing shows derived prices and unpriced models. usage.byAlias groups retained assignment alias/revision/candidate by reported model/provider. Null alias includes unknowns and run overhead.',
     reportFilterSchema,
     (filter) => client.report.summary(filter),
   );
@@ -190,13 +189,13 @@ export function createMcpServer(
   );
   tool(
     'read_workflow_triggers',
-    'Read schedule and event triggers, which live outside workflow drafts (Automations in the UI). action list returns compact status and latest activity, filtered by optional workflowId, kind, search and status; scoped counts are computed before the status filter, and all filters apply before paging. status is all, enabled (and not automatically paused), disabled, or attention (enabled but automatically paused or lagging). inspect returns the configuration, holds, and paged fires and deliveries. preview returns the next three schedule slots. attention lists automatic-pause and lag alerts. Pages default to 20 and cap at 100; search is at most 200 characters. Started and queued describe run admission. Logs keep 200 settled rows plus pending work; event receipts survive trimming. Event logs show source and event IDs and pending or suppressed outcomes. Inspect before making revision-protected edits.',
+    'Read Automations outside drafts. list filters workflowId, kind, search and status before paging (20 default, max 100). Counts precede status. Enabled excludes auto-paused. attention shows enabled auto-paused or lagging triggers. preview shows three schedule slots. inspect before edits for revision, config, holds and paged fires/deliveries. Started/queued indicate run admission. Logs retain 200 settled rows plus pending work. Event receipts survive trimming.',
     z.object({ request: scheduleReadSchema }).strict(),
     ({ request }) => client.triggers.read(request),
   );
   tool(
     'manage_workflow_triggers',
-    'Create, update, enable, disable or delete a schedule or event trigger. Create needs workflowId (disabled by default; enabled:true validates and saves atomically). Other writes need inspected id and expectedRevision. Update replaces config but never kind; config.tags labels runs, config.routine hides completed runs from main Runs by default, and config.budget installs a run budget (overriding workflow defaultBudget). Enabling needs an unarchived published target and resets auto-pauses and failures, not holds. Schedules take >=30s interval or 5-field cron with IANA time zone; re-enabling run_once may fire immediately. Event triggers start handlers with compact event input; exitNodeId requires completed workflow scope; quiescence waits for terminal runs including detached/uncertain work. Causal repeats/depth overflow suppress; pauses defer. Disable/delete keep runs; delete clears logs while receipts survive. Imported triggers start disabled.',
+    'Create with workflowId (disabled unless enabled:true). Other writes need inspected id and expectedRevision. Update replaces config, preserving kind. tags label runs, routine hides completed runs, budget overrides defaultBudget. Enable requires a published unarchived target, resets auto-pauses and failures, keeps holds. Use >=30s intervals or 5-field cron with IANA zone. Re-enabling run_once may fire immediately. Event exitNodeId requires completed workflow scope. Quiescence includes detached/uncertain work. Repeats/depth overflow suppress, pauses defer. Disable/delete keep runs. Delete clears logs but keeps receipts.',
     z.object({ request: scheduleManageInputSchema }).strict(),
     ({ request }) => client.triggers.manage(request),
   );
@@ -275,7 +274,7 @@ export function createMcpServer(
   );
   tool(
     'manage_executors',
-    'Manage local automatic Agent execution: Claude Code, Codex, Pi, or custom harnesses in direct or launcher mode. Subprocess commands expand tokens as shell environment variables; double-quote values passed as arguments. settings reads shared concurrency, defaultPermissions and allowedRoots; save_settings needs expectedRevision. When the operator config declares allowedRoots, shared roots are read-only. Omit allowedRoots to save other settings. Profile concurrency is a number, or null or omitted for no profile limit. Shared and profile limits count pending launcher tickets, and saturated profiles are skipped. list detects harnesses and flags missing integration commands or URLs; models needs profileId. save needs expectedRevision, 0 for a new profile. Profiles hold the local executable, working directory, allowedRoots and model defaults, and start disabled. A workflow executor selects a profile; an Agent with executor:null opts out. inspect returns compact attempts, history, logs and human requests. transcript takes executionId and a before or after sequence; limit defaults to 50 and caps at 100, and a response is at most 256 KiB. Capture keeps at most 32 KiB per entry, 2000 entries or 10 MiB per execution and 256 MiB per library, expires 14 days after an attempt ends, and reports gaps explicitly. message takes an active executionId, a unique requestId, a message of 1 to 4000 characters and an optional operator; IDs or labels containing known protected values reject before dispatch. Repeating the same ID and content recovers the receipt without resending; conflicting reuse rejects. receipt reads a delivery by executionId and requestId as pending, accepted, failed or unknown; unknown deliveries are never resent automatically. Accepted means the harness accepted the input. Unsupported channels reject. Use workflow_requests to find individual requests. respond answers one request by exact managed execution ID and request ID. retry_model selects a replacement model for a needs_model executionId. stop interrupts an execution. reconcile requires confirmStopped:true, for interrupted attempts or for an ended needs_human attempt with no pending requests; jobs and stops must settle first, and active human requests reject. Deadline retries stay held until reconciliation, and spent tickets cannot claim again. Terminal attempts may still need resource cleanup.',
+    'Configure local Agent harnesses (direct or launcher). Double-quote shell variable arguments. list checks integrations. models needs profileId. settings reads shared limits, permissions and roots. save_settings and profile save need expectedRevision (0 for new profiles). When the operator config sets allowedRoots, shared roots are read-only. Omit them when saving other settings. Profile concurrency null/omitted means unlimited. Pending tickets count toward both limits. New profiles start disabled. Agent executor:null opts out. inspect reads attempts, logs and requests. transcript pages before/after a sequence (50 default, max 100 or 256 KiB). Capture expires 14 days after completion and reports gaps. message needs active executionId and unique requestId. Retry identical content to recover the receipt. Check receipt with both IDs. Accepted means harness acceptance. Never automatically resend unknown deliveries. respond needs exact managed execution and request IDs from workflow_requests. retry_model replaces a needs_model selection. stop interrupts. Before reconcile with confirmStopped:true, verify jobs and stops settled and no human requests remain. Only interrupted or ended needs_human attempts qualify. Deadline retries wait for reconciliation. Spent tickets cannot reclaim. Check terminal attempts for resource cleanup.',
     { request: executorOperationSchema },
     ({ request }) =>
       client.executors.manage(
@@ -312,10 +311,11 @@ export function createMcpServer(
     usageQuerySchema.shape,
     (input) => client.runs.usage(input),
   );
-  [registerBoardTools, registerMemoryTools].forEach((r) => r(tool, client));
+  registerBoardTools(tool, client, boardTypes);
+  registerMemoryTools(tool, client);
   tool(
     'workflow_requests',
-    'Find individual Human input, managed-agent, recovery, budget, and stall requests. list filters by boardId or runId and returns oldest first, exact total and nextOffset (25 default, 100 max). Discover board IDs with read_workflow_boards list. get takes the exact request target and loads captured context, state and answer. For Human input, answer uses a stable submissionId and current expectedRevision, initially 0. Repeat identical arguments after uncertain delivery. A saved answer under a pause or hold stays open. Release an acceptance hold through external_input using holding.runId/revision, then accept the saved revision. Use get.actions to select the operation. For managed requests use manage_executors with managedExecutionId and requestId when needed. Script and permission policy approval items need a person, not manage_script. For resource or Script recovery use manage_work_resources or manage_script with the exact target. Inspect stalls in the run. For budget items use set_run_budget.',
+    'List human, managed, recovery, budget and stall requests oldest first by boardId or runId (25 default, max 100). Use read_workflow_boards for IDs. get the exact target for context and actions. Answer Human input with stable submissionId and expectedRevision (initially 0). Retry identical arguments. Paused or held answers stay open. Release acceptance holds via external_input with holding.runId/revision, then accept the saved revision. Use manage_executors for managed requests, manage_work_resources or manage_script for recovery, set_run_budget for budgets. Script and permission approvals require a person.',
     { request: workflowRequestSchema },
     ({ request }) => {
       if (request.action === 'list') {
