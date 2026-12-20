@@ -1,5 +1,19 @@
 # @type_of/interlock
 
+## 0.3.5
+
+### Patch Changes
+
+- c2659d5: The run inspector keeps agent instructions beside the run status and puts Copy assignment JSON in Step data. Pending steps now use dashed borders and clearer labels.
+- f0dd30c: On phones, choose workflow sections from one menu and tap the step count to focus and edit a step by name. Canvas tools stay clear of the saved graph in portrait and landscape.
+- 7c4d8ab: New copies of the SDLC workflow use shorter instructions for planning, implementation, review and delivery. The SDLC and Pull request watcher starters ask reviewers to focus on concrete defects and verify earlier fixes by finding ID.
+- 5567a35: On small screens, open **Menu** for workspace links and connection details. Select the count in the header to go straight to **Runs → Needs attention**.
+- 7ffa6fe: Read run details and manage harnesses without scrolling sideways on phones. Boards open on a populated stage when available and remember the selected stage and loaded pages when you return from a run.
+- fee0ea2: Open Memory settings directly from the Memory tab. Empty views now explain when you can still save notes or propose changes, and how to start a disabled automation.
+- e7138dc: Report links now preserve workflow, time window, duration basis and tag filters. Active runs keeps the workflow and tags. Recent runs and the inspector share a short run ID, and the report counts runs still active.
+- 50ce386: The run inspector asks for confirmation before retrying Scripts and Fetch writes that could repeat changes. The dialog identifies the failed step, workflow version and run ID.
+- 64fc20c: Runs Overview now shows failed and cancelled runs alongside completed runs in Recent history, with the number shown and the filtered total when they differ.
+
 ## 0.3.4
 
 ### Patch Changes
