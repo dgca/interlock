@@ -26,9 +26,9 @@ type Page = Awaited<ReturnType<typeof api.runs.summaries.query>>;
 type RunItem = Page['items'][number];
 export type BoardPreview = {
   attention?: Page;
-  completed?: Page;
+  history?: Page;
   attentionRead: WorkspaceRead;
-  completedRead: WorkspaceRead;
+  historyRead: WorkspaceRead;
 };
 
 function RunCard({
@@ -42,11 +42,18 @@ function RunCard({
 }) {
   const attention = run.attention;
   const review = runReviewLink(run, runHref, returnTo);
-  const reason = run.actor
-    ? runProjectionText(run, attentionWait(run) && attention ? '' : undefined)
-    : run.waitReason && !attention
-      ? waitReasonText[run.waitReason]
-      : undefined;
+  const terminal = ['completed', 'failed', 'cancelled'].includes(run.status);
+  const reason =
+    terminal && run.actor === 'engine'
+      ? run.stage
+      : run.actor
+        ? runProjectionText(
+            run,
+            attentionWait(run) && attention ? '' : undefined,
+          )
+        : run.waitReason && !attention
+          ? waitReasonText[run.waitReason]
+          : undefined;
   return (
     <li
       className={`run-row ${classes.runCard} ${stretched.container}`}
@@ -130,7 +137,7 @@ function BoardColumn({
   children,
 }: {
   title: string;
-  count?: number;
+  count?: number | string;
   tone: string;
   children: ReactNode;
 }) {
@@ -172,16 +179,18 @@ export function RunListBoard({
   // preview also includes terminal runs still waiting for recovery confirmation.
   const needsAttention = (run: RunItem) =>
     Boolean(run.request || run.attention);
-  const activeIds = new Set(page.items.map((run) => run.id));
+  const visibleIds = new Set(page.items.map((run) => run.id));
   const attention = [
     ...page.items.filter(needsAttention),
     ...(preview.attention?.items.filter(
-      (run) => needsAttention(run) && !activeIds.has(run.id),
+      (run) => needsAttention(run) && !visibleIds.has(run.id),
     ) ?? []),
   ];
   const running = page.items.filter((run) => !needsAttention(run));
-  const completed =
-    preview.completed?.items.filter((run) => run.status === 'completed') ?? [];
+  const { history, historyRead } = preview;
+  // Recovery runs also belong to History. Keep their actionable card in Needs attention.
+  for (const run of attention) visibleIds.add(run.id);
+  const recent = history?.items.filter((run) => !visibleIds.has(run.id)) ?? [];
   const cards = (items: RunItem[]) =>
     items.length > 0 && (
       <ul className={classes.cards} role="list">
@@ -278,27 +287,32 @@ export function RunListBoard({
         </Button>
       </BoardColumn>
       <BoardColumn
-        title="Completed runs"
-        count={preview.completed ? completed.length : undefined}
-        tone="completed"
+        title="Recent history"
+        count={
+          history &&
+          (recent.length < history.total
+            ? `${recent.length} of ${history.total}`
+            : history.total)
+        }
+        tone="history"
       >
-        {cards(completed)}
-        <WorkspaceReadWarning
-          reads={[preview.completedRead]}
-          inline
-          showDetails
-        />
-        {preview.completedRead.error ? null : !preview.completed ? (
+        {cards(recent)}
+        <WorkspaceReadWarning reads={[historyRead]} inline showDetails />
+        {historyRead.error ? null : !history ? (
           <Text size="sm" c="dimmed" role="status">
-            Loading completed preview…
+            Loading history preview…
           </Text>
-        ) : !completed.length ? (
+        ) : !recent.length && history.items.length ? (
           <Text size="sm" c="dimmed">
-            {(preview.completed.hiddenRoutineCount ?? 0) > 0
-              ? `${preview.completed.hiddenRoutineCount} ${onClearFilters ? 'matching ' : ''}completed routine ${preview.completed.hiddenRoutineCount === 1 ? 'run is' : 'runs are'} hidden.`
+            The runs in this preview already appear in other columns.
+          </Text>
+        ) : !recent.length ? (
+          <Text size="sm" c="dimmed">
+            {(history.hiddenRoutineCount ?? 0) > 0
+              ? `${history.hiddenRoutineCount} ${onClearFilters ? 'matching ' : ''}completed routine ${history.hiddenRoutineCount === 1 ? 'run is' : 'runs are'} hidden.`
               : onClearFilters
-                ? 'No completed runs match these tags.'
-                : 'No completed runs yet.'}
+                ? 'No past runs match these tags.'
+                : 'No past runs yet.'}
           </Text>
         ) : null}
         <Button variant="ghost" onClick={() => onTabChange('history')}>

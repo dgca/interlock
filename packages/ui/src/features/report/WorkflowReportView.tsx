@@ -16,7 +16,8 @@ import {
   workspacePage,
 } from '../../design-system';
 
-import { useId, useState } from 'react';
+import { useId } from 'react';
+import { useReportScope } from './useReportScope';
 
 import { RefreshCw, AlertCircle } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
@@ -34,29 +35,27 @@ import {
 } from './DashboardSummary';
 import { DashboardDurations, DashboardSpend } from './DashboardBreakdowns';
 import { DashboardRuns } from './DashboardRuns';
-import {
-  basisMetric,
-  formatMs,
-  periodLabels,
-  type TimeBasis,
-} from './reportFormat';
-
-type TimePreset = '24h' | '7d' | '30d' | 'all';
+import { basisMetric, formatMs, periodLabels } from './reportFormat';
 
 /**
  * The library Report page, or a workflow's Report tab when `workflowId` is set.
  * Both show the dashboard and the detailed report from one bounded read.
  */
 export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
-  const [timeBasis, setTimeBasis] = useState<TimeBasis>('wall');
+  const {
+    timeBasis,
+    setTimeBasis,
+    timePreset,
+    setTimePreset,
+    selectedWorkflowId,
+    setSelectedWorkflowId,
+    tags,
+    setTags,
+    returnTo,
+  } = useReportScope(workflowId);
   const metric = (value?: Parameters<typeof basisMetric>[0]) =>
     basisMetric(value, timeBasis);
 
-  const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(
-    workflowId ?? null,
-  );
-  const [timePreset, setTimePreset] = useState<TimePreset>('7d');
-  const [tags, setTags] = useState<Record<string, string>>();
   const tagFilterId = useId();
   const workflowsQuery = useQuery(
     trpc.workflows.catalog.queryOptions(undefined, { enabled: !workflowId }),
@@ -65,8 +64,18 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
     value: workflow.id,
     label: workflow.name || workflow.id,
   }));
+  if (
+    !workflowId &&
+    selectedWorkflowId &&
+    !workflowsList.some(({ value }) => value === selectedWorkflowId)
+  ) {
+    workflowsList.push({
+      value: selectedWorkflowId,
+      label: selectedWorkflowId,
+    });
+  }
   const input = {
-    workflowId: selectedWorkflowId || undefined,
+    workflowId: selectedWorkflowId,
     limit: 1000,
     ...(tags !== undefined ? { tags } : {}),
   };
@@ -112,7 +121,7 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
           placeholder="All workflows"
           clearable
           searchable
-          value={selectedWorkflowId}
+          value={selectedWorkflowId ?? null}
           onChange={setSelectedWorkflowId}
           data={workflowsList}
           className={styles.workflowFilter}
@@ -122,7 +131,7 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
       <Select
         aria-label="Duration basis"
         value={timeBasis}
-        onChange={(value) => setTimeBasis((value as TimeBasis) ?? 'wall')}
+        onChange={setTimeBasis}
         data={[
           { value: 'wall', label: 'Wall time' },
           { value: 'activeMs', label: 'Active time (excludes pauses)' },
@@ -132,7 +141,7 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
       />
       <Select
         value={timePreset}
-        onChange={(value) => setTimePreset((value as TimePreset) || '7d')}
+        onChange={setTimePreset}
         data={[
           { value: '24h', label: 'Past 24 hours' },
           { value: '7d', label: 'Past 7 days' },
@@ -212,7 +221,8 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
               )}
               <DashboardLimitNotice dashboard={dashboard} limit={input.limit} />
               <DashboardRuns
-                workflowId={selectedWorkflowId ?? undefined}
+                workflowId={selectedWorkflowId}
+                returnTo={returnTo}
                 tags={tags}
               />
             </Stack>
@@ -518,7 +528,10 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
               </section>
 
               {report.approvals && report.approvals.byRun.length > 0 && (
-                <ReportApprovals approvals={report.approvals} />
+                <ReportApprovals
+                  approvals={report.approvals}
+                  returnTo={returnTo}
+                />
               )}
             </Stack>
           )}

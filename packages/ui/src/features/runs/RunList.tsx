@@ -171,11 +171,10 @@ export function RunList({
       { enabled: selectedMode === 'overview' },
     ),
   );
-  const completed = useQuery(
+  const history = useQuery(
     trpc.runs.summaries.queryOptions(
       {
         tab: 'history',
-        status: 'completed',
         workflowId,
         tags: selectedTags,
         includeRoutine,
@@ -204,17 +203,13 @@ export function RunList({
   const filtered = Object.keys(selectedTags ?? {}).length > 0;
   const preview: BoardPreview = {
     attention: attention.data,
-    completed: completed.data,
+    history: history.data,
     attentionRead: workspaceRead(
       'attention preview',
       attention,
       tagFilterTrigger,
     ),
-    completedRead: workspaceRead(
-      'completed preview',
-      completed,
-      tagFilterTrigger,
-    ),
+    historyRead: workspaceRead('history preview', history, tagFilterTrigger),
   };
   const historyActions = act ? (
     <Menu

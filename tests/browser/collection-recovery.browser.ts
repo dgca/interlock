@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { blankDefinition, nodeSchema } from '@interlock/core';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -351,14 +352,79 @@ it('returns keyboard focus to Filter by tags after a Runs retry or filter reset'
   }
 });
 
+const procedure = (url: URL, name: string) =>
+  url.pathname.startsWith('/trpc/') &&
+  url.pathname.slice('/trpc/'.length).split(',').includes(name);
+
+it('requires a fresh inspection and confirmation after losing a retry response', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  let posts = 0;
+  const service = createServer((_, response) => {
+    posts++;
+    response.setHeader('Content-Type', 'application/json');
+    response.end('invalid');
+  });
+  try {
+    await manualRefreshOnly(page);
+    await new Promise<void>((resolve) =>
+      service.listen(0, '127.0.0.1', resolve),
+    );
+    const addr = service.address();
+    if (!addr || typeof addr === 'string') throw Error('No listener');
+    const definition = blankDefinition();
+    definition.nodes[1] = nodeSchema.parse({
+      id: definition.nodes[1].id,
+      label: 'Post update',
+      kind: 'fetch',
+      method: 'POST',
+      url: `http://127.0.0.1:${addr.port}/update`,
+    });
+    const workflow = app.engine.create('Retry fixture', '', definition);
+    app.engine.publish(workflow.id);
+    const id = app.engine.start(workflow.id, {}).run.id;
+    await expect.poll(() => app.engine.run(id).status).toBe('failed');
+    await page.goto(app.url + paths.run(id));
+    const trigger = page.getByRole('button', { name: 'Retry failed step…' });
+    const submit = page.getByRole('button', { name: 'Retry step' });
+    await trigger.click();
+    await page.route(
+      (url) => procedure(url, 'runs.retry'),
+      async (route) => {
+        await route.fetch();
+        await route.abort();
+      },
+    );
+    await page.route(
+      (url) => procedure(url, 'runs.get'),
+      (route) => route.abort(),
+      { times: 1 },
+    );
+    await submit.click();
+    await page.getByText(/The retry may have started/).waitFor();
+    const refresh = page.getByRole('button', { name: 'Retry run details' });
+    await refresh.waitFor();
+    expect(await trigger.count()).toBe(0);
+    expect(await submit.count()).toBe(0);
+    await expect.poll(() => posts).toBe(2);
+    await expect.poll(() => app.engine.run(id).status).toBe('failed');
+    await refresh.click();
+    await trigger.click();
+    await submit.waitFor();
+    expect(posts).toBe(2);
+  } finally {
+    service.close();
+    await page.close();
+    await app.close();
+  }
+});
+
 it('refreshes the exact inspector read after an event arrives while it is pending', async () => {
   const app = await openBrowserApp();
   const page = await browser.newPage({ viewport: { width: 900, height: 900 } });
   page.setDefaultTimeout(5000);
   const initial = heldRead();
-  const procedure = (url: URL, name: string) =>
-    url.pathname.startsWith('/trpc/') &&
-    url.pathname.slice('/trpc/'.length).split(',').includes(name);
   let inspectorReads = 0;
   let inspectorReadFailed = false;
   try {

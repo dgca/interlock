@@ -25,7 +25,7 @@ vi.mock('../packages/ui/src/lib/api', async () => {
               items: page.items.map((item) => ({
                 ...item,
                 attention: undefined,
-                actor: undefined,
+                actor: 'engine',
                 waiting: undefined,
               })),
               scheduleAttentionCount: 0,
@@ -238,4 +238,35 @@ it('hides completed routine runs in global Runs with a Show routine toggle, and 
   expect(overviewContainer.textContent).toContain(
     '1 matching completed routine run is hidden.',
   );
+
+  for (let i = 0; i < 42; i++) {
+    activeEngine.store.put('runs', {
+      ...taggedRun,
+      id: `poll-${i}`,
+      status: i % 2 === 0 ? 'failed' : 'cancelled',
+    });
+  }
+  const mixed = mount(
+    h(RunList, {
+      tab: 'history',
+      mode: 'overview',
+      tags: { source: 'poll' },
+      offset: 0,
+      onTabChange: () => {},
+      onOffsetChange: () => {},
+    }),
+  );
+  await flush();
+  expect(mixed.textContent).toContain('6 of 42');
+  expect(mixed.textContent).not.toContain('Engine');
+  expect(mixed.textContent).toContain('failed');
+  expect(mixed.textContent).toContain('cancelled');
+  expect(mixed.querySelectorAll('.run-row')).toHaveLength(6);
+  act(() =>
+    [...mixed.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Show routine (1)')!
+      .click(),
+  );
+  await flush();
+  expect(mixed.textContent).toContain('6 of 43');
 });
