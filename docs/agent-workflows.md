@@ -159,9 +159,27 @@ For consumers upgrading from 0.1, see [MCP response defaults in 0.2](upgrading.m
 
 ## Discover workflows and read results
 
-MCP `list_workflows` returns compact summaries by default, with `id`, `name`, `description`, `ownerWorkflowId`, `archived`, `latestVersion`, `draftRevision`, `createdAt`, `updatedAt`, and `draftMatchesLatest`. Node definitions, prompts, and contracts are omitted. Use `get_workflow` to read one complete draft or `list_workflows` with `includeDraft: true` for the previous full listing. Owner and archive filters apply to both shapes. Shared HTTP API `workflows.list` and CLI `interlock workflows` retain full drafts. Full records for workflows in folders include a local `folderId`. Manage folders in the Workflows UI. The browser editor loads the selected draft by ID.
+MCP `list_workflows` returns compact summaries by default, with `id`, `name`, `description`, `ownerWorkflowId`, `archived`, `latestVersion`, `draftRevision`, `createdAt`, `updatedAt`, and `draftMatchesLatest`. Node definitions, prompts, and contracts are omitted. Use `get_workflow` to read one complete draft or `list_workflows` with `includeDraft: true` for the previous full listing. Owner, archive and folder filters apply to both shapes. Shared HTTP API `workflows.list` and CLI `interlock workflows` retain full drafts. Both compact and full records include a local `folderId` for workflows in folders. The browser editor loads the selected draft by ID.
 
 Successful MCP tools return `structuredContent` alongside the existing JSON text. Object results such as `get_workflow`, `export_workflow`, and `get_run` appear directly in `structuredContent`. Array results such as `list_workflows`, `list_prompts`, and `list_work` use `structuredContent.items`; scalar or null results use `structuredContent.value`. These values match the parsed JSON text. Error responses retain `isError` and their text message without success data. No output wrapper changes the JSON text payload.
+
+## Organize workflows with MCP
+
+Call `list_workflows` with `{"source":"folders"}` to find folder IDs and names, including empty folders. Use `{"folderId":"<id>"}` to list one folder or `{"folderId":null}` to list the library root. Both exclude children. Omit the filter for the entire library. Set `includeArchived:false` to hide archived workflows.
+
+The `author` and `all` profiles provide `manage_workflow_folders`. The `operate` profile can list folders and filter workflows.
+
+| Operation    | Arguments to `manage_workflow_folders`                                      |
+| ------------ | --------------------------------------------------------------------------- |
+| Create       | `{"request":{"action":"create","name":"Shared steps"}}`                     |
+| Rename       | `{"request":{"action":"rename","folderId":"<id>","name":"Reviews"}}`        |
+| Move         | `{"request":{"action":"move","workflowId":"<workflow>","folderId":"<id>"}}` |
+| Move to root | `{"request":{"action":"move","workflowId":"<workflow>","folderId":null}}`   |
+| Remove       | `{"request":{"action":"remove","folderId":"<id>"}}`                         |
+
+Create and rename return `id` and `name`. Names must be unique ignoring case and have 1–60 characters after trimming. Moving returns the workflow and destination IDs. Removing a folder returns its ID and `removed:true`, and moves its contents to the root, including archived workflows.
+
+Pass `folderId` to `create_workflow` to create a library workflow directly in a folder. A child belongs to its owner. To release it, call `preview_workflow_ownership` with `ownerWorkflowId:null` and inspect `release` for pinned versions, inherited executor and affected automation count. Use `set_workflow_owner` with the same workflow ID, `ownerWorkflowId:null`, the expected current owner in `expectedOwnerWorkflowId`, and an optional destination `folderId`. A missing folder or changed owner leaves the child untouched.
 
 ## Inspect draft publication state
 
@@ -538,7 +556,7 @@ If the preview permits the move, call `set_workflow_owner` with the same target/
 }
 ```
 
-The mutation rechecks the expected owner and current reference rules inside one transaction. Stale ownership or new blockers reject without changes; preview again before retrying. The response contains `applied` and the workflow record. Effective moves update `ownerWorkflowId` and `updatedAt`. Adoption removes any folder assignment. Releasing through MCP places the workflow directly in Workflows. A no-op preserves the timestamp and folder. IDs, drafts, revisions, version numbers, cleanup identities, run history, work, events, and execution ancestry are preserved. Ownership changes do not publish or execute workflows. Releasing a child ends caller harness inheritance and removes it from the old owner’s child-scoped event triggers.
+The mutation rechecks the expected owner and current reference rules inside one transaction. Stale ownership or new blockers reject without changes; preview again before retrying. The response contains `applied` and the workflow record. Effective moves update `ownerWorkflowId` and `updatedAt`. Adoption removes any folder assignment. Release defaults to the library root. Only release accepts a destination `folderId`. A no-op preserves the timestamp and folder. IDs, drafts, revisions, version numbers, cleanup identities, run history, work, events, and execution ancestry are preserved. Ownership changes do not publish or execute workflows. Releasing a child ends caller harness inheritance and removes it from the old owner’s child-scoped event triggers.
 
 Remove foreign current references through draft editing and publication. Historical references remain blockers until the person explicitly selects obsolete caller versions for [version cleanup](version-cleanup.md), including its history-loss acknowledgment. Ownership changes never delete or rewrite those callers. Restoring a deleted foreign caller after adoption fails the usual ownership checks, even when its definition is original.
 

@@ -77,6 +77,23 @@ it('organizes active and archived workflows without changing their drafts or por
   expect(store.workflows()).toHaveLength(2);
 });
 
+it('reads only matching workflows and their latest publications when listing a folder', async () => {
+  const { id: folderId } = await api.createFolder({ name: 'Shared' });
+  const selected = await api.create({ name: 'Selected', folderId });
+  engine.publish(selected.id);
+  const unrelated = engine.create('Unrelated');
+  for (let i = 0; i < 30; i++) engine.publish(unrelated.id);
+  const archived = await api.create({ name: 'Archived', folderId });
+  engine.update(archived.id, { archived: true });
+  const list = vi.spyOn(store, 'list');
+  const version = vi.spyOn(store, 'getVersion');
+  expect(await api.list({ folderId, includeArchived: false })).toEqual([
+    expect.objectContaining({ id: selected.id, folderId }),
+  ]);
+  expect(list).not.toHaveBeenCalledWith('workflows');
+  expect(version.mock.calls).toEqual([[selected.id, 1]]);
+});
+
 it('keeps a clone beside its source in the library', async () => {
   const folder = await api.createFolder({ name: 'Reviews' });
   const source = await api.create({ name: 'Review', folderId: folder.id });

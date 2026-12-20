@@ -4,6 +4,7 @@ import {
   type PromptCatalogEntry,
   type WorkflowCatalogEntry,
   type WorkflowCatalogQuery,
+  type Workflow,
   type WorkflowDefinition,
 } from '@interlock/core';
 
@@ -16,6 +17,23 @@ function draftMatchesLatest(draft?: string | null, published?: string | null) {
       JSON.parse(published) as WorkflowDefinition,
     )
   );
+}
+
+export function workflows(db: DatabaseSync, folderId?: string | null) {
+  // Children have no folder but belong to their owner, not the library root.
+  const scope =
+    folderId === undefined
+      ? ''
+      : `AND json_extract(value, '$.ownerWorkflowId') IS NULL
+     AND json_extract(value, '$.folderId') IS ?`;
+  const query = db.prepare(
+    `SELECT value FROM documents WHERE collection = 'workflows' ${scope} ORDER BY rowid`,
+  );
+  const rows = folderId === undefined ? query.all() : query.all(folderId);
+  return rows.map((row) => {
+    const workflow = JSON.parse(row.value as string) as Workflow;
+    return { ...workflow, ownerWorkflowId: workflow.ownerWorkflowId ?? null };
+  });
 }
 
 export function workflowCatalog(db: DatabaseSync, query: WorkflowCatalogQuery) {

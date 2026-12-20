@@ -27,7 +27,7 @@ If you opened a direct link, Back takes you to **Workflows**. Choose **Workflows
 
 Choose **New folder** beside **Browse**. Open it and choose **New workflow** to create a workflow there. To file an existing workflow, open its actions, choose **Move to** and select a folder. Select **Workflows** to move it out of a folder.
 
-Use the folder menu to rename or remove a folder. Removing a folder returns its workflows to **Workflows**. Moving a workflow leaves its children, version pins and run history intact. Folders have one level and are local to the library.
+Use the folder menu to rename or remove a folder. Removing a folder returns its workflows to **Workflows**. Moving a workflow leaves its children, version pins and run history intact. Folders have one level and are local to the library. Agents can also [manage folders through MCP](https://github.com/dgca/interlock/blob/main/docs/agent-workflows.md#organize-workflows-with-mcp).
 
 ## Check dependencies
 

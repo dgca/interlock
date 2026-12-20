@@ -157,6 +157,10 @@ it('serves bounded tool profiles over MCP without changing the default tool set'
         ),
         profile,
       ).toEqual([]);
+    expect(names.author).toContain('manage_workflow_folders');
+    expect(names.operate).toContain('list_workflows');
+    expect(names.operate).not.toContain('manage_workflow_folders');
+    expect(names.execute).not.toContain('manage_workflow_folders');
     // The stdio bridge serves the same profiles.
     for (const profile of [undefined, 'execute'])
       expect(

@@ -8,6 +8,7 @@ import {
   type WorkflowDefinition,
 } from '@interlock/core';
 import type { Store } from '@interlock/storage';
+import { assignFolder } from './workflowLibrary.js';
 
 /** Ownership metadata changes leave definition and execution identities intact. */
 export class Ownership {
@@ -105,6 +106,13 @@ export class Ownership {
         throw new InterlockError(
           'Workflow ownership changed. Read get_workflow or preview ownership again before moving it.',
         );
+      if (
+        parsed.folderId !== undefined &&
+        (parsed.ownerWorkflowId !== null || !target.ownerWorkflowId)
+      )
+        throw new InterlockError(
+          'A destination folder requires releasing a child workflow.',
+        );
       const preview = this.preview({
         id: parsed.id,
         ownerWorkflowId: parsed.ownerWorkflowId,
@@ -120,7 +128,9 @@ export class Ownership {
         updatedAt: new Date().toISOString(),
       };
       if (parsed.ownerWorkflowId) delete workflow.folderId;
-      this.store.put('workflows', workflow);
+      if (parsed.folderId !== undefined)
+        assignFolder(this.store, workflow, parsed.folderId);
+      else this.store.put('workflows', workflow);
       return { applied: true, workflow };
     });
   }

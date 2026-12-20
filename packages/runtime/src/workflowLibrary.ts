@@ -92,13 +92,11 @@ export class WorkflowLibrary {
     expectedOwnerWorkflowId: string,
     folderId: string | null,
   ) {
-    this.store.transaction(() => {
-      const { workflow } = this.ownership.set({
-        id,
-        expectedOwnerWorkflowId,
-        ownerWorkflowId: null,
-      });
-      if (folderId !== null) assignFolder(this.store, workflow, folderId);
+    this.ownership.set({
+      id,
+      expectedOwnerWorkflowId,
+      ownerWorkflowId: null,
+      folderId: folderId ?? undefined,
     });
   }
 

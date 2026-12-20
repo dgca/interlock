@@ -69,7 +69,6 @@ import type {
   RunSummaryQuery,
   RunAncestry,
   WorkRequest,
-  Workflow,
   WorkflowVersion,
   RunEvent,
   SavedPrompt,
@@ -470,11 +469,8 @@ export class Store {
     this.recordDeletedVersion(value);
     this.remove('versions', `${value.workflowId}:${value.version}`);
   }
-  workflows() {
-    return this.list<Workflow>('workflows').map((w) => ({
-      ...w,
-      ownerWorkflowId: w.ownerWorkflowId ?? null,
-    }));
+  workflows(folderId?: string | null) {
+    return catalogs.workflows(this.db, folderId);
   }
   workflowCatalog(query: WorkflowCatalogQuery = {}) {
     return catalogs.workflowCatalog(this.db, query);

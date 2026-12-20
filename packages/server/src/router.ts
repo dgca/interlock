@@ -57,7 +57,6 @@ import {
   promptReadSchema,
   versionSelectionSchema,
   versionDeletionSchema,
-  ownershipPreviewSchema,
   ownershipChangeSchema,
   createSuiteSchema,
   updateSuiteSchema,
@@ -484,29 +483,6 @@ export const appRouter = t.router({
           publishedBy: ctx.principal?.name,
         }),
       ),
-    list: p
-      .input(
-        z
-          .object({
-            ownerWorkflowId: z.string().nullable().optional(),
-            includeArchived: z.boolean().optional(),
-          })
-          .optional(),
-      )
-      .query(({ ctx, input }) =>
-        ctx.engine.store
-          .workflows()
-          .filter(
-            (w) =>
-              (input?.ownerWorkflowId === undefined ||
-                (w.ownerWorkflowId ?? null) === input.ownerWorkflowId) &&
-              (input?.includeArchived !== false ||
-                (!w.archived &&
-                  (!w.ownerWorkflowId ||
-                    !ctx.engine.workflow(w.ownerWorkflowId).archived))),
-          )
-          .map((workflow) => ctx.engine.describeWorkflow(workflow)),
-      ),
     catalog: p
       .input(workflowCatalogQuerySchema.optional())
       .query(({ ctx, input }) => ctx.engine.store.workflowCatalog(input)),
@@ -544,9 +520,6 @@ export const appRouter = t.router({
       .mutation(({ ctx, input }) =>
         ctx.engine.describeWorkflow(createWorkflow(ctx, input)),
       ),
-    previewOwnership: p
-      .input(ownershipPreviewSchema)
-      .query(({ ctx, input }) => ctx.engine.ownership.preview(input)),
     setOwner: p.input(ownershipChangeSchema).mutation(({ ctx, input }) => {
       const result = ctx.engine.ownership.set(input);
       return {
