@@ -715,8 +715,8 @@ it.each(['/report?workflow=w1', '/workflows/w1?view=report&workflow=other'])(
       source +
       '&period=24h&basis=pausedMs&tags=' +
       encodeURIComponent(JSON.stringify(tags));
-    activeRuns = ['abcdefgh-1', '87654321-2'].map((id) =>
-      activeRun('Release', 1, { id, waiting: wait('hold', 1) }),
+    activeRuns = ['abcdefgh-1', '87654321-2'].map((id, index) =>
+      activeRun('Release', index + 1, { id, waiting: wait('hold', index + 1) }),
     );
     const data = report(2);
     data.approvals = {
@@ -748,7 +748,7 @@ it.each(['/report?workflow=w1', '/workflows/w1?view=report&workflow=other'])(
       'section[aria-labelledby="attention-title"] li a',
     );
     expect([...pending].map((link) => link.textContent)).toEqual(
-      [...recent].map((link) => link.textContent),
+      [...recent].reverse().map((link) => link.textContent),
     );
     expect(links).toHaveLength(5);
     for (const link of links) {
