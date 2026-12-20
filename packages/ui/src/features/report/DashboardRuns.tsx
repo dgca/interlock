@@ -1,4 +1,4 @@
-import { Link, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import {
   Anchor,
   Group,
@@ -60,14 +60,6 @@ function blockedEntry(run: RunRow): Pending | null {
   return null;
 }
 
-/** Workflow-scoped lists name runs by task title or short ID; library lists fall back to the workflow. */
-function runName(run: RunRow, workflowId?: string) {
-  if (run.title) return run.title;
-  return workflowId
-    ? `Run ${run.id.slice(0, 8)}`
-    : run.workflowName || run.workflowId;
-}
-
 function ListSkeleton() {
   return (
     <LoadingSkeleton label="Loading runs…">
@@ -84,12 +76,12 @@ function ListSkeleton() {
 export function DashboardRuns({
   workflowId,
   tags,
+  returnTo,
 }: {
+  returnTo: string;
   workflowId?: string;
   tags?: Record<string, string>;
 }) {
-  const location = useLocation();
-  const returnTo = location.pathname + location.search;
   const scope = { workflowId, tags };
   const attention = useQuery(
     trpc.runs.summaries.queryOptions({
@@ -145,13 +137,21 @@ export function DashboardRuns({
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
     .slice(0, shownRecent);
   const runsHref = workflowId
-    ? paths.workflowRuns(workflowId, 'active')
-    : paths.runs('active');
+    ? paths.workflowRuns(workflowId, 'active', 0, tags)
+    : paths.runs('active', 0, tags);
   const runHref = (run: RunRow) =>
     paths.run(run.id, {
       returnTo,
       executionId: run.attention?.target.executionId,
     });
+  const runLink = (run: RunRow) => (
+    <Anchor component={Link} to={runHref(run)} fw={500}>
+      {run.title || (!workflowId && run.workflowName) || 'Run'}{' '}
+      <Text span size="xs" c="dimmed">
+        · <code title={run.id}>{run.id.slice(0, 8)}</code>
+      </Text>
+    </Anchor>
+  );
   return (
     <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
       <section className={workspacePage.card} aria-labelledby="attention-title">
@@ -183,9 +183,7 @@ export function DashboardRuns({
               {pending.slice(0, shownAttention).map(({ run, label, since }) => (
                 <li key={run.id} className={styles.row}>
                   <div className={styles.rowMain}>
-                    <Anchor component={Link} to={runHref(run)} fw={500}>
-                      {runName(run, workflowId)}
-                    </Anchor>
+                    {runLink(run)}
                     <Text size="xs" c="dimmed">
                       {label}
                       {!workflowId && run.workflowName && run.title
@@ -233,9 +231,7 @@ export function DashboardRuns({
                     <StatusBadge status={runDisplayStatus(run)} />
                   </span>
                   <div className={styles.rowMain}>
-                    <Anchor component={Link} to={runHref(run)} fw={500}>
-                      {runName(run, workflowId)}
-                    </Anchor>
+                    {runLink(run)}
                     <Text
                       size="xs"
                       c="dimmed"

@@ -112,6 +112,8 @@ export function DashboardSummary({
   const sampledChange: typeof change = (...args) =>
     limited ? undefined : change(...args);
   const median = basisMetric(report.summary.durationMs, basis)?.median;
+  const { runs, completed, failed, cancelled } = counts.current;
+  const finished = completed + failed + cancelled;
   const rate = successRate({
     completedRuns: counts.current.completed,
     failedRuns: counts.current.failed,
@@ -151,7 +153,11 @@ export function DashboardSummary({
         value={counts.current.runs}
         change={change(counts.current.runs, counts.previous?.runs, String)}
         comparedWith={comparedWith}
-        detail={`${counts.current.completed} completed · ${counts.current.failed} failed · ${counts.current.cancelled} cancelled`}
+        detail={
+          finished
+            ? `${runs - finished} active · ${completed} completed · ${failed} failed · ${cancelled} cancelled`
+            : `${runs} active · 0 finished`
+        }
         trend={bars(
           (bucket) => bucket.runs,
           (value) => `${value ?? 0} runs`,
@@ -174,7 +180,11 @@ export function DashboardSummary({
           'points',
         )}
         comparedWith={comparedWith}
-        detail="Completed of completed and failed runs"
+        detail={
+          rate === null
+            ? 'No completed or failed runs'
+            : 'Completed of completed and failed runs'
+        }
       />
       <MetricCard
         label="Median run duration"
