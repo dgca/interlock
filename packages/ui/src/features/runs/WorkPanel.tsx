@@ -16,7 +16,6 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { Copy } from 'lucide-react';
 
 import { api, errorMessage } from '../../lib/api';
 import type { WorkRequest } from '@interlock/core';
@@ -46,14 +45,6 @@ export function WorkPanel({
       ? stored
       : undefined;
   const [stopped, setStopped] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const copyAssignment = () => {
-    setCopied(false);
-    void navigator.clipboard
-      .writeText(JSON.stringify(work, null, 2))
-      .then(() => setCopied(true))
-      .catch((e) => setError(errorMessage(e)));
-  };
   const hasManagedExecution =
     !!work.executor && !!work.managedExecution?.executionId;
   const managedRecovery = ['interrupted', 'needs_model'].includes(
@@ -63,7 +54,6 @@ export function WorkPanel({
     work.resourceReservations?.filter((r) => r.state === 'uncertain') ?? [];
   useEffect(() => {
     setStopped(false);
-    setCopied(false);
   }, [work.id, work.attempt]);
   const [entered, setEntered] = useState<{ attempt: number; value: string }>(),
     [error, setError] = useState(''),
@@ -94,15 +84,17 @@ export function WorkPanel({
       setBusy(false);
     }
   };
+  const manualEligible =
+    work.status === 'available' &&
+    !work.budgetBlocked &&
+    !work.resourceBlocked &&
+    work.context.mode === 'current' &&
+    !work.context.continuityGroup &&
+    !work.context.tools.length &&
+    !work.context.skills.length;
   const assignmentDetails = (
     <details>
       <summary>Prompt and context</summary>
-      {work.executor && (
-        <Button onClick={copyAssignment}>
-          <Copy />
-          {copied ? 'Assignment copied' : 'Copy assignment'}
-        </Button>
-      )}
       {work.executionInstructions && (
         <p className="assignment-prompt">{work.executionInstructions}</p>
       )}
@@ -141,7 +133,9 @@ export function WorkPanel({
                   : (work.managedExecution?.reason ??
                     (work.executor
                       ? 'Queued for automatic execution.'
-                      : 'Waiting for an agent to pick up this assignment.'))
+                      : manualEligible
+                        ? 'An agent can claim this step, or you can claim it and submit the result yourself.'
+                        : 'An agent can claim this step.'))
             : work.status === 'held'
               ? 'Held for an external blocker. Resume explicitly, then obtain a fresh claim.'
               : work.status === 'claimed'
@@ -288,35 +282,23 @@ export function WorkPanel({
             Resume assignment
           </Button>
         )}
-        {!work.executor && (
-          <Button onClick={copyAssignment}>
-            <Copy />
-            {copied ? 'Assignment copied' : 'Copy assignment'}
+        {manualEligible && (
+          <Button
+            disabled={busy || !!work.pauseBlocked}
+            onClick={() =>
+              void perform(async () => {
+                const claimed = await api.work.claim.mutate({
+                  workId: work.id,
+                  workerId: 'manual-ui',
+                });
+                focusResult.current = true;
+                manualClaims.remember(claimed);
+              })
+            }
+          >
+            Claim for manual completion
           </Button>
         )}
-        {work.status === 'available' &&
-          !work.budgetBlocked &&
-          !work.resourceBlocked &&
-          work.context.mode === 'current' &&
-          !work.context.continuityGroup &&
-          !work.context.tools.length &&
-          !work.context.skills.length && (
-            <Button
-              disabled={busy || !!work.pauseBlocked}
-              onClick={() =>
-                void perform(async () => {
-                  const claimed = await api.work.claim.mutate({
-                    workId: work.id,
-                    workerId: 'manual-ui',
-                  });
-                  focusResult.current = true;
-                  manualClaims.remember(claimed);
-                })
-              }
-            >
-              Claim for manual completion
-            </Button>
-          )}
       </div>
       {!hasManagedExecution && assignmentDetails}
       {work.context.continuityGroup && (

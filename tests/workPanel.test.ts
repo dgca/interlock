@@ -107,6 +107,8 @@ afterEach(async () => {
 });
 
 it('claims and submits without writing credentials or assignments to web storage', async () => {
+  expect(container.textContent).toContain('submit the result yourself');
+  expect(container.textContent).not.toContain('Copy assignment');
   const write = vi.spyOn(Storage.prototype, 'setItem');
   await click('Claim for manual completion');
   expect(container.textContent).toContain('Submit result');
@@ -199,6 +201,7 @@ it('explains a budget block and hides manual claiming until the gate clears', as
   work = engine.inspect(work.runId).work[0];
   await render();
   expect(container.textContent).toContain('Budget blocked');
+  expect(container.textContent).not.toContain('submit the result yourself');
   expect(container.textContent).not.toContain('Claim for manual completion');
   expect(rpc.claim).not.toHaveBeenCalled();
   engine.budgets.set({ runId: work.runId, expectedRevision: 1, budget: null });

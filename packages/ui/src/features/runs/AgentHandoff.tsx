@@ -1,8 +1,9 @@
-import { Alert, Group, Button } from '../../design-system';
+import { Text, Group, Button, ActionError } from '../../design-system';
 
 import { useState } from 'react';
-import { Bot, Copy } from 'lucide-react';
+import { Copy } from 'lucide-react';
 
+import styles from './RunInspector.module.css';
 import { errorMessage } from '../../lib/api';
 import { trpc, useQueryClient } from '../../lib/query';
 
@@ -45,30 +46,27 @@ export function AgentHandoff({
     }
   };
   return (
-    <Alert
-      icon={<Bot size={18} />}
-      title="Waiting for an agent"
-      color="blue"
-      role="status"
-    >
-      <p>
-        Interlock has prepared an assignment. Ask your connected agent to
-        continue this run.
-        {onConnect &&
-          ' Connecting an agent does not automatically pick up work.'}
-      </p>
+    <Group className={styles.handoff} justify="space-between" gap="sm">
+      <Text size="sm" c="dimmed" className={styles.handoffMessage}>
+        Paste these instructions into your connected agent to continue this run
+        and its child assignments.
+        {onConnect && ' Connecting alone won’t start work.'}
+      </Text>
       <Group gap="xs">
-        <Button onClick={() => void copy()}>
-          <Copy />
+        {onConnect && (
+          <Button variant="ghost" onClick={onConnect}>
+            Connect an agent
+          </Button>
+        )}
+        <Button
+          variant="primary"
+          leftSection={<Copy size={16} />}
+          onClick={() => void copy()}
+        >
           {copied ? 'Instructions copied' : 'Copy instructions for agent'}
         </Button>
-        {onConnect && <Button onClick={onConnect}>Connect an agent</Button>}
       </Group>
-      {error && (
-        <p role="alert" className="error-text">
-          {error}
-        </p>
-      )}
-    </Alert>
+      <ActionError message={error} />
+    </Group>
   );
 }
