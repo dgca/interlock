@@ -54,6 +54,7 @@ import { runProgress, statusLabels } from './runProgress';
 import { ExecutionProposals } from '../proposals/ExecutionProposals';
 import { detachedBoundary } from './runScope';
 import { AgentHandoff } from './AgentHandoff';
+import { StepData } from './StepData';
 import { WorkPanel } from './WorkPanel';
 import { manualClaims } from './manualClaims';
 import styles from './RunInspector.module.css';
@@ -546,39 +547,11 @@ export function RunInspector({
   );
   const kindLabel = kind[0].toUpperCase() + kind.slice(1);
   const stepTitle = execution?.label ?? node?.label ?? 'Workflow input';
-  const stepData = (execution || !nodeId) && (
-    <details
-      className={styles.stepData}
-      open={selectedWork.some((w) => w.executor) ? undefined : true}
-    >
-      <summary>Step data</summary>
-      <div className={styles.dataContainer}>
-        {(execution || !nodeId) && (
-          <JsonEditor
-            label="Input"
-            rows={5}
-            value={execution ? execution.input : run.input}
-          />
-        )}
-        {execution?.result !== undefined && (
-          <JsonEditor
-            rows={5}
-            label="Accepted result"
-            value={execution.result}
-          />
-        )}
-        {execution?.output !== undefined && (
-          <JsonEditor
-            label={
-              execution.result !== undefined ? 'Forwarded output' : 'Output'
-            }
-            rows={5}
-            value={execution.output}
-          />
-        )}
-      </div>
-    </details>
-  );
+  const hasHandoff =
+    ['queued', 'running', 'waiting'].includes(run.status) &&
+    data.availableWork.some(
+      (w) => !w.executor && !detachedBoundary(w.runId, run.id, runIndex),
+    );
   const hasWorkflowResult =
     (run.status === 'completed' ||
       (run.status === 'failed' && run.output !== undefined)) &&
@@ -731,7 +704,11 @@ export function RunInspector({
       )}
       <PauseBanner workflowId={run.workflowId} run />
       <div className={styles.liveSummary} role="status" aria-live="polite">
-        <strong>{summaryTitle}</strong>
+        <strong>
+          {hasHandoff && summaryTitle === 'Waiting'
+            ? 'Waiting for an agent'
+            : summaryTitle}
+        </strong>
         {run.chain && data.chain && (
           <span>
             Chain run {run.chain.index} · {data.chain.maxRuns} run limit
@@ -815,6 +792,9 @@ export function RunInspector({
           </div>
         )}
         {hasWorkflowResult && <a href="#workflow-result">View result</a>}
+        {hasHandoff && (
+          <AgentHandoff key={run.id} runId={run.id} onConnect={onConnect} />
+        )}
       </div>
       {error && (
         <Group align="center">
@@ -864,14 +844,6 @@ export function RunInspector({
           </div>
         </div>
       )}
-      {['queued', 'running', 'waiting'].includes(run.status) &&
-        data.availableWork.some(
-          (w) => !w.executor && !detachedBoundary(w.runId, run.id, runIndex),
-        ) && (
-          <div className={styles.handoff}>
-            <AgentHandoff key={run.id} runId={run.id} onConnect={onConnect} />
-          </div>
-        )}
       <div className={styles.body}>
         <aside
           ref={detailRef}
@@ -917,7 +889,13 @@ export function RunInspector({
                 <WorkPanel
                   key={w.id}
                   work={w}
-                  details={stepData}
+                  details={
+                    <StepData
+                      execution={execution}
+                      input={run.input}
+                      assignments={[w]}
+                    />
+                  }
                   onRefresh={refresh}
                   draft={resultDrafts.current.get(key)}
                   onDraftChange={(value) => {
@@ -1225,9 +1203,13 @@ export function RunInspector({
                 </div>
               </section>
             )}
-            {!selectedWork.some(
-              (w) => w.executor && w.managedExecution?.executionId,
-            ) && stepData}
+            {!managedSelection && (execution || !nodeId) && (
+              <StepData
+                execution={execution}
+                input={run.input}
+                assignments={selectedWork}
+              />
+            )}
           </div>
         </aside>
         <section className={styles.overview}>

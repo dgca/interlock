@@ -240,8 +240,10 @@
 }
 
 .handoff {
-  padding: 16px var(--workspace-padding);
-  border-bottom: 1px solid var(--border);
+  width: 100%;
+}
+.handoffMessage {
+  flex: 1 1 360px;
 }
 .independent {
   padding: 12px var(--workspace-padding);
@@ -251,9 +253,6 @@
 .independent p {
   margin: 0 0 8px;
   color: var(--muted);
-}
-.handoff p {
-  margin: 0 0 12px;
 }
 
 .liveSummary {
@@ -268,7 +267,7 @@
 .liveSummary strong {
   font-size: 15px;
 }
-.liveSummary span {
+.liveSummary > span {
   font-size: 12px;
   color: var(--muted);
 }
@@ -366,7 +365,6 @@
     height: 100%;
   }
   .liveSummary,
-  .handoff,
   .independent,
   .tags {
     padding-inline: 16px;
