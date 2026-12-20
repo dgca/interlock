@@ -75,7 +75,7 @@ export type CanvasNode = Node<{
   /** The step runs only through tool calls, so its route ports are hidden. */
   toolTarget?: boolean;
 }>;
-const icons = {
+export const nodeIcons = {
   entry: ArrowUpFromLine,
   exit: ArrowDownToLine,
   agent: Bot,
@@ -220,7 +220,7 @@ function routedPort(node: WorkflowNode, port: string) {
 }
 function FlowNodeBody({ data, selected }: NodeProps<CanvasNode>) {
   const n = data.node,
-    Icon = icons[n.kind];
+    Icon = nodeIcons[n.kind];
   const updateNodeInternals = useUpdateNodeInternals();
   const targets = useContext(ConnectionPorts);
   const lanes = data.parallelLanes ?? [];

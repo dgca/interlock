@@ -92,10 +92,14 @@ For example, suppose v3 has one review step, the saved draft has two and you jus
 
 ## Edit faster
 
+On a phone, tap a step and choose **Edit step**. For small or overlapping steps, tap the step count below the canvas and choose a step by name. This zooms to the step without moving it. Drag empty space to pan.
+
+Use the **Editor** dropdown to switch to Runs and other workflow sections. The dropdown shows your current section. Open **Workflow actions** beside Run for **Undo**, **Redo**, pause controls and **Menu**.
+
 - **Undo** and **Redo** beside **Save draft** reverse up to 50 editor actions (Ctrl/Command+Z, Ctrl/Command+Shift+Z). Leaving the workflow or reloading clears this history. Undo never changes a published version.
 - Scroll to pan, and pinch or hold Ctrl/Command and scroll to zoom. Hold Space and drag, or drag with the middle mouse button, to pan.
 - Hold **Z** and drag across empty canvas to zoom to that area. Escape or releasing Z cancels.
-- The **Tidy** button below **Fit View** arranges the graph. Its gear opens **Tidy mode** to choose **Dagre** (the default) or **ELK**. Tidy changes only positions and can be undone in one step.
+- The **Tidy** button next to **Fit View** arranges the graph. Its gear opens **Tidy mode** to choose **Dagre** (the default) or **ELK**. Tidy changes only positions and can be undone in one step.
 - **Raw** shows the workflow's JSON. Choose **Save** or **Discard** beneath the editor before you return to **Visual**. **Discard** here drops only your Raw edits. Use **Discard changes** in **Workflow actions** to drop unsaved Visual edits too.
 
 Node positions save automatically when you drag or tidy, without changing the draft content or creating a version.

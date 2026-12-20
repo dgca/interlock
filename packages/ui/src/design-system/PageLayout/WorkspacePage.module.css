@@ -290,3 +290,32 @@
   width: 240px;
   max-width: 100%;
 }
+
+.header[data-compact] {
+  --page-header-height: 56px;
+  --header-padding: 12px;
+}
+.header[data-compact] .headerHeading {
+  flex-basis: 100%;
+  gap: 6px;
+  padding-block: 6px;
+}
+.header[data-compact] .title {
+  flex: 1;
+}
+.header[data-compact] h1 {
+  font-size: 16px;
+  line-height: 20px;
+}
+.header[data-compact] .status {
+  margin-top: 2px;
+  font-size: 12px;
+}
+.header[data-compact] .headerTools {
+  padding-block: 8px;
+  justify-content: space-between;
+  gap: 8px;
+}
+.header[data-compact] .actions {
+  gap: 8px;
+}

@@ -163,7 +163,8 @@ it('creates a folder, moves a workflow, and restores the folder before returning
     expect(await card.count()).toBe(0);
     await folder.click();
     await card.click();
-    await button('Menu').click();
+    await button('Workflow actions').click();
+    await page.getByRole('menuitem', { name: 'Menu', exact: true }).click();
     await page.getByRole('link', { name: 'Workflows', exact: true }).click();
     await folder.waitFor();
     expect(new URL(page.url()).search).toBe('');
@@ -198,7 +199,8 @@ it.each(['child', 'reusable'])(
       const folderUrl = app.url + paths.workflows + '?folder=' + source.id;
       await page.goto(folderUrl);
       await page.getByRole('link', { name: parent.name, exact: true }).click();
-      await page.getByRole('tab', { name: 'Dependencies' }).click();
+      await page.getByRole('button', { name: /Workflow sections/ }).click();
+      await page.getByRole('menuitem', { name: 'Dependencies' }).click();
       const table = page.getByRole('table', { name: 'Uses', exact: true });
       const pin = table.getByText('v1', { exact: true });
       await pin.waitFor();

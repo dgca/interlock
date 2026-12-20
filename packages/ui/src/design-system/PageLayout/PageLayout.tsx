@@ -22,6 +22,7 @@ export const PageHeaderNavigation = createContext<{
 export function PageHeader({
   title,
   titleAction,
+  compact = false,
   subtitle,
   status,
   onBack,
@@ -32,6 +33,7 @@ export function PageHeader({
 }: {
   title: string;
   titleAction?: ReactNode;
+  compact?: boolean;
   subtitle?: ReactNode;
   status?: ReactNode;
   onBack?: () => void;
@@ -45,6 +47,7 @@ export function PageHeader({
   return (
     <header
       data-navigation={navigation ? true : undefined}
+      data-compact={compact || undefined}
       className={classes.header}
       data-two-line={Boolean(subtitle || status) || undefined}
     >

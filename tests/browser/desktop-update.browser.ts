@@ -88,7 +88,8 @@ it('keeps desktop updates available until restart and protects unsaved edits', a
     await page.setViewportSize({ width: 390, height: 844 });
     await button('Apply changes').click();
     await page.locator('body[data-unsaved="true"]').waitFor();
-    await button('Menu').click();
+    await button('Workflow actions').click();
+    await page.getByRole('menuitem', { name: 'Menu', exact: true }).click();
     await ready.click();
     await panel
       .getByText('Save or discard your edits before restarting.')
