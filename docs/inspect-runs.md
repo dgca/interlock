@@ -54,7 +54,13 @@ Transcripts have their own capacity and age limits, separate from run-history re
 
 - Pause a workflow to stop new work at execution boundaries. Work already running can finish. Resuming the workflow clears its workflow-scoped pauses; library-wide pauses can still block it.
 - **Cancel run…** previews the active runs that will stop. Independent runs keep going unless you select **Include detached descendants**. Affected chains cannot continue or retry. Enter a reason, then choose **Confirm cancellation**. Close the preview to leave everything running.
-- **Retry failed step** runs a failed step again. Inspect the error first: a retry can repeat file changes or service calls. Confirm that any uncertain external process has stopped before you retry.
+- **Retry failed step** resumes the failed step even when you’re inspecting a different step. Inspect the error first and confirm that any uncertain external process has stopped.
+
+For a Script or a Fetch that sends POST, PUT, PATCH or DELETE, the inspector asks you to confirm the retry. Check the step name, workflow version and run ID, then verify what changed in the files or service. Select **Retry step** only if it’s safe to repeat the operation.
+
+The inspector also asks when a retry can switch to a newer compatible version, since the operation may change. These checks include attached child runs that resume with their parent. You still need to resolve any [Fetch recovery](#verify-a-failed-fetch) or Script reconciliation request.
+
+If the retry response is lost, the inspector refreshes the run. If that refresh fails, select **Retry run details** to check the latest attempt before requesting another retry.
 
 ## Read a large run from the CLI or MCP
 

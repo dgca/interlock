@@ -33,12 +33,12 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
-  RotateCcw,
   Square,
   Download,
   MoreHorizontal,
 } from 'lucide-react';
 
+import { isConfirmedWriteRejection } from '../../lib/isConfirmedWriteRejection';
 import { api, download, errorMessage } from '../../lib/api';
 import {
   refreshQueries,
@@ -60,6 +60,7 @@ import { manualClaims } from './manualClaims';
 import styles from './RunInspector.module.css';
 import { ComparisonContext } from './ComparisonContext';
 import { RunUsage } from './RunUsage';
+import { RetryFailedStep } from './RetryFailedStep';
 import { RunVersionDialog } from './RunVersionDialog';
 import { RunCancellationDialog } from './RunCancellationDialog';
 import { runDisplayStatus, runProjectionLabels } from './runProjectionText';
@@ -269,7 +270,10 @@ export function RunInspector({
     setCollapsedParallelVisit(undefined);
     setSelected(target);
   };
-  const retry = async () => {
+  const retry = async (
+    closeDialog?: () => void,
+    onError: (message: string) => void = setRetryError,
+  ) => {
     if (retryPending.current) return;
     retryPending.current = true;
     setRetrying(true);
@@ -278,11 +282,20 @@ export function RunInspector({
     try {
       await act(
         async () => {
-          await api.runs.retry.mutate({ id });
-          setRetryRequested(true);
+          try {
+            await api.runs.retry.mutate({ id });
+            setRetryRequested(true);
+          } catch (error) {
+            if (isConfirmedWriteRejection(error)) throw error;
+            // Finish the action so act refreshes the run before unlocking retry.
+            setRetryError(
+              'The retry may have started. Check the latest attempt and any external changes before retrying.',
+            );
+          }
+          closeDialog?.();
         },
         undefined,
-        setRetryError,
+        onError,
       );
     } finally {
       retryPending.current = false;
@@ -604,12 +617,18 @@ export function RunInspector({
               )}
             {run.status === 'failed' &&
               definition &&
+              !detail.error &&
+              !detail.isPaused &&
               !data.handledFailure &&
               !run.parallelBranch && (
-                <Button disabled={retrying} onClick={() => void retry()}>
-                  <RotateCcw />
-                  {retrying ? 'Requesting retry…' : 'Retry failed step'}
-                </Button>
+                <RetryFailedStep
+                  key={`${run.id}:${run.version}:${run.versionRevision}:${run.cursor}:${run.executions.at(-1)?.id}`}
+                  run={run}
+                  runIndex={runIndex}
+                  definition={definition}
+                  busy={retrying}
+                  retry={retry}
+                />
               )}
             {data.cancellableRunCount > 0 && (
               <Button onClick={() => setCancellationDialog(true)}>
