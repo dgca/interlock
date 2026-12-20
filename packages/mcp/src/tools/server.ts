@@ -483,7 +483,7 @@ export function createMcpServer(
   registerProposalTools(tool, client);
   tool(
     'validate_workflow',
-    'Check the saved draft or supplied definition (2 MiB envelope) without saving. Returns draftRevision, saveable, publishable and located diagnostics. Saving checks shape and ownership. Publication checks the graph, bindings, prompts, contracts and versions. Unknown contract warnings defer to runtime.',
+    'Check the saved draft or supplied definition (2 MiB envelope) without saving. Returns draftRevision, saveable, publishable and located diagnostics. Saving checks shape and ownership. Publication checks the graph, Batch and Parallel scopes, bindings, prompts, contracts and versions. Unknown contract warnings defer to runtime.',
     {
       id: z.string(),
       definition: authoringJsonSchema.optional(),
