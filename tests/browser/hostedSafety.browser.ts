@@ -78,6 +78,8 @@ it.each([1440, 390])(
       await page.getByText('Hosted safety workflow', { exact: true }).waitFor();
 
       // Sidebar footer shows "Engine connected" (not "Local engine connected").
+      if (width === 390)
+        await page.getByRole('button', { name: 'Menu', exact: true }).click();
       const footer = page.locator('aside footer');
       await footer.getByText('Engine connected').waitFor();
       expect(await footer.textContent()).not.toContain(

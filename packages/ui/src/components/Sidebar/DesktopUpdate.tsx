@@ -18,7 +18,8 @@ function protectDialog(event: BeforeUnloadEvent) {
     event.preventDefault();
 }
 
-export function DesktopUpdate({
+// Keep restart protection active when the navigation dialog is closed.
+export function DesktopUpdateGuard({
   bridge,
   guard,
 }: {
@@ -28,12 +29,27 @@ export function DesktopUpdate({
   const layouts = usePendingWorkflowLayouts();
   const blocked = guard !== undefined || layouts.length > 0;
   useLayoutEffect(() => bridge.setUnsaved(blocked), [bridge, blocked]);
+  useEffect(() => {
+    window.addEventListener('beforeunload', protectDialog);
+    return () => window.removeEventListener('beforeunload', protectDialog);
+  }, []);
+  return null;
+}
 
+export function DesktopUpdate({
+  bridge,
+  guard,
+  onOpenChange,
+}: {
+  onOpenChange?: (open: boolean) => void;
+  bridge: Bridge;
+  guard?: 'dirty' | 'saving';
+}) {
+  const layouts = usePendingWorkflowLayouts();
   const [status, setStatus] = useState<DesktopUpdateStatus>();
   useEffect(() => {
     // A push can arrive before the initial snapshot resolves, including on reload.
     let acceptSnapshot = true;
-    window.addEventListener('beforeunload', protectDialog);
     const unsubscribe = bridge.subscribe((next) => {
       acceptSnapshot = false;
       setStatus(next);
@@ -45,7 +61,6 @@ export function DesktopUpdate({
       () => {}, // Keep listening if the desktop process isn't ready yet.
     );
     return () => {
-      window.removeEventListener('beforeunload', protectDialog);
       acceptSnapshot = false;
       unsubscribe();
     };
@@ -59,19 +74,33 @@ export function DesktopUpdate({
       : guard === 'dirty'
         ? 'Save or discard your edits before restarting.'
         : undefined;
-  return <UpdatePopover status={status} bridge={bridge} warning={warning} />;
+  return (
+    <UpdatePopover
+      status={status}
+      bridge={bridge}
+      warning={warning}
+      onOpenChange={onOpenChange}
+    />
+  );
 }
 
 function UpdatePopover({
   bridge,
   status,
   warning,
+  onOpenChange,
 }: {
+  onOpenChange?: (open: boolean) => void;
   bridge: Bridge;
   status: DesktopUpdateStatus;
   warning?: string;
 }) {
   const [opened, setOpened] = useState(false);
+  useLayoutEffect(() => {
+    if (!opened || !onOpenChange) return;
+    onOpenChange(true);
+    return () => onOpenChange(false);
+  }, [opened, onOpenChange]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const title = useId();

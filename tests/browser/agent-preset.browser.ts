@@ -162,11 +162,14 @@ it('keeps unexposed configuration when renaming an API-created integration', asy
     const link = page.getByRole('link', { name: 'Edit integration' });
     expect(await link.getAttribute('aria-haspopup')).toBeNull();
     await link.click();
+    await page.getByRole('textbox', { name: /^Name/ }).waitFor();
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
     expect(
       await page
         .getByRole('link', { name: 'AI Settings' })
         .getAttribute('aria-current'),
     ).toBe('page');
+    await page.keyboard.press('Escape');
     await page
       .getByRole('textbox', { name: /^Name/ })
       .fill('Renamed integration');

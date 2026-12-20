@@ -15,6 +15,7 @@ export function Modal({
   onClose,
   children,
   height,
+  fullScreen,
   backLabel,
   busy = false,
   covered = false,
@@ -25,6 +26,7 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
   height?: number;
+  fullScreen?: boolean;
   backLabel?: string;
   busy?: boolean;
   covered?: boolean;
@@ -72,6 +74,7 @@ export function Modal({
   return (
     <MantineModal
       opened
+      fullScreen={fullScreen}
       title={title}
       onClose={onClose}
       size={size}

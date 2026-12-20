@@ -4,8 +4,9 @@ Variables extends the central library/editor pattern. Management reads are safe
 metadata; Secret values have **Set value** and **Replace value**, never reveal.
 Entered Secret text is cleared on acknowledged writes before refreshing views.
 Rejected writes retain edits. Node controls use explicit metadata pickers; import
-preview requires deliberate local binding or provisioning. Mobile navigation keeps
-all eight workspace destinations and engine connection status visible. **Connect with MCP** is available when enabled.
+preview requires deliberate local binding or provisioning.
+
+At 600px and below, **Menu** opens the sidebar in a full-screen dialog. Workspace pages place Menu and the attention shortcut in the 56px title row. Detail pages keep Back beside the title and show navigation in a separate bar. The shortcut opens **Runs → Needs attention** directly and disappears when the confirmed count is zero. Keep connection errors visible with Menu closed. The menu includes connection details, **Connect with MCP** when enabled, and hosted identity, sign-out and permitted token controls.
 
 Interlock imports visual controls from `packages/ui/src/design-system/index.ts`. That module owns the Mantine theme, shared CSS tokens, context-independent components, and curated Mantine re-exports. IBM Plex Sans supplies UI text and IBM Plex Mono supplies technical values and code. Fonts ship with the application. Let the design system own control appearance. Keep feature CSS for layout and domain-specific exceptions. Application compositions such as WorkflowCards and StatusBadge remain in `components`.
 

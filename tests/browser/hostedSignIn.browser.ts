@@ -117,6 +117,8 @@ it.each([1440, 390])(
       expect(new URL(eventsResponse.url()).search).toBe('');
       await page.getByText('Hosted SSE fixture', { exact: true }).waitFor();
       const signOutButton = page.getByRole('button', { name: 'Sign out' });
+      if (width === 390)
+        await page.getByRole('button', { name: 'Menu', exact: true }).click();
       await signOutButton.waitFor();
       expect(
         await page.evaluate(() => localStorage.getItem('interlock-api-token')),
@@ -143,6 +145,8 @@ it.each([1440, 390])(
         .waitFor({ timeout: 5000 });
 
       // Hosted Connect dialog shows placeholder token and hides local stdio options.
+      if (width === 390)
+        await page.getByRole('button', { name: 'Menu', exact: true }).click();
       await page.getByRole('button', { name: 'Connect with MCP' }).click();
       const dialog = page.getByRole('dialog', { name: 'Connect with MCP' });
       await dialog.getByText(`${publicUrl}/mcp`, { exact: true }).waitFor();
@@ -167,6 +171,8 @@ it.each([1440, 390])(
       await dialog.waitFor({ state: 'hidden' });
 
       // Sign out returns to the sign-in screen and stays signed out across reload.
+      if (width === 390)
+        await page.getByRole('button', { name: 'Menu', exact: true }).click();
       await signOutButton.click();
       await page.getByLabel('API token').waitFor();
       await page.reload();

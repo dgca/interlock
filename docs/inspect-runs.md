@@ -9,7 +9,7 @@ The run inspector shows what a run did, what it is waiting for, and what each st
 
 Open **Runs** and select a run. **Active** lists unfinished runs. **History** lists completed, failed and cancelled runs. A workflow's **Runs** tab shows only that workflow's runs.
 
-Select the count beside **Runs** to open **Needs attention** directly. The count includes individual requests, so a run with several requests can count more than once in the sidebar. If **Active** is empty and something needs review, you can also open **Needs attention** from there.
+Select the count beside **Runs** to open **Needs attention** directly. On small screens, select the count in the header or open **Menu** to find **Runs**. The count includes individual requests, so a run with several requests can count more than once in the sidebar. If **Active** is empty and something needs review, you can also open **Needs attention** from there.
 
 When several failed runs of the same workflow version need recovery on a page, expand or collapse them together. Use the start time and run ID to choose **Review recovery** for a specific run. Automation alerts have their own **Inspect automation** link.
 

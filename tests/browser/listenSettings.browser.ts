@@ -91,6 +91,8 @@ it.each([1440, 820, 390])(
       page.setDefaultTimeout(5000);
       await page.goto(app.landing);
       await signInIfHosted(page, app);
+      if (width === 390)
+        await page.getByRole('button', { name: 'Menu', exact: true }).click();
       await page.getByRole('link', { name: 'Diagnostics' }).click();
       const runChecks = page.getByRole('button', { name: 'Run checks' });
       await page.getByText('Operator config', { exact: true }).waitFor();
@@ -120,6 +122,8 @@ it.each([1440, 820, 390])(
         });
       }
 
+      if (width === 390)
+        await page.getByRole('button', { name: 'Menu', exact: true }).click();
       await page.getByRole('link', { name: /^Runs\b/ }).click();
       await page.getByRole('link', { name: runTitle, exact: true }).click();
       await page
@@ -263,6 +267,8 @@ it.each([1440, 390])(
       page.setDefaultTimeout(5000);
       await page.goto(app.landing);
       await signInIfHosted(page, app);
+      if (width === 390)
+        await page.getByRole('button', { name: 'Menu', exact: true }).click();
       await page.getByRole('link', { name: 'Diagnostics' }).click();
       await page.getByText('hosted (public URL)').waitFor();
       await page.getByText('Insecure public URL', { exact: true }).waitFor();

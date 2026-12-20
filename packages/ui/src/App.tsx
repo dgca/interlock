@@ -421,36 +421,39 @@ export function App() {
           hosted={isHostedMode}
           showTokens={showTokens}
           principal={principal}
-        />
-        <main className="main">
-          {feedback && (
-            <Notification
-              key={feedback.id}
-              className="action-toast"
-              role={feedback.kind === 'error' ? 'alert' : 'status'}
-              color={feedback.kind === 'success' ? 'green' : 'red'}
-              icon={
-                feedback.kind === 'success' ? (
-                  <Check size={18} />
-                ) : (
-                  <AlertCircle size={18} />
-                )
-              }
-              title={
-                feedback.kind === 'success' ? 'Success' : 'Something went wrong'
-              }
-              onClose={dismiss}
-              closeButtonProps={{ 'aria-label': 'Dismiss notification' }}
-            >
-              {feedback.message}
-            </Notification>
-          )}
-          <WorkflowLayoutNotice
-            currentWorkflowId={workflowMatch?.params.workflowId}
-            onOpen={(id) => void navigate(paths.workflow(id))}
-          />
-          <Outlet context={context} />
-        </main>
+        >
+          <main className="main">
+            {feedback && (
+              <Notification
+                key={feedback.id}
+                className="action-toast"
+                role={feedback.kind === 'error' ? 'alert' : 'status'}
+                color={feedback.kind === 'success' ? 'green' : 'red'}
+                icon={
+                  feedback.kind === 'success' ? (
+                    <Check size={18} />
+                  ) : (
+                    <AlertCircle size={18} />
+                  )
+                }
+                title={
+                  feedback.kind === 'success'
+                    ? 'Success'
+                    : 'Something went wrong'
+                }
+                onClose={dismiss}
+                closeButtonProps={{ 'aria-label': 'Dismiss notification' }}
+              >
+                {feedback.message}
+              </Notification>
+            )}
+            <WorkflowLayoutNotice
+              currentWorkflowId={workflowMatch?.params.workflowId}
+              onOpen={(id) => void navigate(paths.workflow(id))}
+            />
+            <Outlet context={context} />
+          </main>
+        </Sidebar>
         {blocker.state === 'blocked' && editorNavigationBlocked && (
           <DiscardChangesDialog
             onKeepEditing={blocker.reset}
