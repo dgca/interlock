@@ -148,7 +148,7 @@ it('defaults lazy and data loading to List and switches to Overview when selecte
       [...container.querySelectorAll('h2')].map(
         (heading) => heading.textContent,
       ),
-    ).toEqual(['Active runs', 'Needs attention', 'Completed runs']);
+    ).toEqual(['Active runs', 'Needs attention', 'Recent history']);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -186,7 +186,7 @@ it('retries only the failed Overview preview and keeps its confirmed count', asy
   let failed = true;
   query.mockImplementation(async ({ tab }) => {
     if (tab !== 'history') return empty;
-    if (failed) throw new Error('Completed read failed');
+    if (failed) throw new Error('History read failed');
     return pending;
   });
   const container = document.createElement('div');
@@ -219,10 +219,10 @@ it('retries only the failed Overview preview and keeps its confirmed count', asy
     )!;
   try {
     await render();
-    expect(container.textContent).toContain('Completed read failed');
-    expect(heading('Completed runs')).toBe('Completed runs');
+    expect(container.textContent).toContain('History read failed');
+    expect(heading('Recent history')).toBe('Recent history');
     expect(heading('Needs attention')).toBe('Needs attention3');
-    const retry = button('Retry completed preview');
+    const retry = button('Retry history preview');
     failed = false;
     query.mockClear();
     await act(async () => {
@@ -230,18 +230,18 @@ it('retries only the failed Overview preview and keeps its confirmed count', asy
       retry.click();
     });
     expect(query.mock.calls.map(([input]) => input.tab)).toEqual(['history']);
-    expect(heading('Completed runs')).toBe('Completed runs');
+    expect(heading('Recent history')).toBe('Recent history');
     await act(async () => finish(completed));
-    expect(heading('Completed runs')).toBe('Completed runs1');
+    expect(heading('Recent history')).toBe('Recent history1');
     expect(document.activeElement).toBe(button('Filter by tags'));
 
     failed = true;
     await act(async () => refreshQueries(client));
     expect(container.textContent).toContain(
-      'Could not refresh completed preview.',
+      'Could not refresh history preview.',
     );
     expect(container.textContent).toContain('Finished run');
-    expect(heading('Completed runs')).toBe('Completed runs1');
+    expect(heading('Recent history')).toBe('Recent history1');
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -299,9 +299,7 @@ it('scopes empty board messages to exact tag filters and clears them through the
     expect(container.textContent).toContain(
       'No matching runs need your attention.',
     );
-    expect(container.textContent).toContain(
-      'No completed runs match these tags.',
-    );
+    expect(container.textContent).toContain('No past runs match these tags.');
     const clear = [
       ...container.querySelectorAll<HTMLButtonElement>('button'),
     ].find(
@@ -351,7 +349,7 @@ it('renders active and history pages and opens the selected run', async () => {
     parentWorkflowName: 'completed workflow',
     parentMode: 'detached',
   });
-  query.mockImplementation(async ({ tab, status: selectedStatus }) => ({
+  query.mockImplementation(async ({ tab }) => ({
     items:
       tab === 'active'
         ? runs.filter(
@@ -359,11 +357,7 @@ it('renders active and history pages and opens the selected run', async () => {
           )
         : tab === 'attention'
           ? []
-          : runs
-              .slice(2, 5)
-              .filter(
-                (run) => !selectedStatus || run.status === selectedStatus,
-              ),
+          : runs.slice(2, 5),
     counts: { active: 3, attention: 0, history: 3 },
     offset: 0,
     nextOffset: null,
@@ -399,9 +393,12 @@ it('renders active and history pages and opens the selected run', async () => {
     await showOverview(container);
     expect(panel().textContent).toContain('running workflow');
     expect(panel().textContent).toContain('waiting workflow');
-    expect(panel().textContent).toContain('Completed runs');
-    expect(panel().textContent).toContain('completed workflow');
-    expect(panel().textContent).not.toContain('failed workflow');
+    const history = [...panel().querySelectorAll('h2')]
+      .find((title) => title.textContent === 'Recent history')!
+      .closest('section')!;
+    expect(
+      [...history.querySelectorAll('strong')].map((title) => title.textContent),
+    ).toEqual(['completed workflow', 'failed workflow', 'cancelled workflow']);
     expect(panel().textContent).toContain('Independent investigation');
     expect(panel().textContent).toContain(
       'Started independently · from completed workflow',
@@ -703,7 +700,7 @@ it('applies all exact tag pairs before paging and clears the filter', async () =
   }
 });
 
-it('uses an independent bounded active preview and adds recovery and completed runs without duplicates', async () => {
+it('uses an independent bounded active preview and keeps recovery cards out of the history preview without changing its total', async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   window.matchMedia = vi.fn().mockReturnValue({
     matches: false,
@@ -751,18 +748,18 @@ it('uses an independent bounded active preview and adds recovery and completed r
     workflowName: 'Finished review',
     status: 'completed',
   };
-  const counts = { active: 300, attention: 2, history: 1 };
+  const counts = { active: 300, attention: 2, history: 2 };
   query.mockImplementation(async ({ tab, offset }) => ({
     items:
       tab === 'active'
         ? [attention, running]
         : tab === 'attention'
           ? [attention, recovery]
-          : [completed],
+          : [recovery, completed],
     counts,
     offset,
     nextOffset: tab === 'active' ? 200 : null,
-    total: tab === 'active' ? 300 : tab === 'attention' ? 2 : 1,
+    total: tab === 'active' ? 300 : 2,
   }));
   const container = document.createElement('div');
   document.body.append(container);
@@ -800,7 +797,6 @@ it('uses an independent bounded active preview and adds recovery and completed r
     expect(query).toHaveBeenCalledWith(
       expect.objectContaining({
         tab: 'history',
-        status: 'completed',
         offset: 0,
         limit: 6,
         workflowId: 'selected',
@@ -809,6 +805,7 @@ it('uses an independent bounded active preview and adds recovery and completed r
     );
     const cards = [...container.querySelectorAll<HTMLElement>('.run-row')];
     expect(cards).toHaveLength(4);
+    expect(container.textContent).toContain('1 of 2');
     expect(
       cards.filter((card) => card.textContent?.includes('approval')),
     ).toHaveLength(1);
@@ -1015,7 +1012,7 @@ it('renders Overview loading without a List status strip for global and embedded
         [...container.querySelectorAll('h2')].map(
           (heading) => heading.textContent,
         ),
-      ).toEqual(['Active runs', 'Needs attention', 'Completed runs']);
+      ).toEqual(['Active runs', 'Needs attention', 'Recent history']);
     }
   } finally {
     await act(async () => root.unmount());
