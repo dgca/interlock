@@ -5,7 +5,7 @@ Remove selected run trees without deleting their workflows or published versions
 ## Use the browser
 
 1. Open **Runs**, or a workflow's Runs section, in List or Overview.
-2. Open the **History settings** menu and choose **Clean up history**.
+2. Open the **History settings** menu and choose **Clean up history**. On phones, the global Runs page shows this menu as **…** in the title bar.
 3. Select a root workflow or a **Last updated before** cutoff, then choose **Preview history**. A cutoff includes a tree only when every run in it was last updated before that time.
 4. Review the run counts, JSON data sizes, and protection reasons. Select eligible trees. Use **Next** to inspect another page; changing pages or filters clears the selection.
 5. Acknowledge permanent history loss, then choose **Delete selected history**.

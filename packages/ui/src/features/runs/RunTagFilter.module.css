@@ -57,3 +57,9 @@
     padding-inline: 16px;
   }
 }
+
+@media (max-width: 360px) {
+  .trigger {
+    padding-inline: 6px;
+  }
+}

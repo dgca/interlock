@@ -17,6 +17,7 @@ import { aiSettingsTab, aiSettingsTabs } from './aiSettingsNavigation';
 
 export const harnessTable: ListTableLayout = {
   minWidth: 620,
+  stackRows: true,
   columns: [
     { label: 'Harness' },
     { label: 'Connection', width: '140px', compactWidth: '96px' },

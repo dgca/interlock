@@ -1,3 +1,5 @@
+import { useMediaQuery } from '@mantine/hooks';
+import { HarnessIdentity } from './HarnessIdentity';
 import {
   Badge,
   NativeSelect,
@@ -21,15 +23,7 @@ import {
 } from 'react';
 import { Link, useLocation } from 'react-router';
 
-import {
-  ChevronDown,
-  ChevronUp,
-  RefreshCw,
-  Terminal,
-  Cpu,
-  Laptop,
-  Plus,
-} from 'lucide-react';
+import { ChevronDown, ChevronUp, RefreshCw, Plus } from 'lucide-react';
 import { executorProfileSchema, type ExecutorProfile } from '@interlock/core';
 
 import { useDraftDismissal } from '../../lib/useDraftDismissal';
@@ -59,17 +53,14 @@ import { paths } from '../../routes/paths';
 import { AgentPresets } from './AgentPresets';
 import {
   harnessLabel,
+  sharedHarnessIssue,
   integrationReturnFocusId,
   isPrimaryHarness,
   isRunnerProfile,
   runnerClientInfo,
-  runnerHarnessLabel,
 } from './harnessProfiles';
 import { PendingRunnerPairings } from './PendingRunnerPairings';
-import {
-  RunnerIdentityDetails,
-  RunnerProfileDetails,
-} from './RunnerProfileDetails';
+import { RunnerProfileDetails } from './RunnerProfileDetails';
 import { PageTabs } from '../../components/PageLayout/PageLayout';
 import { aiSettingsTab, aiSettingsTabs } from './aiSettingsNavigation';
 
@@ -147,6 +138,11 @@ export function Harnesses({
         }) ||
         a.id.localeCompare(b.id),
     );
+  const compact = useMediaQuery('(max-width: 600px)', undefined, {
+    getInitialValueInEffect: false,
+  });
+  const issue =
+    compact && harnesses ? sharedHarnessIssue(harnesses) : undefined;
   const [checkError, setCheckError] = useState('');
   const read = workspaceRead('harnesses', profilesQuery);
   // Enabling needs the shared default to know whether to ask first.
@@ -215,6 +211,17 @@ export function Harnesses({
     });
     return () => cancelAnimationFrame(frame);
   }, [location, profiles]);
+  const checkInstallations = !hosted && (
+    <Button
+      aria-label="Check installations"
+      title="Check installations"
+      disabled={checking}
+      onClick={() => void refresh(true)}
+    >
+      <RefreshCw size={14} />
+      Check installations
+    </Button>
+  );
   return (
     <section className={`${workspacePage.page} ${styles.aiPage}`}>
       <PageHeader title="AI Settings" />
@@ -239,17 +246,7 @@ export function Harnesses({
               <h2 id="harnesses-title">Harnesses</h2>
               <div className={styles.sectionActions}>
                 <>
-                  {!hosted && (
-                    <Button
-                      aria-label="Check installations"
-                      title="Check installations"
-                      disabled={checking}
-                      onClick={() => void refresh(true)}
-                    >
-                      <RefreshCw size={14} />
-                      Check installations
-                    </Button>
-                  )}
+                  {!compact && checkInstallations}
                   <Button
                     id={integrationReturnFocusId()}
                     component={Link}
@@ -268,6 +265,7 @@ export function Harnesses({
               />
             )}
             {canManageRunners && <PendingRunnerPairings />}
+            {issue && <p className={styles.issue}>{issue}</p>}
             {!profiles ? (
               !read.error && <HarnessRowsSkeleton />
             ) : harnesses?.length ? (
@@ -276,6 +274,12 @@ export function Harnesses({
                   <ProfileRow
                     key={p.id}
                     profile={p}
+                    sharedIssue={
+                      issue !== undefined &&
+                      p.detection.status === 'unavailable' &&
+                      p.detection.message === issue &&
+                      !isRunnerProfile(p)
+                    }
                     settings={settings}
                     refresh={refresh}
                     saveProfile={saveProfile}
@@ -307,6 +311,7 @@ export function Harnesses({
             )}
             {!hosted && (
               <div className={styles.bottom}>
+                {compact && checkInstallations}
                 <p>
                   Installation checks make no model calls. Authentication is
                   checked when the harness runs.
@@ -340,6 +345,7 @@ function configuration(profile: Profile): ExecutorProfile {
 }
 function ProfileRow({
   profile,
+  sharedIssue,
   settings,
   refresh,
   saveProfile,
@@ -348,6 +354,7 @@ function ProfileRow({
   showTokensLink,
 }: {
   profile: Profile;
+  sharedIssue: boolean;
   settings: Settings | undefined;
   onDirty: DirtySetting;
   refresh: () => Promise<Profile[] | undefined>;
@@ -440,41 +447,18 @@ function ProfileRow({
     }
   };
   const label = harnessLabel(profile);
+  const setup = (
+    <a href={harnessSetup[profile.harness]} target="_blank" rel="noreferrer">
+      Setup instructions
+    </a>
+  );
   const detected = profile.detection.status === 'detected';
   const isRunner = isRunnerProfile(profile);
   const client = isRunner ? runnerClientInfo(profile) : undefined;
   return (
     <>
-      <ListTableRow headerId={headerId}>
-        <div className={styles.profileIdentity}>
-          {isRunner ? (
-            <Laptop size={21} className={styles.runnerIcon} />
-          ) : profile.harness === 'custom' ? (
-            <Cpu size={21} className={styles.customIcon} />
-          ) : (
-            <Terminal size={21} className={styles.icon} />
-          )}
-          <div className={styles.identity}>
-            <strong>{label}</strong>
-            {isRunner ? (
-              <RunnerIdentityDetails client={client} />
-            ) : (
-              <p>
-                {profile.harness === 'custom'
-                  ? `Custom integration · ${profile.mode === 'launcher' ? 'Delegated launcher' : 'Direct turn'}${profile.transport === 'http' ? ' over HTTP' : profile.transport === 'pull' ? ' polled by a client' : ' over subprocess'}`
-                  : isPrimaryHarness(profile)
-                    ? 'Local executable'
-                    : [
-                        `${runnerHarnessLabel(profile.harness)} profile`,
-                        profile.id,
-                        profile.model,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-              </p>
-            )}
-          </div>
-        </div>
+      <ListTableRow className={styles.profile} headerId={headerId}>
+        <HarnessIdentity profile={profile} />
         <span className={styles.installation}>
           {isRunner ? (
             <Badge
@@ -496,7 +480,8 @@ function ProfileRow({
             </Badge>
           )}
         </span>
-        <span>
+        <span className={styles.execution}>
+          <span className={styles.executionLabel}>Managed execution</span>
           {detected || isRunner || profile.enabled ? (
             <Switch
               checked={profile.enabled}
@@ -516,7 +501,8 @@ function ProfileRow({
             </span>
           )}
         </span>
-        <span>
+        <span className={styles.defaultsActions}>
+          {sharedIssue && setup}
           <Button
             variant="ghost"
             id={integrationReturnFocusId(profile.id)}
@@ -540,10 +526,10 @@ function ProfileRow({
           </Button>
         </span>
       </ListTableRow>
-      {(!detected || error || open) && (
+      {((!detected && !sharedIssue) || error || open) && (
         <ListTableRow colSpan={harnessTable.columns.length} headerId={headerId}>
           <div className={styles.detailContent}>
-            {!detected && (
+            {!detected && !sharedIssue && (
               <p className={styles.guidance}>
                 {isRunner ? (
                   profile.enabled ? (
@@ -559,14 +545,7 @@ function ProfileRow({
                   )
                 ) : (
                   <>
-                    {profile.detection.message}{' '}
-                    <a
-                      href={harnessSetup[profile.harness]}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Setup instructions
-                    </a>
+                    {profile.detection.message} {setup}
                   </>
                 )}
               </p>

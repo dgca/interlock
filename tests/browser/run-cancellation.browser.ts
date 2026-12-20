@@ -83,6 +83,13 @@ it('previews cancellation in the inspector and on a board before stopping attach
     expect(await include.isChecked()).toBe(false);
     expect(await preview.innerText()).not.toContain('Notify reviewers');
     await dialog.getByLabel('Cancellation reason').fill('Release postponed');
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page
+      .getByRole('combobox', { name: 'Stage' })
+      .waitFor({ state: 'hidden' });
+    expect(await dialog.getByLabel('Cancellation reason').inputValue()).toBe(
+      'Release postponed',
+    );
     await confirm.click();
     await dialog.waitFor({ state: 'detached' });
     expect(engine.run(id)).toMatchObject({

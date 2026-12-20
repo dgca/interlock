@@ -1,4 +1,6 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { useLocation, useSearchParams } from 'react-router';
+import { BoardStages, useBoardDepth, useRestorePages } from './BoardStages';
+import { Fragment, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { Badge, Button, Group, Loader, Stack, Text } from '../../design-system';
 import {
@@ -30,13 +32,20 @@ const viewRefresh = {
  */
 export function BoardLanes({
   scope,
-  returnTo,
+  returnTo: source,
   empty,
 }: {
   scope: { id: string } | { workflowId: string };
   returnTo: string;
   empty?: ReactNode;
 }) {
+  const location = useLocation();
+  const [search] = useSearchParams();
+  const returnTo =
+    search.has('stage') ||
+    [...search.keys()].some((key) => key.startsWith('page:'))
+      ? location.pathname + location.search
+      : source;
   const query = useQuery(
     trpc.boards.view.queryOptions({ ...scope, limit: pageSize }, viewRefresh),
   );
@@ -72,11 +81,12 @@ export function BoardLanes({
         role="region"
         aria-label="Board lanes"
       >
-        <div className={classes.columns}>
-          {view.lanes.map((lane) => (
+        <BoardStages<Lane> stages={view.lanes}>
+          {(lane, hidden) => (
             <LaneColumn
               key={lane.id}
               lane={lane}
+              hidden={hidden}
               scope={scope}
               render={(card) => (
                 <BoardCard
@@ -105,25 +115,39 @@ export function BoardLanes({
                 />
               )}
             />
-          ))}
-        </div>
+          )}
+        </BoardStages>
       </div>
     </>
   );
 }
 
 function LaneColumn({
+  hidden,
   lane,
   scope,
   render,
 }: {
+  hidden: boolean;
   lane: Lane;
   scope: { id: string } | { workflowId: string };
   render: (card: ViewCard) => ReactNode;
 }) {
-  const [pages, setPages] = useState(1);
+  const [search, setSearch] = useSearchParams();
+  const location = useLocation();
+  const restore = useBoardDepth(lane, pageSize, search);
+  const { pages, depth, visiblePages } = restore;
+  function loadMore() {
+    const next = new URLSearchParams(search);
+    next.set(`page:${lane.id}`, String(pages + 1));
+    void setSearch(next, {
+      replace: true,
+      preventScrollReset: true,
+      state: location.state as unknown,
+    });
+  }
   const extra = useQueries({
-    queries: Array.from({ length: pages - 1 }, (_, page) =>
+    queries: Array.from({ length: depth - 1 }, (_, page) =>
       trpc.boards.view.queryOptions(
         {
           ...scope,
@@ -136,6 +160,7 @@ function LaneColumn({
     ),
   });
   const ready = extra.every((page) => page.data && !page.isFetching);
+  useRestorePages(restore, ready);
   const cardPages = [
     lane.cards,
     ...extra.map(
@@ -144,7 +169,7 @@ function LaneColumn({
     ),
   ];
   return (
-    <section className={classes.column} aria-label={lane.name}>
+    <section hidden={hidden} className={classes.column} aria-label={lane.name}>
       <Group gap="xs" className={classes.columnHeading}>
         <h2>{lane.name}</h2>
         <Badge color="gray" variant="light" size="sm">
@@ -177,8 +202,8 @@ function LaneColumn({
           <Button
             variant="ghost"
             aria-label={`Load more in ${lane.name}`}
-            disabled={!ready}
-            onClick={() => setPages(pages + 1)}
+            disabled={!ready || depth < visiblePages}
+            onClick={loadMore}
           >
             Load more
           </Button>

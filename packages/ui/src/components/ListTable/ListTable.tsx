@@ -17,11 +17,14 @@ export type ListTableLayout = {
     fitContent?: boolean;
   }[];
   minWidth: number;
+  /** Keep native headers and controls while stacking cells below minWidth. */
+  stackRows?: boolean;
 };
 
 export function ListTable({
   columns,
   minWidth,
+  stackRows,
   children,
   label,
   placeholder,
@@ -32,18 +35,22 @@ export function ListTable({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const table = useRef<HTMLTableElement>(null);
+  const [stacked, setStacked] = useState(false);
   const [overflow, setOverflow] = useState(false);
   useEffect(() => {
     const area = scroller.current;
     const content = table.current;
-    if (placeholder || !area || !content) return;
-    const measure = () => setOverflow(area.scrollWidth > area.clientWidth);
+    if (!area || !content || (placeholder && !stackRows)) return;
+    const measure = () => {
+      setStacked(Boolean(stackRows && area.clientWidth < minWidth));
+      setOverflow(!placeholder && area.scrollWidth > area.clientWidth);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(area);
     observer.observe(content);
     return () => observer.disconnect();
-  }, [placeholder]);
+  }, [placeholder, stackRows, minWidth]);
   return (
     <div
       ref={scroller}
@@ -56,7 +63,8 @@ export function ListTable({
       <table
         ref={table}
         className={classes.table}
-        style={{ minWidth }}
+        data-stacked={stacked || undefined}
+        style={{ minWidth: stacked ? undefined : minWidth }}
         aria-label={label}
       >
         <colgroup>
@@ -123,6 +131,7 @@ export function ListTableRow({
 export function ListTableSkeleton({
   columns,
   minWidth,
+  stackRows,
   label,
   children,
   footer,
@@ -136,6 +145,7 @@ export function ListTableSkeleton({
       <ListTable
         columns={columns}
         minWidth={minWidth}
+        stackRows={stackRows}
         label={label}
         placeholder
       >

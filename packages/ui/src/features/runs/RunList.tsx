@@ -37,7 +37,8 @@ import { trpc, useQuery } from '../../lib/query';
 import { HistoryCleanupDialog } from './HistoryCleanupDialog';
 import { RetentionSettingsDialog } from './RetentionSettings';
 import type { Action } from '../../lib/useActionFeedback';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { useMediaQuery } from '@mantine/hooks';
+import { ArrowRight, ChevronDown, MoreHorizontal } from 'lucide-react';
 import { RunListBoard, type BoardPreview } from './RunListBoard';
 import { RunTagFilter, AppliedRunTagFilters } from './RunTagFilter';
 
@@ -72,6 +73,10 @@ export function RunList({
   showRoutine?: boolean;
   onShowRoutineChange?: (show: boolean) => void;
 }) {
+  const small = useMediaQuery('(max-width: 600px)', undefined, {
+    getInitialValueInEffect: false,
+  });
+  const compact = small && !workflowId;
   const attentionTab = useRef<HTMLButtonElement>(null);
   const tagFilterId = useId();
   const tagFilterTrigger = useRef<HTMLButtonElement>(null);
@@ -216,9 +221,14 @@ export function RunList({
         <Button
           ref={historyTrigger}
           variant="secondary"
-          rightSection={<ChevronDown size={16} aria-hidden="true" />}
+          aria-label="History settings"
+          title="History settings"
+          className={compact ? classes.history : undefined}
+          rightSection={
+            compact ? undefined : <ChevronDown size={16} aria-hidden="true" />
+          }
         >
-          History settings
+          {compact ? <MoreHorizontal size={18} /> : 'History settings'}
         </Button>
       </Menu.Target>
       <Menu.Dropdown>
@@ -431,7 +441,12 @@ export function RunList({
   return (
     <section className={workspacePage.page}>
       {!workflowId && (
-        <PageHeader title="Runs" controls={controls} actions={historyActions} />
+        <PageHeader
+          title="Runs"
+          controls={controls}
+          titleAction={compact ? historyActions : undefined}
+          actions={compact ? undefined : historyActions}
+        />
       )}
       {selectedMode === 'list' ? (
         <Tabs
