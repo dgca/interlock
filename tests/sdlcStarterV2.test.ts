@@ -96,6 +96,20 @@ it('ships every workflow without a permission level and reviewers with a read-on
   expect(levels(prWatcher).flatMap(([, l]) => l)).not.toContain('standard');
 });
 
+it('ships the same fresh reviewer in each helper draft and its pinned version', () => {
+  const helpers = [...bundle.workflows, ...prWatcher.workflows].filter(
+    (workflow) => workflow.id.endsWith('-review'),
+  );
+  expect(helpers).toHaveLength(3);
+  for (const helper of helpers) {
+    const reviewer = helper.draft.nodes.find((node) => node.kind === 'agent');
+    expect(reviewer).toMatchObject({ context: { mode: 'fresh' } });
+    expect(
+      helper.versions[0].definition.nodes.find((node) => node.kind === 'agent'),
+    ).toEqual(reviewer);
+  }
+});
+
 // The saved suites drive SDLC v2 and both helpers through the built-in
 // fixture simulator, as a user would after editing a copy. Every edge of each
 // workflow must be traversed by at least one case.
@@ -143,6 +157,7 @@ const scripts = (id: string) =>
   ) as Record<string, string>;
 type Output = {
   taskDir: string;
+  context?: string;
   route: string;
   verdict: string;
   verification: string;
@@ -161,6 +176,21 @@ const run = (command: string, input: unknown) =>
     input,
     (name) => import(name),
   );
+
+it('presents the effective check commands for approval, including an explicitly empty list', async () => {
+  const { planGate } = scripts(bundle.rootId);
+  const plan = { summary: 'Fix the importer', checkCommands: ['npm test'] };
+  for (const checkCommands of [null, [], ['npm run verify']]) {
+    const gate = await run(planGate, {
+      root: { size: 'small', reviewPolicy: 'always', checkCommands },
+      plan,
+      planCount: 1,
+    });
+    const expected = checkCommands ?? plan.checkCommands;
+    expect(gate).toMatchObject({ route: 'ask', checkCommands: expected });
+    expect(gate.context).toContain(expected[0] ?? '(none)');
+  }
+});
 
 it('runs the setup, check, verdict, routing and delivery Scripts on a real repository', async () => {
   const S = scripts(bundle.rootId),

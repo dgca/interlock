@@ -31,16 +31,16 @@ To run it unattended, open the SDLC workflow's **Workflow settings**, choose a h
 | `taskDir`         | Directory for the spec and plan, relative to the checkout. Defaults to `.tasks/<slug>`.                                                        |
 | `reviewPolicy`    | `auto` (default) asks a person only when the plan has open decisions or review cannot settle it. `always` asks a person to approve every plan. |
 | `createPr`        | `false` by default. `true` pushes the branch and opens a pull request after the change passes review.                                          |
-| `checkCommands`   | Up to six commands Interlock runs before every review. When omitted, the plan proposes them and they run without a prompt.                     |
+| `checkCommands`   | Up to six commands Interlock runs before each Change review. Omit this input to use the plan's commands. Pass `[]` to skip those checks.       |
 | `commitArtifacts` | `false` by default. `true` commits the spec and plan with the change.                                                                          |
 
 ## How a change moves
 
 1. **Setup.** A Script resolves the checkout, the base commit and the task folder. No agent is needed.
-2. **Spec** (standard only) and **plan**, written by one author session (`author` continuity group). The plan owns the acceptance criteria and names up to six check commands, unless the `checkCommands` input pins them. Open decisions go to a person.
+2. **Spec and plan.** One author session (`author` continuity group) writes the acceptance criteria in the plan for small changes and in the spec for standard changes. The plan links each task and its verification to those criteria by ID. The author proposes checks if you omitted `checkCommands`. Open decisions go to a person.
 3. **Plan approval.** A plan without open decisions goes to the build (small, `auto`) or to **Plan review** (standard). Plan review findings go back to the plan. A person approves, answers or asks for changes, or stops, through Human input; approval covers only the plan text they were shown.
 4. **Build.** The author session implements and commits. It runs only focused tests, because Change review runs the full checks. If it needs a decision on scope, public behavior, compatibility or authorization, it returns its questions and a person answers in a text field.
-5. **Change review.** Its `checks` Script runs the plan's check commands at the built commit, retrying a failure once and reporting a pass on retry as flaky. One fresh reviewer then gets the exit codes and output, checks each criterion and the diff, and does not rerun passing checks. A Script applies the verdict rules. Each finding has an owner:
+5. **Change review.** The `checks` Script runs the selected commands at the built commit and retries each failure once. A fresh reviewer checks the diff and the evidence for each criterion, flags passes on retry as flaky, and reports concrete defects. On later rounds the reviewer verifies earlier fixes by finding ID and can focus on the changed areas when fixes are local. A Script applies the verdict rules. Each finding has an owner:
    - `implementation` findings go back to the build, which reports a resolution for each.
    - `plan` findings go back to planning.
    - `environment` findings, for checks that fail for reasons the change did not cause, need proof and never hold the change.
@@ -176,7 +176,7 @@ None of the policies has a rule for package managers, test runners, `node`, `sed
 
 The workflows avoid most of those requests by design:
 
-- Change review's `checks` Script runs the plan's check commands before every review. Scripts run as Interlock, not as an agent, so they need no approval. The builder is told not to run the full list, and the reviewer is told not to rerun passing checks.
+- Change review's `checks` Script runs your supplied commands or, if omitted, the plan's commands. Scripts run with Interlock's permissions without asking for approval. The builder runs focused tests. The reviewer needs a concrete reason to rerun a passing check.
 - Every agent is told to run plain commands: no heredocs, `$` variables or command substitution, `cd`, `bash -c` or background jobs, and no files outside the repository such as `/tmp`. Interlock asks for all of those. Agents read with `cat`, `head`, `tail`, `rg` or `git show` rather than `sed` or `awk`.
 - Every file the workflow writes stays in the worktree: notes and scratch files go in the task folder.
 
@@ -244,6 +244,6 @@ A run that reaches its budget waits and appears in **Runs → Needs attention** 
 
 ## Existing libraries
 
-Copies of this starter added before Script delivery keep their own delivery: an agent pushes and opens the pull request, and its description may still point reviewers at the task folder. Upgrading Interlock does not change them. To use Script delivery, choose **Add another copy** and move your edits to it.
+Existing copies keep their prompts and delivery steps when you upgrade Interlock. In copies added before Script delivery, an agent pushes and opens the pull request, and its description may still point reviewers at the task folder. To use the shorter agent instructions and current delivery steps, choose **Add another copy** and move your edits to it.
 
 Adding this starter never changes copies of the original SDLC workflow. The picker does not count an original copy as a copy of this starter, so it offers **Add to library**; a copy added earlier as SDLC workflow v2 shows **Open workflow**. See [starter workflows](starter-workflows.md).
