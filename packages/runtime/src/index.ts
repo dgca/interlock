@@ -781,8 +781,8 @@ export class Engine {
   deleteWorkflow(id: string) {
     return this.deletion.deleteWorkflow(id);
   }
-  clone(id: string) {
-    return this.authoring.clone(id);
+  clone(id: string, draftRevision?: number) {
+    return this.authoring.clone(id, draftRevision);
   }
   publish(id: string | string[], cascade = false, publishedBy?: string) {
     return this.authoring.publish(id, cascade, publishedBy);

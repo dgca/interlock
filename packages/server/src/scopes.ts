@@ -29,6 +29,7 @@ export const procedureScopes: Readonly<
   // Proposals
   'proposals.create': EXECUTE_AUTHOR,
   'proposals.list': AUTHOR_OPERATE,
+  'proposals.status': AUTHOR_OPERATE,
   'proposals.get': AUTHOR_OPERATE,
   'proposals.decide': ADMIN,
   'proposals.settings': ADMIN,

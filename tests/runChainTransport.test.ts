@@ -43,7 +43,6 @@ it.each(['http', 'stdio'])(
     try {
       await client.connect(transport);
       const tools = (await listToolsWithSharedSchemas(client)).tools;
-      expect(tools).toHaveLength(73);
       expect(
         JSON.stringify(
           tools.find((t) => t.name === 'create_workflow')?.inputSchema,

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { proposalStatusSchema } from '@interlock/core/proposals';
 import type { createMcpClient } from '../client.js';
 import type { createProfileServer } from './register.js';
 
@@ -8,8 +9,14 @@ export function registerProposalTools(
   client: ReturnType<typeof createMcpClient>,
 ) {
   tool(
+    'read_workflow_proposals',
+    'List proposal summaries or get one status with the human decision, if any.',
+    { request: proposalStatusSchema },
+    ({ request }) => client.proposals.status(request),
+  );
+  tool(
     'propose_workflow_change',
-    'Propose a draft edit for a person to review; it never changes the workflow. In a claim pass workId and token to link its run and execution and default to its workflow; otherwise pass workflowId. Refused unless the workflow allows agent proposals, the edits stay within its allowed scope, and, without a claim on its runs, it allows that. Identical open proposals return the existing one; open proposals are capped per workflow and run.',
+    'Suggest edits for human review without changing the draft. Pass workId and token to link a claim and default its workflow, otherwise supply workflowId. Workflow policy gates scope and unclaimed proposals. Open proposals deduplicate and have per-workflow and per-run caps.',
     {
       workflowId: z.string().optional(),
       workId: z.string().optional(),

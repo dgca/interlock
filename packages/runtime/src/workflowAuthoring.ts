@@ -497,13 +497,17 @@ export class WorkflowAuthoring {
       return parent;
     });
   }
-  clone(id: string) {
-    const w = this.workflow(id);
-    if (this.store.workflows().some((child) => child.ownerWorkflowId === id))
-      throw new InterlockError(
-        'Cloning a workflow with children is not available yet.',
-      );
+  clone(id: string, draftRevision?: number) {
     return this.store.transaction(() => {
+      const w = this.workflow(id);
+      if (draftRevision !== undefined && draftRevision !== w.draftRevision)
+        throw new InterlockError(
+          'Draft changed elsewhere. Reload before cloning.',
+        );
+      if (this.store.workflows().some((child) => child.ownerWorkflowId === id))
+        throw new InterlockError(
+          'Cloning a workflow with children is not available yet.',
+        );
       const copy = this.create(
         `${w.name} copy`,
         w.description,

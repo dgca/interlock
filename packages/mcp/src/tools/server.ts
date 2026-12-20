@@ -104,7 +104,7 @@ export function createMcpServer(
   );
   tool(
     'workflow_simulation',
-    'Simulate a published workflow with ordered case fixtures; no model calls or network effects. action:run requires suiteId, suiteRevision, caseId, version, unique requestId. Poll action:get with id, offset, limit (default 20/max 100). Supports every node except continue-as-new Exits, which reject before execution. Human input fixture output is the answer; a detached Workflow fixture supplies the started run reference. Batch items/Parallel branches run one at a time; their steps take the next unused fixture for their node. Agent unclaimed timeouts and onFailure:route branches are simulated. Max 4 active simulations. action:list filters workflowId. action:capture returns definition, case, prompts, and output. action:cancel stops simulation.',
+    'Simulate a published version with ordered fixtures and no model or network calls (4 active max). Use unique requestId for run. Poll get by id (20 default, max 100). Continue-as-new exits reject. Human fixtures answer directly, detached workflows supply started run references. Batch and Parallel consume node fixtures serially. Supports unclaimed timeouts and onFailure:route. Filter list by workflowId. capture includes definition, case, prompts and output.',
     simulationToolSchema,
     ({ request }) => client.testbench.simulation(request),
   );
@@ -172,7 +172,7 @@ export function createMcpServer(
   );
   tool(
     'update_workflow_comparison',
-    'Explicitly update an existing comparison; never creates comparisons or publishes/promotes. action:cleanup_trial with id and sampleId retries blocked managed cleanup after execution stops. quiescent:true confirms harness stopped uncertain workers after expiry, cancellation or restart; never infer from run status. Cleanup is idempotent and retains patch/untracked exports. action:cancel with id stops queued starts and cancels active roots. Detached descendants remain independent unless cancelDetached:true. action:record_quality appends judgment for observed executed sample with id, sampleId, declared reviewer, reviewerKind human/agent, explicit rubric, score 0–5, optional notes. Optional requestId deduplicates writes; conflicting reuse rejects. Optional evaluation links captured run settings, accepted review/checks execution and artifact hashes. Max 1000 judgments/comparison. Inspect results with read_workflow_comparisons action:report.',
+    'Update an existing comparison without publishing. cleanup_trial retries blocked cleanup by sampleId. Only confirm quiescent:true after verifying uncertain workers stopped independently of run status. Cleanup preserves patch/untracked exports. cancel stops queued starts and active roots, excluding detached descendants unless cancelDetached:true. record_quality appends rubric judgments on executed samples (max 1000 per comparison). Reuse requestId with identical content to deduplicate. evaluation links settings, review/checks execution and artifact hashes. See read_workflow_comparisons report.',
     comparisonUpdateSchema,
     ({ request }) => {
       if (request.action === 'cancel') {
@@ -207,13 +207,13 @@ export function createMcpServer(
   );
   tool(
     'manage_variables',
-    'Explicit write-only local variable management: create (Config/Secret; optional value), update (metadata or replacement value), delete, or bind a portable ID directly to a same-kind local variable. Updates/deletion require expectedRevision; binding starts at revision 0. Unique case-insensitive names and 16 KiB string values; Secret cannot be empty. No Secret read-back. Prefer the local UI or CLI stdin for credentials: supplying a value through MCP discloses it to this agent and transport. Rotation affects new captures; old run revisions remain for retry/restart. Delete blocks retained workflow, active-run, and comparison dependencies; inspect first. It cannot recall delivered values or revoke provider credentials. Rebinding affects future captures and requires dependency review. Mutations return safe metadata only.',
+    'Write-only Config/Secret values (≤16 KiB, Secrets nonempty). Names ignore case. Use expectedRevision for edits/deletes. Bind portable IDs to same-kind local variables with expectedRevision (0 for first bind). Prefer local UI or CLI stdin for credentials. MCP exposes supplied values to agent and transport. Rotation/rebinding affects future captures. Review dependencies first. Old revisions persist for retry/restart. Retained workflows, active runs and comparisons can block deletion. Deleting cannot recall values or revoke provider credentials. Returns safe metadata.',
     z.object({ request: safeVariableMutationSchema }).strict(),
     (input) => client.variables.manage(input.request),
   );
   tool(
     'manage_model_aliases',
-    'Manage Agent presets (model aliases) with action list, inspect, create, update or delete. Candidates are tried in order. Permissions use the stricter of preset and step/workflow modes; null on update restores inheritance. An Agent with executorMode:"preset" treats model as the alias ID; "harness" treats executor as a profile ID and model literally. Workflow agentModelMode:"preset" or "literal" says how to read agentModel. Omit the modes for legacy routing. Updates and deletes require expectedRevision. Pass exactId:true with an inspected preset ID so inspect, update or delete cannot resolve a replacement preset by name. Bundles carry named requirements, and runs pin preset revisions.',
+    'Manage Agent presets. Candidates run in order of preference. Stricter permissions win. Update with null to inherit. executorMode:"preset" uses model as alias ID, "harness" uses executor profile ID and literal model. agentModelMode selects preset or literal workflow defaults. Omit modes for legacy routing. Use exactId:true with inspected IDs to prevent name fallback, plus expectedRevision for changes. Bundles name requirements. Runs pin revisions.',
     z
       .object({
         request: z.union([modelAliasReadSchema, modelAliasMutationSchema]),
@@ -356,7 +356,7 @@ export function createMcpServer(
   registerWorkflowLibraryTools(tool, client);
   tool(
     'export_workflow',
-    'Export workflow IDs, drafts, saved layouts, published versions, pins and dependencies. Format 4 added variable requirements, Format 6 model alias requirements. Later formats include disabled event triggers, prompt snapshots, authored alias IDs and Format 11 board suggestions. Excludes folder and board membership, credentials, values, model candidates, trigger state, history, tests, archive flags and deleted definitions. Missing dependencies block export.',
+    'Export drafts, layouts, versions, pins and dependencies. Bundles include Format 4 variable requirements, Format 6 model alias requirements, disabled triggers, prompt snapshots, alias IDs and board suggestions (Format 11). Excludes membership, credentials, values, candidates, trigger state, history, tests, archive flags and deleted definitions. Missing dependencies block export.',
     { id: z.string() },
     (input) => client.workflows.export(input),
   );
@@ -469,7 +469,7 @@ export function createMcpServer(
   );
   tool(
     'edit_workflow',
-    'Apply up to 100 ordered stable-ID edits with current draftRevision. Invalid edits or stale revision reject atomically. Updates shallowly replace fields; unset removes optional fields. Removing a group removes Batch descendants or Parallel members and incident edges. Surviving bindings and changed-port edges need explicit repair. Incomplete drafts save; publication blockers remain. Layout-only changes and No-op edits preserve revision and timestamp. Returned changes include moved nodes. diagnostics:summary keeps all errors, new/changed warnings, five unchanged samples and exact counts. Default all. Does not publish or run.',
+    'Apply up to 100 ordered stable-ID edits atomically at draftRevision. Updates are shallow. unset removes optional fields. Removing a group removes its members and incident edges. Repair remaining bindings and changed ports explicitly. Incomplete drafts save without publishing. Layout-only and no-op edits preserve revision and timestamp. Changes include moved nodes. diagnostics:summary keeps errors, changed/new warnings, five unchanged examples and counts.',
     {
       id: z.string(),
       draftRevision: z.number().int().positive(),
@@ -483,7 +483,7 @@ export function createMcpServer(
   registerProposalTools(tool, client);
   tool(
     'validate_workflow',
-    'Preflight stored draft or supplied JSON definition without saving. Returns draftRevision, saveable, publishable and located diagnostics. Save errors cover malformed/unknown fields and ownership. Publication checks graph, contracts, Batch/Parallel scopes, bindings, prompts and versions. Conservative contract warnings report unknown for ambiguous sources or unsupported schemas; runtime checks are authoritative. 2 MiB envelope limit; omit definition to validate a saved draft.',
+    'Check the saved draft or supplied definition (2 MiB envelope) without saving. Returns draftRevision, saveable, publishable and located diagnostics. Saving checks shape and ownership. Publication checks the graph, bindings, prompts, contracts and versions. Unknown contract warnings defer to runtime.',
     {
       id: z.string(),
       definition: authoringJsonSchema.optional(),
@@ -522,7 +522,7 @@ export function createMcpServer(
   );
   tool(
     'delete_workflow',
-    'Permanently delete a workflow, saved editor layout, published versions, cleanup identities, and all its runs/descendants, including Parallel branches, Batch item runs and detached runs, plus assignments, events, and local test suites/comparisons/simulations and workflow triggers/fire or delivery logs. Durable event-trigger receipts remain. To remove only selected run history, use manage_run_history. Active simulations, queued/active comparison pins, and unreconciled resource reservations block deletion. Managed trial cleanup must finish before deleting comparison receipts. Any child run with a parent from another workflow blocks deletion: ancestor runs and the entire run tree remain intact. External draft or retained published references, active affected runs, or owned children also block deletion with exact locations. Start receipts retain deleted tombstones. Prefer archived:true with update_workflow to hide unused workflows and preserve history.',
+    'Permanently remove the workflow, layout, versions, cleanup identities, run trees (including detached runs), assignments, events, tests, comparisons, simulations, triggers and logs. Event receipts and start tombstones survive. External references or parents, owned children, active runs/simulations, queued or active comparison pins, unreconciled reservations and unfinished trial cleanup block deletion. Prefer update_workflow archived:true to preserve history. Use manage_run_history for selected trees.',
     { id: z.string() },
     (input) => client.workflows.delete(input),
   );

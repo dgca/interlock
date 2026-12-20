@@ -24,11 +24,24 @@ import {
   type ProposalSettings,
   type ProposalSimulation,
   type ProposalSource,
+  type ProposalStatusQuery,
   type WorkflowProposal,
 } from '@interlock/core/proposals';
 import type { Store } from '@interlock/storage';
 import type { Engine } from './index.js';
 import { fingerprint } from './versionIdentity.js';
+
+function statusSummary(p: WorkflowProposal) {
+  return {
+    proposalId: p.id,
+    workflowId: p.workflowId,
+    runId: p.runId,
+    title: p.title,
+    baseDraftRevision: p.baseDraftRevision,
+    status: p.status,
+    updatedAt: p.updatedAt,
+  };
+}
 
 const collection = 'workflowProposals';
 const settingsCollection = 'workflowProposalSettings';
@@ -269,8 +282,7 @@ class WorkflowProposals {
     });
   }
 
-  list(input: unknown) {
-    const q = proposalListSchema.parse(input);
+  private page(q: ReturnType<typeof proposalListSchema.parse>) {
     const filters: Record<string, string> = {
       ...(q.workflowId ? { workflowId: q.workflowId } : {}),
       ...(q.runId ? { runId: q.runId } : {}),
@@ -282,6 +294,33 @@ class WorkflowProposals {
       q.offset,
       q.limit,
     );
+    return {
+      ...page,
+      nextOffset: q.offset + q.limit < page.total ? q.offset + q.limit : null,
+    };
+  }
+
+  /** Check outcomes without running a review simulation or returning edits. */
+  status(input: ProposalStatusQuery) {
+    if (input.action === 'list') {
+      const page = this.page(input);
+      return { ...page, items: page.items.map(statusSummary) };
+    }
+    const proposal = this.get(input.proposalId);
+    const decision = proposal.decision;
+    return {
+      ...statusSummary(proposal),
+      decision: decision && {
+        at: decision.at,
+        reason: decision.reason,
+        edited: proposal.status === 'approved' ? !!decision.edited : undefined,
+        draftRevision: decision.draftRevision,
+      },
+    };
+  }
+
+  list(input: unknown) {
+    const page = this.page(proposalListSchema.parse(input));
     const revisions = new Map<string, number | undefined>();
     const revision = (id: string) => {
       if (!revisions.has(id))
@@ -312,7 +351,7 @@ class WorkflowProposals {
         },
       })),
       total: page.total,
-      nextOffset: q.offset + q.limit < page.total ? q.offset + q.limit : null,
+      nextOffset: page.nextOffset,
     };
   }
 
