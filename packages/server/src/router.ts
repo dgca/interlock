@@ -627,9 +627,17 @@ export const appRouter = t.router({
       .input(id)
       .mutation(({ ctx, input }) => ctx.engine.deleteWorkflow(input.id)),
     clone: p
-      .input(id)
+      .input(
+        id.extend({ draftRevision: z.number().int().positive().optional() }),
+      )
       .mutation(({ ctx, input }) =>
-        ctx.engine.describeWorkflow(ctx.engine.clone(input.id)),
+        ctx.engine.describeWorkflow(
+          agentDraftEdit(
+            ctx,
+            (copy) => copy.id,
+            () => ctx.engine.clone(input.id, input.draftRevision),
+          ),
+        ),
       ),
     publish: p
       .input(id.extend({ cascade: z.boolean().optional() }))

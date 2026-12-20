@@ -50,6 +50,12 @@ During a claim, an agent calls `propose_workflow_change` with its `workId` and c
 
 People use `interlock proposals create` with the same fields and a `workflowId`.
 
+## Track a proposal over MCP
+
+Use `read_workflow_proposals` in the `author` or `operate` profile. With the `proposalId` returned by `propose_workflow_change`, pass `{"request":{"action":"get","proposalId":"PROPOSAL_ID"}}`. The result includes the status and, when decided, the approved draft revision and whether the edits changed, or the rejection reason.
+
+Pass `{"request":{"action":"list","workflowId":"WORKFLOW_ID","status":"open"}}` to list summaries. Filters for `workflowId`, `runId` and `status` are optional. Pages default to 10 items, up to 50. Pass `nextOffset` as `offset` until it is null. These reads omit edits and simulation payloads. Decisions and settings stay with people.
+
 ## Review a proposal
 
 1. Open the workflow's **Proposals** tab. It shows the number of open proposals. Filter the list by **Open**, **Approved** or **Rejected**.

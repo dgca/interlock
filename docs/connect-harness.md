@@ -255,6 +255,7 @@ When a workflow has [memory](memory.md) turned on, claimed prompts include a Mem
 | `manage_workflow_folders`                                                       | Create, rename or remove local folders and move library workflows.                                |
 | `list_workflows`, `get_workflow`                                                | Find workflows and inspect drafts, published input contracts and dependency pins.                 |
 | `create_workflow`, `update_workflow`, `publish_workflow`                        | Author a draft and publish an immutable version.                                                  |
+| `manage_workflow_draft`                                                         | Clone a workflow or discard saved draft edits by restoring the latest publication.                |
 | `start_run`, `get_run`                                                          | Start a published version and inspect its execution and descendants.                              |
 | `get_run_briefing`, `get_run_result`, `wait_for_run_change`                     | Resume with bounded snapshots, selected values, and finite scoped change waits.                   |
 | `list_work`, `claim_work`                                                       | Discover available assignments and reserve one with declared capabilities.                        |
@@ -268,7 +269,7 @@ When a workflow has [memory](memory.md) turned on, claimed prompts include a Mem
 | `preview_workflow_ownership`, `set_workflow_owner`                              | Preview and move existing workflows while preserving identity and history.                        |
 | `delete_workflow`                                                               | Permanently remove an unreferenced workflow and its inactive history.                             |
 
-Use `propose_workflow_change` to suggest a draft edit for a person to review, during a claim with its `workId` and `token` or with a `workflowId`. It is in the `execute` and `author` profiles, and refuses unless the workflow allows agent proposals. People review and decide outside MCP. See [proposed workflow changes](workflow-proposals.md).
+Use `propose_workflow_change` to suggest a draft edit for a person to review, during a claim with its `workId` and `token` or with a `workflowId`. It is in the `execute` and `author` profiles, and refuses unless the workflow allows agent proposals. Use `read_workflow_proposals` in `author` or `operate` to check the returned `proposalId` or list proposals by workflow, run, or status. People review and decide outside MCP. See [proposed workflow changes](workflow-proposals.md).
 
 Use `read_workflow_boards` and `manage_workflow_boards` to inspect run cards, manage shared board types, scope typed boards and assign workflows to column boards. See [Manage boards through MCP](workflow-boards.md#manage-boards-through-mcp).
 

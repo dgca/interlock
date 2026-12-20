@@ -93,6 +93,15 @@ export const proposalListSchema = z
   })
   .strict();
 
+export const proposalStatusSchema = z.discriminatedUnion('action', [
+  proposalListSchema.extend({
+    action: z.literal('list'),
+    limit: z.number().int().min(1).max(50).default(10),
+  }),
+  z.strictObject({ action: z.literal('get'), proposalId: id }),
+]);
+export type ProposalStatusQuery = z.infer<typeof proposalStatusSchema>;
+
 export const proposalDecisionSchema = z.discriminatedUnion('action', [
   z
     .object({

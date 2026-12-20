@@ -130,4 +130,41 @@ export function registerWorkflowLibraryTools(
       }
     },
   );
+  const source = z.strictObject({
+    id,
+    draftRevision: z.number().int().positive(),
+  });
+  tool(
+    'manage_workflow_draft',
+    'Use current draftRevision. clone creates an independent unpublished copy unless the source owns children. Check before retrying. restore_published discards draft edits for the latest published version, keeping layout.',
+    {
+      request: z.discriminatedUnion('action', [
+        source.extend({ action: z.literal('clone') }),
+        source.extend({
+          action: z.literal('restore_published'),
+          version: z.number().int().positive(),
+        }),
+      ]),
+    },
+    async ({ request }) => {
+      const { id, draftRevision } = request;
+      const workflow =
+        request.action === 'clone'
+          ? await client.workflows.clone({ id, draftRevision })
+          : await client.workflows.restorePublished({
+              id,
+              draftRevision,
+              version: request.version,
+            });
+      return {
+        id: workflow.id,
+        name: workflow.name,
+        ownerWorkflowId: workflow.ownerWorkflowId,
+        folderId: workflow.folderId,
+        draftRevision: workflow.draftRevision,
+        latestVersion: workflow.latestVersion,
+        draftMatchesLatest: workflow.draftMatchesLatest,
+      };
+    },
+  );
 }

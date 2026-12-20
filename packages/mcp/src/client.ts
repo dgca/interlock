@@ -34,12 +34,15 @@ export function createMcpClient(url?: string) {
       mutate: client.modelAliases.mutate.mutate,
     },
     executors: { manage: client.executors.manage.mutate },
-    proposals: { create: client.proposals.create.mutate },
     boardTypes: {
       list: client.boardTypes.list.query,
       get: client.boardTypes.get.query,
       save: client.boardTypes.save.mutate,
       delete: client.boardTypes.delete.mutate,
+    },
+    proposals: {
+      create: client.proposals.create.mutate,
+      status: client.proposals.status.query,
     },
     boards: {
       list: client.boards.list.query,
@@ -95,6 +98,8 @@ export function createMcpClient(url?: string) {
       previewVersionDeletion: client.workflows.previewVersionDeletion.query,
       deleteVersions: client.workflows.deleteVersions.mutate,
       delete: client.workflows.delete.mutate,
+      clone: client.workflows.clone.mutate,
+      restorePublished: client.workflows.restorePublished.mutate,
       export: client.workflows.export.query,
       import: client.workflows.import.mutate,
       list: client.workflows.list.query,

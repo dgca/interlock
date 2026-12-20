@@ -5,6 +5,7 @@ import {
   proposalDecisionSchema,
   proposalListSchema,
   proposalSettingsSchema,
+  proposalStatusSchema,
 } from '@interlock/core/proposals';
 import { workflowProposals } from '@interlock/runtime/workflowProposals';
 import { p, t, type Context } from './trpc.js';
@@ -24,6 +25,9 @@ export const proposalsRouter = t.router({
     .mutation(({ ctx, input }) =>
       workflowProposals(ctx.engine).create(input, ctx.author ?? 'person'),
     ),
+  status: p
+    .input(proposalStatusSchema)
+    .query(({ ctx, input }) => workflowProposals(ctx.engine).status(input)),
   list: p
     .input(proposalListSchema.default({}))
     .query(({ ctx, input }) => workflowProposals(ctx.engine).list(input)),

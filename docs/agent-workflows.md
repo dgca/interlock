@@ -569,6 +569,15 @@ Remove foreign current references through draft editing and publication. Histori
 
 Export carries the resulting ownership and includes owners/children as usual. Fresh import preserves it. Generic updates, Raw definitions, and imports cannot change an existing workflow's ownership; `force` does not bypass that restriction. Use the dedicated move operation on the destination library when needed.
 
+## Clone a workflow or discard draft edits
+
+In the `author` profile, call `manage_workflow_draft` with the current `id` and `draftRevision` from `list_workflows`.
+
+- `{"request":{"action":"clone","id":"WORKFLOW_ID","draftRevision":3}}` creates an independent, unpublished copy in the same folder. A child copies to the library root. Workflows that own children cannot be cloned. Pending Script approvals carry over, and the library’s agent approval policy applies to the copy. If a call times out, check for the copy before retrying.
+- `{"request":{"action":"restore_published","id":"WORKFLOW_ID","draftRevision":3,"version":2}}` **discards saved draft edits** and restores the latest published definition, preserving the editor layout. Pass the current `latestVersion` as `version`. If the draft or publication has changed, inspect it again before deciding whether to discard it.
+
+Both return the workflow ID, name, ownership, folder when filed, draft revision and publication state. Neither publishes a version.
+
 ## Archive, restore, or delete
 
 MCP `update_workflow` accepts `archived: true` or `false`. CLI provides `archive ID` and `restore ID`. Archive retains history and does not cancel active runs. New direct starts require an active workflow and owner; accepted keyed replays can inspect retained runs after archive. Minimal start receipts remain after deletion to prevent old requests from recreating work; existing published invocations retain their pins.

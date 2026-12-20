@@ -137,6 +137,7 @@ it('serves bounded tool profiles over MCP without changing the default tool set'
     }
     // Existing configurations keep every tool; each profile is a subset.
     expect(names.default).toEqual(names.all);
+    expect(names.all).toHaveLength(75);
     expect(text.default).toBe(text.all);
     expect(
       [...new Set([...names.execute, ...names.author, ...names.operate])]
@@ -157,6 +158,12 @@ it('serves bounded tool profiles over MCP without changing the default tool set'
         ),
         profile,
       ).toEqual([]);
+    expect(names.author).toContain('manage_workflow_draft');
+    expect(names.author).toContain('read_workflow_proposals');
+    expect(names.operate).toContain('read_workflow_proposals');
+    expect(names.operate).not.toContain('manage_workflow_draft');
+    expect(names.execute).not.toContain('manage_workflow_draft');
+    expect(names.execute).not.toContain('read_workflow_proposals');
     expect(names.author).toContain('manage_workflow_folders');
     expect(names.operate).toContain('list_workflows');
     expect(names.operate).not.toContain('manage_workflow_folders');
