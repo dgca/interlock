@@ -74,6 +74,11 @@ export function createMcpClient(url?: string) {
       delete: client.prompts.delete.mutate,
     },
     workflows: {
+      folders: client.workflows.folders.query,
+      createFolder: client.workflows.createFolder.mutate,
+      renameFolder: client.workflows.renameFolder.mutate,
+      removeFolder: client.workflows.removeFolder.mutate,
+      moveToFolder: client.workflows.moveToFolder.mutate,
       starters: client.workflows.starters.query,
       importStarter: client.workflows.importStarter.mutate,
       previewOwnership: client.workflows.previewOwnership.query,

@@ -15,7 +15,7 @@ import { NodeStallOverrides } from './NodeStallOverrides';
 import { NodeExecutorSelect } from '../executors/NodeExecutorSelect';
 import { ResourceBindingsEditor } from './ResourceBindingsEditor';
 import { AgentToolsEditor } from './AgentToolsEditor';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   NodeSettingsSections,
   NodeSection,
@@ -41,7 +41,7 @@ import {
   type FetchNode,
   type PollCheck,
 } from '@interlock/core';
-import { workflowTargets } from './workflowTargets';
+import { WorkflowTargetPicker } from './WorkflowTargetPicker';
 import { DurationInput } from './DurationInput';
 import { InputBindingsEditor } from './InputBindingsEditor';
 import { InputPathInput } from './InputPathInput';
@@ -65,7 +65,9 @@ export function NodeInspector({
   workflows,
   workflowsRead,
   workflowId,
+  workflowSource,
   hideWorkflowTarget = false,
+  focusVersion,
   creating = false,
   onOpenWorkflow,
   onChange,
@@ -86,13 +88,20 @@ export function NodeInspector({
   workflows: WorkflowCatalogEntry[];
   workflowsRead?: WorkspaceRead;
   workflowId?: string;
+  workflowSource?: ReactNode;
   hideWorkflowTarget?: boolean;
+  focusVersion?: boolean;
   creating?: boolean;
   onOpenWorkflow?: (id: string) => void;
   onChange: (node: WorkflowNode) => void;
   definition?: WorkflowDefinition;
   onBoundaryChange?: (schema: WorkflowDefinition['inputSchema']) => void;
 }) {
+  const versionRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Reveal the pin after NodeSettingsSections resets the panel scroll.
+    if (focusVersion) versionRow.current?.scrollIntoView({ block: 'center' });
+  }, [focusVersion]);
   const [localSection, setLocalSection] = useState<NodeSectionName>('work');
   const active = section ?? localSection;
   const waitModes = useRef<Partial<Record<WaitTiming['kind'], WaitTiming>>>({});
@@ -585,88 +594,64 @@ export function NodeInspector({
             />
           </NodeSection>
         )}
+        {node.kind === 'workflow' && workflowSource && (
+          <NodeSection name="work">{workflowSource}</NodeSection>
+        )}
         {node.kind === 'workflow' && !hideWorkflowTarget && (
           <NodeSection name="work">
-            <NativeSelect
-              mb="md"
-              label="Referenced workflow"
+            <WorkflowTargetPicker
+              workflows={workflows}
+              workflowId={workflowId}
+              selectedId={node.workflowId}
               disabled={workflowsRead && !workflowsRead.ready}
-              value={node.workflowId}
-              onChange={(e) =>
+              onSelect={(target) =>
                 patch({
-                  workflowId: e.target.value,
-                  version:
-                    workflows.find((w) => w.id === e.target.value)
-                      ?.latestVersion || null,
-                })
-              }
-            >
-              {!workflows.some((w) => w.id === node.workflowId) && (
-                <option value={node.workflowId} disabled>
-                  Choose a workflow
-                </option>
-              )}
-              {[true, false].map((owned) => (
-                <optgroup
-                  key={String(owned)}
-                  label={
-                    owned ? 'Children of this workflow' : 'Library workflows'
-                  }
-                >
-                  {workflowTargets(workflows, workflowId, node.workflowId)
-                    .filter((w) => Boolean(w.ownerWorkflowId) === owned)
-                    .map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name}
-                        {!w.latestVersion ? ' · Not published' : ''}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
-            </NativeSelect>
-
-            {workflowsRead && (
-              <WorkspaceReadWarning reads={[workflowsRead]} inline />
-            )}
-            <TextInput
-              mb="md"
-              label="Pinned version"
-              className={styles.number}
-              type="number"
-              min={1}
-              value={node.version ?? ''}
-              placeholder="Not published"
-              onChange={(e) =>
-                patch({
-                  version: e.target.value ? Number(e.target.value) : null,
+                  workflowId: target.id,
+                  version: target.latestVersion || null,
                 })
               }
             />
-            {(() => {
-              const target = workflows.find((w) => w.id === node.workflowId);
-              if (!target) return null;
-              return (
-                <>
-                  <p className="hint">
-                    {target.ownerWorkflowId
-                      ? `Child of ${workflows.find((w) => w.id === target.ownerWorkflowId)?.name ?? 'this workflow'}`
-                      : 'Library workflow'}
-                  </p>
-                  {target.latestVersion > (node.version ?? 0) && (
-                    <Button
-                      onClick={() => patch({ version: target.latestVersion })}
-                    >
-                      Use v{target.latestVersion}
-                    </Button>
-                  )}
-                  {onOpenWorkflow && (
-                    <Button onClick={() => onOpenWorkflow(target.id)}>
-                      {target.ownerWorkflowId ? 'Open child' : 'Open workflow'}
-                    </Button>
-                  )}
-                </>
-              );
-            })()}
+            {workflowsRead && (
+              <WorkspaceReadWarning reads={[workflowsRead]} inline />
+            )}
+            <div ref={versionRow} className={styles.versionRow}>
+              <TextInput
+                data-autofocus={focusVersion || undefined}
+                label="Pinned version"
+                className={styles.number}
+                type="number"
+                min={1}
+                value={node.version ?? ''}
+                placeholder="Not pinned"
+                onChange={(e) =>
+                  patch({
+                    version: e.target.value ? Number(e.target.value) : null,
+                  })
+                }
+              />
+              {(() => {
+                const target = workflows.find((w) => w.id === node.workflowId);
+                if (!target) return null;
+                return (
+                  <>
+                    {target.latestVersion > (node.version ?? 0) && (
+                      <Button
+                        onClick={() => patch({ version: target.latestVersion })}
+                      >
+                        Use v{target.latestVersion}
+                      </Button>
+                    )}
+                    {onOpenWorkflow && (
+                      <Button onClick={() => onOpenWorkflow(target.id)}>
+                        {target.ownerWorkflowId
+                          ? 'Open child'
+                          : 'Open workflow'}
+                      </Button>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
           </NodeSection>
         )}
         {node.kind === 'workflow' && (

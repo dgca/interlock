@@ -64,6 +64,7 @@ export function createWorkflow(
     ownerWorkflowId?: string | null;
     layout?: DraftLayout;
     imported?: boolean;
+    folderId?: string;
   },
 ) {
   return agentDraftEdit(
@@ -76,6 +77,7 @@ export function createWorkflow(
         input.definition,
         input.ownerWorkflowId,
         input.layout,
+        input.folderId,
       );
       if (input.imported)
         ctx.engine.scriptApprovals.record(workflow.id, [], [workflow.draft]);

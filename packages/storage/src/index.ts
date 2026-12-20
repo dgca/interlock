@@ -42,12 +42,13 @@ import {
 } from './currentState.js';
 export type { ProjectionState } from './currentState.js';
 import { runSummaries } from './runSummaries.js';
-import { workflowCatalog, promptCatalog, suiteRuns } from './catalogs.js';
+import * as catalogs from './catalogs.js';
 import {
   boardRuns,
   finishedBoardRuns,
   referencedBoardColumns,
   type Tail,
+  workflowBoardId,
   workflowBoardStageColumn,
 } from './workflowBoards.js';
 import { Transcripts } from './transcripts.js';
@@ -68,7 +69,6 @@ import type {
   RunSummaryQuery,
   RunAncestry,
   WorkRequest,
-  Workflow,
   WorkflowVersion,
   RunEvent,
   SavedPrompt,
@@ -394,7 +394,7 @@ export class Store {
       .map((row) => JSON.parse(row.value as string) as T);
   }
   latestSimulations<T>(suiteId: string): T[] {
-    return suiteRuns(this.db, suiteId) as T[];
+    return catalogs.suiteRuns(this.db, suiteId) as T[];
   }
   forWork<T>(collection: string, value: string, field: Field = 'workId'): T[] {
     return this.db
@@ -469,17 +469,17 @@ export class Store {
     this.recordDeletedVersion(value);
     this.remove('versions', `${value.workflowId}:${value.version}`);
   }
-  workflows() {
-    return this.list<Workflow>('workflows').map((w) => ({
-      ...w,
-      ownerWorkflowId: w.ownerWorkflowId ?? null,
-    }));
+  workflows(folderId?: string | null) {
+    return catalogs.workflows(this.db, folderId);
   }
   workflowCatalog(query: WorkflowCatalogQuery = {}) {
-    return workflowCatalog(this.db, query);
+    return catalogs.workflowCatalog(this.db, query);
+  }
+  workflowCallers(id: string) {
+    return catalogs.workflowCallers(this.db, id);
   }
   promptCatalog() {
-    return promptCatalog(this.db);
+    return catalogs.promptCatalog(this.db);
   }
   runs() {
     return this.list<Run>('runs');
@@ -491,13 +491,7 @@ export class Store {
     return referencedBoardColumns(this.db, ids);
   }
   workflowBoardId(workflowId: string) {
-    const row = this.db
-      .prepare(
-        `SELECT json_extract(value, '$.boardId') AS boardId
-         FROM documents WHERE collection = 'workflows' AND id = ?`,
-      )
-      .get(workflowId);
-    return (row?.boardId as string | null | undefined) ?? null;
+    return workflowBoardId(this.db, workflowId);
   }
   workflowBoardStageColumn(workflowId: string, stageId: string) {
     return workflowBoardStageColumn(this.db, workflowId, stageId);

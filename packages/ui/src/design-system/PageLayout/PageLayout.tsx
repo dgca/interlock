@@ -1,4 +1,4 @@
-import { ActionIcon, Tabs } from '@mantine/core';
+import { ActionIcon, Tabs, Tooltip } from '@mantine/core';
 import { Placeholder } from '../LoadingSkeleton/LoadingSkeleton';
 import { useEffect, useRef, type ReactNode, type Ref } from 'react';
 
@@ -8,6 +8,7 @@ import classes from './WorkspacePage.module.css';
 
 export function PageHeader({
   title,
+  titleAction,
   subtitle,
   status,
   onBack,
@@ -17,6 +18,7 @@ export function PageHeader({
   busy = false,
 }: {
   title: string;
+  titleAction?: ReactNode;
   subtitle?: ReactNode;
   status?: ReactNode;
   onBack?: () => void;
@@ -32,16 +34,21 @@ export function PageHeader({
     >
       <div className={classes.headerHeading}>
         {onBack && (
-          <ActionIcon
-            variant="subtle"
-            aria-label={backLabel}
-            onClick={onBack}
-            disabled={busy}
-          >
-            <ArrowLeft size={18} />
-          </ActionIcon>
+          <Tooltip label={backLabel} openDelay={350}>
+            <ActionIcon
+              variant="subtle"
+              aria-label={backLabel}
+              onClick={onBack}
+              disabled={busy}
+            >
+              <ArrowLeft size={18} />
+            </ActionIcon>
+          </Tooltip>
         )}
-        <div className={classes.title}>
+        <div
+          className={classes.title}
+          data-compact={titleAction ? true : undefined}
+        >
           <h1 title={title}>{title}</h1>
           {subtitle && <div className={classes.subtitle}>{subtitle}</div>}
           {status && (
@@ -50,6 +57,7 @@ export function PageHeader({
             </div>
           )}
         </div>
+        {titleAction}
       </div>
       {(controls || actions) && (
         <div className={classes.headerTools}>

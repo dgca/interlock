@@ -12,6 +12,9 @@ import type { Action } from '../../lib/useActionFeedback';
 import { useEditorDraft } from '../../lib/useEditorDraft';
 import { flushSync } from 'react-dom';
 import { WorkflowEditorStatus } from './WorkflowPublication';
+import type { useWorkflowEditorNavigation } from './workflowLibraryNavigation';
+import { WorkflowDependencies } from './WorkflowDependencies';
+import { FirstPublication } from './FirstPublication';
 import { WorkflowChildren } from './WorkflowChildren';
 import {
   routedSections,
@@ -61,7 +64,6 @@ import { parseRawDefinition } from './rawDefinition';
 import { SettingsDialog, type Settings } from './SettingsDialog';
 import { WorkflowActionsMenu } from './WorkflowActionsMenu';
 import { DraftRecoveryDialog, type DraftRecovery } from './DraftRecoveryDialog';
-import { DeleteWorkflowDialog } from './DeleteWorkflowDialog';
 import { PublishReviewDialog } from './PublishReviewDialog';
 import { FlowNode, type CanvasNode } from './FlowNode';
 import { RestoreHandleBounds } from './RestoreHandleBounds';
@@ -75,7 +77,11 @@ import {
 } from './useWorkflowHistory';
 import { useWorkflowLayout } from './useWorkflowLayout';
 import { useBoxZoom } from './useBoxZoom';
-import { canvasNavigation, CanvasZoomBox } from './CanvasNavigation';
+import {
+  canvasNavigation,
+  CanvasZoomBox,
+  nodeFocusTarget,
+} from './CanvasNavigation';
 import navigationStyles from './CanvasNavigation.module.css';
 import { placeParallelMembers, tidyWorkflow } from '@interlock/core/layout';
 import { tidyWorkflowElk } from './workflowLayoutElk';
@@ -129,7 +135,9 @@ export function WorkflowEditor({
   workflowsRead,
   owner,
   ownerRead,
+  pinForNode,
   onBack,
+  navigation,
   onRun,
   onSaved,
   onPublicationChecked,
@@ -149,7 +157,9 @@ export function WorkflowEditor({
   workflowsRead?: WorkspaceRead;
   owner?: Workflow;
   ownerRead?: WorkspaceRead;
+  pinForNode?: string;
   onBack: () => void;
+  navigation?: ReturnType<typeof useWorkflowEditorNavigation>;
   onRun: (workflow: Workflow) => void;
   onSaved: (w: Workflow) => void;
   onPublicationChecked: (workflowId: string, latestVersion: number) => number;
@@ -158,11 +168,11 @@ export function WorkflowEditor({
   onDeleted?: () => void;
   section?: WorkflowSection;
   onSectionChange?: (section: WorkflowSection) => void;
-  onOpenWorkflow?: (id: string) => void;
+  onOpenWorkflow?: (id: string, pinForNode?: string) => void;
   /** Content of the selected Runs, Tests or Report section. */
   sectionView?: ReactNode;
 }) {
-  const [deleting, setDeleting] = useState(false);
+  const [actionDialog, setActionDialog] = useState<'move' | 'delete'>();
   const [recovery, setRecovery] = useState<DraftRecovery>();
   const [review, setReview] = useState<{
     draft: WorkflowDefinition;
@@ -261,6 +271,7 @@ export function WorkflowEditor({
     [selected, setSelected] = useState<Set<string>>(new Set());
   const workflowActions = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState<{
+    focusVersion?: boolean;
     node?: WorkflowNode;
     creating?: boolean;
     batchId?: string;
@@ -279,7 +290,7 @@ export function WorkflowEditor({
     section === 'editor' &&
       view === 'visual' &&
       !editing &&
-      !deleting &&
+      !actionDialog &&
       !recovery &&
       !history.groupStart,
   );
@@ -308,7 +319,7 @@ export function WorkflowEditor({
     section === 'editor' &&
     view === 'visual' &&
     !editing &&
-    !deleting &&
+    !actionDialog &&
     !recovery &&
     !review &&
     !pending &&
@@ -479,6 +490,15 @@ export function WorkflowEditor({
     false,
     dirty || layout.saving || Boolean(layout.error),
   );
+  const pendingStep =
+    pinForNode &&
+    owner?.draft.nodes.find(
+      (step) =>
+        step.id === pinForNode &&
+        step.kind === 'workflow' &&
+        step.workflowId === workflow.id &&
+        step.version === null,
+    );
   const perform = (
     action: 'save' | 'publish' | 'restore',
     fn: () => Promise<Workflow | undefined>,
@@ -506,7 +526,9 @@ export function WorkflowEditor({
       void act(
         async () => result,
         action === 'publish'
-          ? `Published “${result.name}” as v${result.latestVersion}.`
+          ? pendingStep && result.latestVersion === 1
+            ? undefined
+            : `Published “${result.name}” as v${result.latestVersion}.`
           : action === 'restore'
             ? `Restored v${result.latestVersion} to the draft.`
             : 'Workflow draft saved.',
@@ -556,7 +578,7 @@ export function WorkflowEditor({
   }, [dirty, onDirty]);
   const historyBlocked = Boolean(
     editing ||
-    deleting ||
+    actionDialog ||
     recovery ||
     pending ||
     history.groupStart ||
@@ -595,7 +617,7 @@ export function WorkflowEditor({
           'input:not([type="radio"]), textarea, select, [contenteditable]:not([contenteditable="false"])',
         ) ||
         editing ||
-        deleting ||
+        actionDialog ||
         section !== 'editor'
       )
         return;
@@ -634,7 +656,7 @@ export function WorkflowEditor({
       selected,
       selectedEdges,
       hovered,
-      onEdit: (node) => setEditing({ node }),
+      onEdit: (node, focusVersion) => setEditing({ node, focusVersion }),
       onFocusNode: (id) => {
         setSelected(new Set([id]));
         setSelectedEdges(new Set());
@@ -728,13 +750,16 @@ export function WorkflowEditor({
     childName: string,
     settings: Settings,
     nodeId?: string,
+    reusable?: { folderId?: string },
   ) => {
     if (actionInFlight.current)
       throw new Error('Wait for the current save to finish.');
     if (rawEdited || rawInvalid)
-      throw new Error('Save or discard Raw changes before creating a child.');
+      throw new Error(
+        'Save or discard Raw changes before creating a workflow.',
+      );
     if (remoteChanged)
-      throw new Error('Load the latest draft before creating a child.');
+      throw new Error('Load the latest draft before creating a workflow.');
     actionInFlight.current = true;
     setNavigationPending(true);
     setPending('save');
@@ -744,6 +769,7 @@ export function WorkflowEditor({
         name: childName,
         parentDraftRevision: revision,
         parent: settings,
+        reusable,
         nodeId,
       });
       if (!mounted.current) return;
@@ -766,7 +792,8 @@ export function WorkflowEditor({
         onSaved(result.child);
         onDirty(false);
       });
-      onOpenWorkflow?.(result.child.id);
+      if (nodeId) onOpenWorkflow?.(result.child.id, nodeId);
+      else onOpenWorkflow?.(result.child.id);
     } finally {
       actionInFlight.current = false;
       setNavigationPending(false);
@@ -780,6 +807,7 @@ export function WorkflowEditor({
       const parent = await api.workflows.useChildVersion.mutate({
         id: owner.id,
         childId: workflow.id,
+        reusable: workflow.ownerWorkflowId ? undefined : true,
         nodeId,
         version: workflow.latestVersion,
         draftRevision: owner.draftRevision,
@@ -813,18 +841,17 @@ export function WorkflowEditor({
       <PageHeader
         title={name}
         onBack={onBack}
-        backLabel={
-          owner
-            ? `Back to ${owner.name}`
-            : workflow.ownerWorkflowId
-              ? 'Back to parent workflow'
-              : 'Back to workflows'
-        }
+        backLabel={navigation?.label ?? 'Back to workflows'}
         status={
           <WorkflowEditorStatus
             workflow={workflow}
             dirty={dirty}
             savingLayout={layout.saving}
+            parentLink={
+              workflow.ownerWorkflowId && owner && navigation
+                ? { name: owner.name, ...navigation.linkProps(owner.id) }
+                : undefined
+            }
           />
         }
         actions={
@@ -921,6 +948,11 @@ export function WorkflowEditor({
                   : undefined
               }
               onSettings={() => setEditing({})}
+              workflow={workflow}
+              act={act}
+              dialog={actionDialog}
+              setDialog={setActionDialog}
+              onDeleted={onDeleted}
               onDiscard={
                 dirty
                   ? () => setRecovery(remoteChanged ? 'reload' : 'discard')
@@ -929,7 +961,6 @@ export function WorkflowEditor({
               onRestore={
                 restoreTarget ? () => setRecovery(restoreTarget) : undefined
               }
-              onDelete={() => setDeleting(true)}
             />
             <Button
               className={styles.headerAction}
@@ -962,42 +993,18 @@ export function WorkflowEditor({
         </div>
       )}
       {ownerRead && <WorkspaceReadWarning reads={[ownerRead]} />}
-      {owner && (
-        <div className={styles.conflict}>
-          <span>
-            Child of {owner.name}. Publish here, then select a version for the
-            parent.
-          </span>
-          {workflow.latestVersion > 0 &&
-            owner.draft.nodes
-              .filter(
-                (n) =>
-                  n.kind === 'workflow' &&
-                  n.workflowId === workflow.id &&
-                  n.version !== workflow.latestVersion,
-              )
-              .map((node) => (
-                <Button
-                  key={node.id}
-                  disabled={dirty || Boolean(pending)}
-                  title={
-                    dirty ? 'Save or discard child edits first' : undefined
-                  }
-                  onClick={() =>
-                    perform(
-                      'save',
-                      () => useChildVersion(node.id),
-                      () => onOpenWorkflow?.(owner.id),
-                    )
-                  }
-                >
-                  Use v{workflow.latestVersion} in {node.label}
-                </Button>
-              ))}
-          <Button onClick={() => onOpenWorkflow?.(owner.id)}>
-            Back to {owner.name}
-          </Button>
-        </div>
+      {owner && pendingStep && workflow.latestVersion === 1 && (
+        <FirstPublication
+          callerName={owner.name}
+          disabled={dirty || Boolean(pending)}
+          onPin={() =>
+            perform(
+              'save',
+              () => useChildVersion(pendingStep.id),
+              () => onOpenWorkflow?.(owner.id),
+            )
+          }
+        />
       )}
       <Tabs
         className={styles.sections}
@@ -1009,7 +1016,15 @@ export function WorkflowEditor({
       >
         <PageTabList
           label="Workflow sections"
-          items={sectionTabs(workflow, proposalCount, memoryReviews.count)}
+          items={sectionTabs(
+            workflow,
+            proposalCount,
+            memoryReviews.count,
+            workflowsRead?.ready
+              ? workflows.filter((w) => w.ownerWorkflowId === workflow.id)
+                  .length
+              : undefined,
+          )}
         />
         {section === 'editor' && workflowsRead && (
           <WorkspaceReadWarning reads={[workflowsRead]} />
@@ -1254,6 +1269,7 @@ export function WorkflowEditor({
                     setEditing({ node: n.data.node });
                   }}
                   {...canvasNavigation(boxZoom.active)}
+                  {...navigation?.canvasProps}
                   fitViewOptions={editorFitView}
                   selectionOnDrag={!boxZoom.active}
                   selectionKeyCode={boxZoom.active ? null : 'Shift'}
@@ -1348,6 +1364,7 @@ export function WorkflowEditor({
               loading={<WorkflowCardsSkeleton />}
             >
               <WorkflowChildren
+                {...navigation?.childProps}
                 workflow={{ ...workflow, draft }}
                 workflows={workflows}
                 disabled={
@@ -1366,6 +1383,25 @@ export function WorkflowEditor({
             </WorkspaceReads>
           </Tabs.Panel>
         )}
+        <Tabs.Panel value="dependencies" className={styles.runsView}>
+          {section === 'dependencies' && (
+            <WorkflowDependencies
+              linkProps={navigation?.linkProps}
+              workflow={workflow}
+              workflows={workflows}
+              workflowsRead={workflowsRead}
+              draft={draft}
+              onEdit={
+                rawEdited || rawInvalid || Boolean(pending)
+                  ? undefined
+                  : (node, focusVersion) => {
+                      onSectionChange?.('editor');
+                      setEditing({ node, focusVersion });
+                    }
+              }
+            />
+          )}
+        </Tabs.Panel>
         {routedSections.map((value) => (
           <Tabs.Panel
             key={value}
@@ -1470,19 +1506,11 @@ export function WorkflowEditor({
           }}
         />
       )}
-      {deleting && (
-        <DeleteWorkflowDialog
-          workflow={workflow}
-          act={act}
-          returnFocusTo={() => workflowActions.current}
-          onClose={() => setDeleting(false)}
-          onDeleted={onDeleted}
-        />
-      )}
       {editing && (
         <SettingsDialog
           workflowsRead={workflowsRead}
           node={editing.node}
+          focusVersion={editing.focusVersion}
           creating={editing.creating}
           parentBatchId={editing.batchId}
           parentParallel={editing.parallel}
@@ -1498,35 +1526,16 @@ export function WorkflowEditor({
           returnFocusTo={() => {
             const id = editing.node?.id ?? editing.parallel?.parallelId;
             if (!id) return editing.creating ? null : workflowActions.current;
-            const card = Array.from(
-              editorRef.current?.querySelectorAll<HTMLElement>(
-                '.react-flow__node[data-id]',
-              ) ?? [],
-            ).find((element) => element.dataset.id === id);
-            if (editing.parallel) {
-              const lane = Array.from(
-                card?.querySelectorAll<HTMLElement>('[data-parallel-lane]') ??
-                  [],
-              ).find(
-                (element) =>
-                  element.dataset.parallelLane ===
-                  editing.parallel?.parallelBranchId,
-              );
-              return lane?.querySelector('button') ?? card ?? null;
-            }
-            return (
-              card?.querySelector<HTMLElement>(
-                'button[aria-label^="Edit "], button.nodrag',
-              ) ??
-              card ??
-              null
+            return nodeFocusTarget(
+              editorRef.current,
+              id,
+              editing.parallel?.parallelBranchId,
             );
           }}
           onOpenWorkflow={onOpenWorkflow}
+          canOwnChildren={!workflow.ownerWorkflowId}
           onCreateChild={
-            !workflow.ownerWorkflowId && !workflow.archived && onOpenWorkflow
-              ? createChild
-              : undefined
+            !workflow.archived && onOpenWorkflow ? createChild : undefined
           }
           onClose={() => setEditing(undefined)}
           onApply={(next) => {

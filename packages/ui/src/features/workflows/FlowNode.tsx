@@ -31,8 +31,10 @@ import {
   hasTimeoutRoute,
   STARTED_RUN_SCHEMA,
   humanAnswerContract,
+  type WorkflowCatalogEntry,
   type WorkflowNode,
 } from '@interlock/core';
+import { WorkflowVersionHint } from './WorkflowVersionHint';
 import { nodeTypeLabel } from './nodePresentation';
 import styles from './WorkflowEditor.module.css';
 import { formatDuration } from './DurationInput';
@@ -40,6 +42,10 @@ import { conditionColors } from './conditionColors';
 import { outputPortTop, type ParallelLane } from '@interlock/core/layout';
 import { parallelEndHandle } from './parallelReturns';
 import { TOOL_SOURCE_HANDLE, TOOL_TARGET_HANDLE } from './editorConnections';
+export type CanvasWorkflow = Pick<
+  WorkflowCatalogEntry,
+  'id' | 'name' | 'ownerWorkflowId' | 'latestVersion'
+>;
 export type CanvasNode = Node<{
   node: WorkflowNode;
   status?: string;
@@ -55,10 +61,9 @@ export type CanvasNode = Node<{
     label: string;
   };
   boundarySchema?: WorkflowNode['inputSchema'];
-  onEdit?: () => void;
+  onEdit?: (focusVersion?: boolean) => void;
   onOpen?: () => void;
-  targetName?: string;
-  ownedTarget?: boolean;
+  target?: CanvasWorkflow;
   onAdd?: () => void;
   onAddBranch?: (branchId: string) => void;
   onToggle?: () => void;
@@ -267,7 +272,7 @@ function FlowNodeBody({ data, selected }: NodeProps<CanvasNode>) {
           ? `Unclaimed timeout · ${formatDuration(n.unclaimedTimeoutMs)}`
           : `${n.context.mode === 'fresh' ? 'Fresh' : 'Current'} context · ${n.maxAttempts} ${n.maxLeaseExpiries === undefined ? 'attempts' : `failures · ${n.maxLeaseExpiries} expiries`}`
         : n.kind === 'workflow'
-          ? `${data.targetName ?? 'Workflow'} · ${n.version === null ? 'Not published' : `v${n.version}`}`
+          ? `${data.target?.name ?? 'Workflow'} · ${n.version === null ? 'Not pinned' : `v${n.version}`}`
           : n.kind === 'fetch'
             ? `Method: ${n.method}`
             : n.kind === 'condition'
@@ -369,7 +374,7 @@ function FlowNodeBody({ data, selected }: NodeProps<CanvasNode>) {
           )}
           {data.status && <span>{data.status}</span>}
           {data.onEdit && (
-            <button className="nodrag nopan" onClick={data.onEdit}>
+            <button className="nodrag nopan" onClick={() => data.onEdit?.()}>
               Settings
             </button>
           )}
@@ -519,6 +524,14 @@ function FlowNodeBody({ data, selected }: NodeProps<CanvasNode>) {
                 n.kind === 'input' && Boolean(n.humanInput),
               )}
         </span>
+        {n.kind === 'workflow' && data.target && data.onEdit && (
+          <WorkflowVersionHint
+            pinned={n.version}
+            latest={data.target.latestVersion}
+            step={n.label}
+            onReview={() => data.onEdit?.(true)}
+          />
+        )}
         {data.status && (
           <i title={data.status} className={styles[data.status]} />
         )}
@@ -555,7 +568,7 @@ function FlowNodeBody({ data, selected }: NodeProps<CanvasNode>) {
                 data.onOpen?.();
               }}
             >
-              {data.ownedTarget ? 'Open child' : 'Open workflow'}
+              {data.target?.ownerWorkflowId ? 'Open child' : 'Open workflow'}
             </button>
           )}
         </div>

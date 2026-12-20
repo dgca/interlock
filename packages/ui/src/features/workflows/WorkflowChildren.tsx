@@ -1,6 +1,8 @@
 import {
   Tabs,
   TextInput,
+  Menu,
+  ActionIcon,
   Button,
   Modal,
   ModalBody,
@@ -12,7 +14,14 @@ import {
 
 import { useId, useRef, useState } from 'react';
 
-import { Plus, Search, Trash2 } from 'lucide-react';
+import { MoveWorkflowDialog, WorkflowMoveItem } from './MoveWorkflowDialog';
+import {
+  Plus,
+  Search,
+  Trash2,
+  MoreHorizontal,
+  ArrowUpRight,
+} from 'lucide-react';
 import type { Workflow, WorkflowCatalogEntry } from '@interlock/core';
 
 import type { Action } from '../../lib/useActionFeedback';
@@ -27,6 +36,8 @@ import {
 import { WorkflowPublicationBadge } from './WorkflowPublication';
 import { workflowTabs } from './workflowListConfig';
 
+export type ChildFilters = { archived: boolean; query: string };
+
 export function WorkflowChildren({
   workflow,
   workflows,
@@ -34,6 +45,8 @@ export function WorkflowChildren({
   onCreate,
   act,
   disabled,
+  initialFilters,
+  onFiltersChange,
 }: {
   workflow: Workflow;
   workflows: WorkflowCatalogEntry[];
@@ -41,14 +54,22 @@ export function WorkflowChildren({
   onCreate: (name: string) => Promise<void>;
   act: Action;
   disabled: boolean;
+  initialFilters?: ChildFilters;
+  onFiltersChange?: (filters: ChildFilters) => void;
 }) {
   const createFormId = useId();
   const searchInput = useRef<HTMLInputElement>(null);
   const deleteTrigger = useRef<HTMLButtonElement | null>(null);
   const [name, setName] = useState('');
-  const [archived, setArchived] = useState(false);
-  const [query, setQuery] = useState('');
+  const [{ archived, query }, setFilters] = useState(
+    initialFilters ?? { archived: false, query: '' },
+  );
+  function filter(next: ChildFilters) {
+    setFilters(next);
+    onFiltersChange?.(next);
+  }
   const [creating, setCreating] = useState(false);
+  const [moving, setMoving] = useState<WorkflowCatalogEntry>();
   const [deleting, setDeleting] = useState<WorkflowCatalogEntry>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -71,7 +92,7 @@ export function WorkflowChildren({
       className={workspacePage.page}
       aria-label="Child workflows"
       value={archived ? 'archived' : 'active'}
-      onChange={(value) => setArchived(value === 'archived')}
+      onChange={(value) => filter({ archived: value === 'archived', query })}
     >
       <PageTabList
         label="Child workflow status"
@@ -85,7 +106,7 @@ export function WorkflowChildren({
               placeholder="Search child workflows"
               leftSection={<Search size={14} />}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => filter({ archived, query: e.target.value })}
             />
             <Button
               variant="primary"
@@ -120,18 +141,42 @@ export function WorkflowChildren({
                   status={<WorkflowPublicationBadge workflow={child} />}
                   metadata={`${steps} ${steps === 1 ? 'step' : 'steps'} · ${uses ? `Used in ${uses} ${uses === 1 ? 'step' : 'steps'}` : 'Not used in draft'}${child.latestVersion ? ` · v${child.latestVersion}` : ''}`}
                   actions={
-                    <Button
-                      variant="secondary"
-                      aria-label={`Delete ${child.name}`}
-                      leftSection={<Trash2 size={16} aria-hidden="true" />}
-                      disabled={disabled}
-                      onClick={(event) => {
-                        deleteTrigger.current = event.currentTarget;
-                        setDeleting(child);
-                      }}
-                    >
-                      Delete
-                    </Button>
+                    <Menu position="bottom-end" width={204}>
+                      <Menu.Target>
+                        <ActionIcon
+                          aria-label={`Actions for ${child.name}`}
+                          variant="subtle"
+                          color="gray"
+                          disabled={disabled}
+                          onClick={(e) => {
+                            deleteTrigger.current = e.currentTarget;
+                          }}
+                        >
+                          <MoreHorizontal size={19} />
+                        </ActionIcon>
+                      </Menu.Target>
+                      <Menu.Dropdown>
+                        <Menu.Item
+                          leftSection={<ArrowUpRight size={16} />}
+                          onClick={() => onOpen(child.id)}
+                        >
+                          Open workflow
+                        </Menu.Item>
+                        <WorkflowMoveItem
+                          workflow={child}
+                          onClick={() => setMoving(child)}
+                        />
+                        <Menu.Divider />
+                        <Menu.Item
+                          color="red"
+                          aria-label={`Delete ${child.name}`}
+                          leftSection={<Trash2 size={16} />}
+                          onClick={() => setDeleting(child)}
+                        >
+                          Delete
+                        </Menu.Item>
+                      </Menu.Dropdown>
+                    </Menu>
                   }
                 />
               );
@@ -148,14 +193,14 @@ export function WorkflowChildren({
             }
             description={
               !query && !archived
-                ? 'Children stay with this parent and out of the main workflow library.'
+                ? 'Only this parent can call these workflows.'
                 : undefined
             }
           >
             {query && (
               <Button
                 onClick={() => {
-                  setQuery('');
+                  filter({ archived, query: '' });
                   searchInput.current?.focus();
                 }}
               >
@@ -166,7 +211,7 @@ export function WorkflowChildren({
         )}
         {children.length > 0 && (
           <p className={styles.caption}>
-            Children stay with this parent and out of the main workflow library.
+            Only this parent can call these workflows.
           </p>
         )}
       </Tabs.Panel>
@@ -235,6 +280,13 @@ export function WorkflowChildren({
             </Button>
           </ModalFooter>
         </Modal>
+      )}
+      {moving && (
+        <MoveWorkflowDialog
+          workflow={moving}
+          onClose={() => setMoving(undefined)}
+          act={act}
+        />
       )}
       {deleting && (
         <DeleteWorkflowDialog

@@ -1,0 +1,90 @@
+.mode {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+}
+.audience {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+.audience > div {
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.audience > div:has(:checked) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.options {
+  position: relative;
+  margin: 8px 0 16px;
+  overflow: auto;
+  max-height: 194px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.options button {
+  display: grid;
+  grid-template-columns: 1fr 1fr 18px;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 10px 14px;
+  color: var(--text);
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  border: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.options button + button {
+  border-top: 1px solid var(--border);
+}
+.options button:hover {
+  background: var(--surface-raised);
+}
+.options button:focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: -2px;
+}
+.options button[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+.options small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+.options svg {
+  flex-shrink: 0;
+  color: var(--accent-text);
+}
+.options p {
+  margin: 12px;
+}
+@media (max-width: 600px) {
+  .options button {
+    grid-template-columns: 1fr 18px;
+    gap: 4px;
+  }
+  .options small {
+    grid-row: 2;
+  }
+  .options button > svg {
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+}

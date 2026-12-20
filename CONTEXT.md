@@ -8,6 +8,8 @@ Interlock defines repeatable procedures that agents and people can execute and i
 
 **Library workflow**: A workflow that has no owner and is available for reuse by other workflows.
 
+**Workflow folder**: A named group of library workflows. A library workflow can be in one folder or directly in Workflows. Folder membership has no effect on execution or ownership.
+
 **Child workflow**: A workflow owned by one library workflow. Only its owner can invoke it, though it can also be run directly for testing.
 
 **Workflow version**: A published definition identified by a permanent version number. Its definition is immutable while retained.

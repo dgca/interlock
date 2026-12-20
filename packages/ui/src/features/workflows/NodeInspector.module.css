@@ -3,6 +3,16 @@
   width: fit-content;
   max-width: 100%;
 }
+.versionRow {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.versionRow .number {
+  flex: 1 1 110px;
+  min-width: 0;
+}
 .number {
   max-width: 180px;
 }

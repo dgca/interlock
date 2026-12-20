@@ -68,6 +68,7 @@ import { registerAssignmentTools } from './assignmentTools.js';
 import { parseMcpProfile } from './profiles.js';
 import { VERSION } from '@interlock/core/version';
 import type { createMcpClient } from '../client.js';
+import { registerWorkflowLibraryTools } from './workflowLibrary.js';
 import { registerBoardTools } from './boards.js';
 import { registerPauseTools } from './pauses.js';
 import { registerProposalTools } from './proposals.js';
@@ -352,58 +353,16 @@ export function createMcpServer(
     resultQuerySchema.shape,
     (input) => client.runs.result(input),
   );
-  tool(
-    'list_workflows',
-    'List compact workflow summaries. Use source:starters for bundled choices, plus starterId for one with its board setup, or includeDraft:true for full records; get_workflow reads one draft. ownerWorkflowId:null lists library workflows, a parent ID lists its children, and omission lists all. draftRevision ignores layout-only edits; draftMatchesLatest is null before publication. latestVersion is a publication counter; retained versions can have gaps.',
-    {
-      source: z.enum(['library', 'starters']).default('library'),
-      starterId: z.string().min(1).max(64).optional(),
-      includeDraft: z.boolean().default(false),
-      ownerWorkflowId: z.string().nullable().optional(),
-      includeArchived: z.boolean().default(true),
-    },
-    async ({ includeDraft, source, starterId, ...input }) => {
-      if (source === 'starters')
-        return client.workflows.starters({ starterId });
-      const workflows = await client.workflows.list(input);
-      return includeDraft
-        ? workflows
-        : workflows.map(
-            ({
-              id,
-              name,
-              description,
-              ownerWorkflowId,
-              archived,
-              latestVersion,
-              draftRevision,
-              createdAt,
-              updatedAt,
-              draftMatchesLatest,
-            }) => ({
-              id,
-              name,
-              description,
-              ownerWorkflowId,
-              archived,
-              latestVersion,
-              draftRevision,
-              createdAt,
-              updatedAt,
-              draftMatchesLatest,
-            }),
-          );
-    },
-  );
+  registerWorkflowLibraryTools(tool, client);
   tool(
     'export_workflow',
-    'Export workflows with their IDs, drafts, versions and dependencies, including saved draft layout, exact published definitions, prompts and required pins. Format 4 added variable requirements and Format 6 added model alias requirements. Later formats add disabled event triggers, exact prompt snapshots and authored alias IDs, and Format 11 adds board suggestions. Exports never include local board assignments, credentials, variable values, model candidates, trigger state, runs, captures, receipts, testbench data or archive flags. Deleted definitions are absent. Missing dependencies reject the export.',
+    'Export workflow IDs, drafts, saved layouts, published versions, pins and dependencies. Format 4 added variable requirements, Format 6 model alias requirements. Later formats include disabled event triggers, prompt snapshots, authored alias IDs and Format 11 board suggestions. Excludes folder and board membership, credentials, values, model candidates, trigger state, history, tests, archive flags and deleted definitions. Missing dependencies block export.',
     { id: z.string() },
     (input) => client.workflows.export(input),
   );
   tool(
     'import_workflows',
-    'Import a bundled starter or a workflow bundle. For a starter, pass starterId from list_workflows source:starters and a stable requestId; copy:true adds another published copy. A bundle (export formats 1 through 11) imports atomically. dryRun previews semantic differences and boardSetup, with suggestions and destination boards. Use those IDs and the current membership to create a suggested board, or pass a destination revision and stageColumns to use an existing board; omit boardSetup to keep membership and mappings. Starter board setup requires a new copy and the same requestId in both arguments. Retries reuse the same keys and arguments. variableBindings binds portable IDs to local variables of the same kind, or provisions unset variables. Included triggers import disabled with new revisions, and their automatic pauses and failures are cleared; their workflow and kind stay fixed. Event triggers reset logs and pending work but keep receipts; schedules reset slot, anchor and lag but keep history. publish and cascade publish atomically. draftRevisions or force replace existing drafts; force cannot replace versions or shared prompts, move ownership, or restore deleted versions. restoreDeletedVersions:true requires the original definitions and valid dependencies; deletion hashes never remove local versions. Divergent or unavailable prompt pins reject. Layout-only drafts keep draftRevision. Conflicts roll back the whole import; runs and archive flags are kept.',
+    'Import a starter from list_workflows source:starters with starterId and stable requestId. copy:true adds a published copy. Board setup requires a new copy and matching requestIds. Retry identical arguments. Bundles v1–11 import atomically with optional publish and cascade. dryRun previews changes and boardSetup. Create a suggested board or supply a destination revision and stageColumns. Omit boardSetup to preserve membership and mappings. variableBindings maps same-kind variables or provisions unset ones. Triggers import disabled with new revisions and cleared automatic pauses and failures. Workflow and trigger kind cannot change. Event logs and pending work reset, receipts survive. Schedule timing resets, history survives. Replace drafts with draftRevisions or force. Neither changes ownership, published versions or shared prompts. restoreDeletedVersions requires original definitions and valid dependencies. Deletion hashes never delete. Divergent or missing pins reject. Layout alone keeps draftRevision. Runs and archive flags survive.',
     {
       starterId: z.string().min(1).max(64).optional(),
       requestId: z
@@ -469,7 +428,7 @@ export function createMcpServer(
   );
   tool(
     'create_workflow',
-    'Create an editable draft. Incomplete routes can be saved. Use validate_workflow to check publication readiness. Set Script language to javascript explicitly. Omission selects Bash. Set ownerWorkflowId to create a child that only its owner can reference. Children cannot own children. Workflow nodes can use version:null until a published version is selected. Request detail:"summary" for IDs, revisions and status. Full is the default.',
+    'Create a draft, including incomplete routes. Set Script language to javascript explicitly. Omission selects Bash. Pass ownerWorkflowId for a child only its owner can reference. Children cannot own children. Workflow steps can use version:null until published.',
     {
       name: z.string(),
       detail: authoringDetailSchema,
@@ -477,6 +436,11 @@ export function createMcpServer(
       definition: sharedDefinitionSchema.optional(),
       layout: draftLayoutSchema.optional(),
       ownerWorkflowId: z.string().nullable().optional(),
+      folderId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Library workflows only. See list_workflows source:folders.'),
     },
     ({ detail, ...input }) =>
       detail === 'summary'
@@ -486,7 +450,7 @@ export function createMcpServer(
   );
   tool(
     'update_workflow',
-    'Update metadata or replace the definition with draft and current draftRevision. Use edit_workflow for small stable-ID changes, validate_workflow for preflight. Layout-only updates preserve content revision. Does not publish or start a run.',
+    'Update metadata or replace draft with current draftRevision. Prefer edit_workflow for small changes. Does not publish or run.',
     {
       id: z.string(),
       name: z.string().optional(),
@@ -528,19 +492,19 @@ export function createMcpServer(
   );
   tool(
     'list_workflow_versions',
-    'List retained published definitions in numeric order with their original version numbers. Cleanup can leave gaps. latestVersion remains the publication counter; never infer retained versions from the counter. Use export_workflow to save a backup before cleanup.',
+    'Read retained published definitions in version order. Numbers can have gaps. Back up with export_workflow before cleanup.',
     { id: z.string() },
     (input) => client.workflows.versions(input),
   );
   tool(
     'preview_workflow_ownership',
-    'Preview adoption, reparenting or release (ownerWorkflowId:null). Returns current/proposed owners and blockers with exact foreign draft and retained version reference locations. Historical blockers need explicit version cleanup after human agreement.',
+    'Preview owner changes and blocking references. Child release reports pins, inherited executor and affected automations. Historical blockers require approved version cleanup.',
     ownershipPreviewSchema.shape,
     (input) => client.workflows.previewOwnership(input),
   );
   tool(
     'set_workflow_owner',
-    'Adopt, reparent or release (ownerWorkflowId:null). Preview first and supply expectedOwnerWorkflowId, null for a library workflow. Stale ownership or reference blockers reject atomically. New owners must be active library workflows. A workflow with children cannot become a child. Same-owner calls are no-ops. Effective moves preserve identity, definitions and runs.',
+    'Preview first. Only active library workflows can adopt. A workflow with children cannot become a child. Adoption clears folder membership. Release ends harness inheritance and parent-scoped triggers. Stale ownership or blockers reject atomically. Same-owner calls are no-ops. Identity, definitions and runs stay intact.',
     ownershipChangeSchema.shape,
     (input) => client.workflows.setOwner(input),
   );
@@ -578,7 +542,7 @@ export function createMcpServer(
   );
   tool(
     'get_workflow',
-    'Read one workflow, full draft with saved positions, and input contract. draftRevision tracks content. draftMatchesLatest ignores positions and is null if unpublished. Published version numbers can have gaps. Use edit_workflow with the current revision or validate_workflow for read-only diagnostics.',
+    'Read draft, saved positions and input contract. draftMatchesLatest ignores positions and is null before publication. Use draftRevision for edits.',
     { id: z.string() },
     (input) => client.workflows.get(input),
   );

@@ -15,7 +15,10 @@ import {
 } from '../features/prompts/PromptSkeleton';
 import editor from '../features/workflows/WorkflowEditor.module.css';
 import { WorkflowLibrarySkeleton } from '../features/workflows/WorkflowLibrarySkeleton';
-import { workflowSection } from '../features/workflows/workflowListConfig';
+import {
+  sectionTabs,
+  workflowSection,
+} from '../features/workflows/workflowListConfig';
 
 export type LoadingSubject = 'workflows' | 'workflow' | 'prompts' | 'prompt';
 
@@ -48,15 +51,7 @@ function WorkflowLoading() {
           data-canvas-section={section === 'editor' || undefined}
         >
           <PageTabsSkeleton
-            items={[
-              { value: 'editor', label: 'Editor' },
-              { value: 'runs', label: 'Runs' },
-              { value: 'tests', label: 'Tests' },
-              { value: 'report', label: 'Report' },
-              { value: 'proposals', label: 'Proposals' },
-              { value: 'memory', label: 'Memory' },
-              { value: 'children', label: 'Child workflows' },
-            ]}
+            items={sectionTabs({})}
             value={section}
             showCounts={false}
           />

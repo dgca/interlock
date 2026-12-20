@@ -29,3 +29,26 @@ export function CanvasZoomBox({ box }: { box: Rect | null }) {
     />
   ) : null;
 }
+
+export function nodeFocusTarget(
+  editor: HTMLElement | null,
+  id: string,
+  parallelBranchId?: string,
+) {
+  const card = Array.from(
+    editor?.querySelectorAll<HTMLElement>('.react-flow__node[data-id]') ?? [],
+  ).find((element) => element.dataset.id === id);
+  if (parallelBranchId) {
+    const lane = Array.from(
+      card?.querySelectorAll<HTMLElement>('[data-parallel-lane]') ?? [],
+    ).find((element) => element.dataset.parallelLane === parallelBranchId);
+    return lane?.querySelector('button') ?? card ?? null;
+  }
+  return (
+    card?.querySelector<HTMLElement>(
+      'button[aria-label^="Edit "], button.nodrag',
+    ) ??
+    card ??
+    null
+  );
+}

@@ -298,6 +298,28 @@
   border-bottom: 1px solid var(--border-strong);
   font-size: 12px;
 }
+.firstPublication {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.firstPublication > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--completed-text);
+  font-size: 14px;
+}
+.firstPublication button {
+  max-width: 100%;
+}
+.pinLabel {
+  display: inline-flex;
+  min-width: 0;
+}
+.pinLabel > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .batchGroup {
   width: 100%;

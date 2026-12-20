@@ -5,7 +5,8 @@ import { createRoot } from 'react-dom/client';
 
 import '@xyflow/react/dist/style.css';
 import './styles.css';
-import { createBrowserRouter, RouterProvider } from 'react-router';
+import { createBrowserRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { routes } from './routes';
 import { resolveUiFeatures, UiFeaturesContext } from './lib/uiFeatures';
 import { removeLegacyManualClaims } from './features/runs/manualClaims';

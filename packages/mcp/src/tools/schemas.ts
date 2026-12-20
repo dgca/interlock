@@ -19,7 +19,7 @@ function published<T extends z.ZodTypeAny>(schema: T, description: string) {
 
 export const sharedDefinitionSchema = published(
   definitionSchema,
-  `Workflow definition JSON object. Read the MCP resource ${definitionUri} for its complete JSON Schema, or start from get_workflow or export_workflow output. validate_workflow reports located diagnostics without saving.`,
+  `Workflow JSON. Schema resource ${definitionUri}. Start from get_workflow.`,
 );
 
 // Core's bundle schema is passed in by the server module, which owns that import.

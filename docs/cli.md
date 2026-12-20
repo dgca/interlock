@@ -98,6 +98,8 @@ interlock mcp [--profile all|execute|author|operate]
 - `update` and `edit` need the current `draftRevision` for draft changes. Add `"layout":"tidy"` to arrange the canvas, or `"preserve"` to keep saved positions. A layout-only change keeps the revision.
 - `delete` removes the workflow, its history, and its local test suites, comparisons and simulations. Managed trial cleanup must finish first; retained trial files are not deleted. Use `archive` to keep history.
 
+Full workflow records can include a local `folderId`. Organize workflows in the [Workflows UI](reuse-work.md#organize-workflows-in-folders) or [through MCP](https://github.com/dgca/interlock/blob/main/docs/agent-workflows.md#organize-workflows-with-mcp).
+
 ### Import
 
 | Command                               | Purpose                                         |

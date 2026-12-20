@@ -15,7 +15,8 @@ What Interlock implements today, grouped by area. See [current limits](v1.md) fo
 - A draft-to-latest-published comparison before editor publication, with expandable node, route, contract, setting, and layout details.
 - Opt-in [Dagre Tidy during authoring](authoring-layout.md), shared with the editor, on draft create/update/edit through MCP and the shared API, with CLI import/update/edit support. ELK authoring, missing-position placement, and layout preview are deferred.
 - Atomic stable-ID draft edits through the shared API and MCP, with revision protection, rollback, compact changes, and read-only structured preflight.
-- Owned child workflow authoring with a Child workflows tab, contextual creation, owner navigation, and explicit child-version selection.
+- [Workflow folders and library-wide search](reuse-work.md#find-a-workflow), including children, with return navigation to the original view.
+- Child workflows and Dependencies tabs, pinned versions and available updates, contextual creation of child or reusable workflows and [release of a child for reuse](reuse-work.md#share-a-workflow).
 - Opt-in cascade publication through CLI and MCP to advance and republish transitive dependents atomically.
 - [Explicit obsolete-version cleanup](version-cleanup.md) through MCP with impact preview, protected dependencies and active runs, retained run history without graphs, and original-definition restoration from backups.
 

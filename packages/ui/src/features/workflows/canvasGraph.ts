@@ -3,10 +3,9 @@ import {
   type WorkflowDefinition,
   type WorkflowEdge,
   type WorkflowNode,
-  type Workflow,
 } from '@interlock/core';
 import type { Edge } from '@xyflow/react';
-import type { CanvasNode } from './FlowNode';
+import type { CanvasNode, CanvasWorkflow } from './FlowNode';
 import type { LoopEdgeData } from './LoopEdge';
 import type { OrthoEdgeData } from './OrthoEdge';
 import {
@@ -30,13 +29,13 @@ function canvasHandles(edge: WorkflowEdge) {
 }
 
 type Options = {
-  workflows?: Pick<Workflow, 'id' | 'name' | 'ownerWorkflowId'>[];
+  workflows?: CanvasWorkflow[];
   onOpenWorkflow?: (id: string) => void;
   collapsed?: Set<string>;
   selected?: string | Set<string>;
   selectedEdges?: Set<string>;
   hovered?: string;
-  onEdit?: (node: WorkflowNode) => void;
+  onEdit?: (node: WorkflowNode, focusVersion?: boolean) => void;
   onAdd?: (batchId: string) => void;
   onAddBranch?: (parallelId: string, branchId: string) => void;
   connectionPorts?: Map<string, string[]>;
@@ -155,6 +154,9 @@ export function canvasGraph(
   const toolTargets = new Set(
     definition.edges.flatMap((e) => (e.kind === 'tool' ? [e.target] : [])),
   );
+  const workflows = new Map(
+    options.workflows?.map((workflow) => [workflow.id, workflow]),
+  );
   const nodes: CanvasNode[] = ordered.map((node) => ({
     id: node.id,
     type: 'workflow',
@@ -216,16 +218,8 @@ export function canvasGraph(
               : undefined,
         };
       }),
-      ownedTarget:
-        node.kind === 'workflow' &&
-        Boolean(
-          options.workflows?.find((w) => w.id === node.workflowId)
-            ?.ownerWorkflowId,
-        ),
-      targetName:
-        node.kind === 'workflow'
-          ? options.workflows?.find((w) => w.id === node.workflowId)?.name
-          : undefined,
+      target:
+        node.kind === 'workflow' ? workflows.get(node.workflowId) : undefined,
       onOpen:
         node.kind === 'workflow' && options.onOpenWorkflow
           ? () => options.onOpenWorkflow!(node.workflowId)
@@ -245,7 +239,7 @@ export function canvasGraph(
         (node.kind === 'batch' ||
           node.kind === 'parallel' ||
           !(options.selected instanceof Set && options.selected.size > 1))
-          ? () => options.onEdit!(node)
+          ? (focusVersion) => options.onEdit!(node, focusVersion)
           : undefined,
       onAdd: options.onAdd ? () => options.onAdd!(node.id) : undefined,
       onAddBranch: options.onAddBranch

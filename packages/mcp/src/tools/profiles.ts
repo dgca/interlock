@@ -39,6 +39,7 @@ const author = [
   'export_workflow',
   'import_workflows',
   'create_workflow',
+  'manage_workflow_folders',
   'update_workflow',
   'edit_workflow',
   'propose_workflow_change',

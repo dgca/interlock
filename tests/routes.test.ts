@@ -80,6 +80,7 @@ vi.mock('../packages/ui/src/lib/api', async () => {
         read: { query: () => Promise.resolve({ items: [], total: 0 }) },
       },
       workflows: {
+        folders: { query: () => Promise.resolve([]) },
         catalog: {
           query: async (input?: unknown) =>
             (await queries.workflows(input)).map((workflow: Workflow) =>
@@ -346,6 +347,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+async function navigateTo(path: string) {
+  await act(() => router.navigate(path));
+}
+
 async function mount(path?: string) {
   if (path) window.history.replaceState(null, '', path);
   container = document.createElement('div');
@@ -393,9 +398,7 @@ it('guards dirty AI Settings query tabs and anchor navigation', async () => {
 
 it('guards dirty AI Settings browser Back and Forward', async () => {
   await mount('/settings/ai?tab=harnesses');
-  await act(async () => {
-    await router.navigate('/settings/ai?tab=model-aliases');
-  });
+  await navigateTo('/settings/ai?tab=model-aliases');
   await click('Edit AI settings');
   await traverse('back');
   await act(async () => {
@@ -423,9 +426,7 @@ it('guards dirty AI Settings browser Back and Forward', async () => {
 it('keeps dirty protection when an AI task canonicalizes a legacy anchor without changing tasks', async () => {
   await mount('/settings/ai#concurrency');
   await click('Edit AI settings');
-  await act(async () => {
-    await router.navigate('/settings/ai?tab=execution');
-  });
+  await navigateTo('/settings/ai?tab=execution');
   expect(document.body.textContent).not.toContain('Discard unsaved changes?');
   await act(async () => {
     void router.navigate('/workflows');
@@ -534,10 +535,9 @@ it('keeps a deep link while data loads and shows missing resources without redir
   for (const [view, label] of [
     ['runs', 'Runs'],
     ['children', 'Child workflows'],
+    ['dependencies', 'Dependencies'],
   ]) {
-    await act(async () => {
-      await router.navigate(`/workflows/missing?view=${view}`);
-    });
+    await navigateTo(`/workflows/missing?view=${view}`);
     expect(loading.querySelector('[aria-current="page"]')?.textContent).toBe(
       label,
     );
@@ -545,9 +545,7 @@ it('keeps a deep link while data loads and shows missing resources without redir
   await act(async () => reject(new Error('Workflow not found')));
   expect(container.textContent).toContain('Workflow not found');
   expect(window.location.pathname).toBe('/workflows/missing');
-  await act(async () => {
-    await router.navigate('/unrecognized/path');
-  });
+  await navigateTo('/unrecognized/path');
   expect(container.textContent).toContain('Page not found');
 });
 
@@ -856,7 +854,7 @@ it('allows workflow section changes with unsaved edits but still guards leaving 
   expect(document.body.textContent).not.toContain('Discard unsaved changes?');
 });
 
-it('opens an owned child by direct URL and returns to its owner through the navigation guard', async () => {
+it('returns from a directly linked child to Workflows through the navigation guard', async () => {
   const workflows = [
     { id: 'parent', name: 'Parent' },
     { id: 'child', name: 'Child', ownerWorkflowId: 'parent' },
@@ -872,7 +870,7 @@ it('opens an owned child by direct URL and returns to its owner through the navi
   expect(window.location.pathname).toBe('/workflows/child');
   await click('Save draft');
   await click('Back to library');
-  expect(window.location.pathname).toBe('/workflows/parent');
+  expect(window.location.pathname).toBe('/workflows');
 });
 
 it('shows global human attention, deep-links to its assignment, and preserves the filter on return', async () => {

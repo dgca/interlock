@@ -5,8 +5,6 @@ import {
   NativeSelect,
   Select,
   Text,
-  Input,
-  SegmentedControl,
   Switch,
   Modal,
   ModalBody,
@@ -37,6 +35,7 @@ import {
   ContractNavigation,
   type ContractPage,
 } from '../../components/ContractEditor/ContractEditor';
+import { WorkflowSource, type SourceChoice } from './WorkflowSource';
 import { workflowTargets } from './workflowTargets';
 import type { WorkspaceRead } from '../../components/WorkspaceReads';
 import { NodeInspector } from './NodeInspector';
@@ -63,6 +62,7 @@ export type Settings = {
 export function SettingsDialog({
   node,
   creating = false,
+  focusVersion,
   parentBatchId,
   parentParallel,
   name,
@@ -75,6 +75,7 @@ export function SettingsDialog({
   onBoardSaved,
   onDelete,
   onCreateChild,
+  canOwnChildren = true,
   onOpenWorkflow,
   workflowId,
   workflowBoardId,
@@ -87,14 +88,17 @@ export function SettingsDialog({
   boardStageColumns?: Workflow['boardStageColumns'];
   canExport?: boolean;
   returnFocusTo?: () => HTMLElement | null;
+  canOwnChildren?: boolean;
   onCreateChild?: (
     name: string,
     settings: Settings,
     nodeId: string,
+    reusable?: { folderId?: string },
   ) => Promise<void>;
   onOpenWorkflow?: (id: string) => void;
   node?: WorkflowNode;
   creating?: boolean;
+  focusVersion?: boolean;
   parentBatchId?: string;
   parentParallel?: { parallelId: string; parallelBranchId: string };
   workflows: WorkflowCatalogEntry[];
@@ -155,9 +159,21 @@ export function SettingsDialog({
   const [contract, setContract] = useState<ContractPage>();
   const [error, setError] = useState('');
   const [nodeSection, setNodeSection] = useState<NodeSectionName>('work');
-  const [childName, setChildName] = useState('');
-  const [targetMode, setTargetMode] = useState('existing');
-  const [creatingChild, setCreatingChild] = useState(false);
+  const [source, setSource] = useState<SourceChoice>({
+    create: false,
+    name: '',
+    shared: !canOwnChildren,
+    folderId: null,
+  });
+  const creatingTarget =
+    nodeDraft?.kind === 'workflow' && source.create && onCreateChild;
+  const missingTarget =
+    creating &&
+    nodeDraft?.kind === 'workflow' &&
+    !creatingTarget &&
+    !workflows.some((w) => w.id === nodeDraft.workflowId);
+
+  const [busy, setBusy] = useState(false);
   const variants = useRef<Record<string, WorkflowNode>>({});
   const nodeType =
     nodeDraft?.kind === 'input' && nodeDraft.humanInput
@@ -211,7 +227,7 @@ export function SettingsDialog({
           cases: [{ port: 'true', equals: true }],
           default: kind === 'switch' ? 'false' : undefined,
           workflowId: reference?.id ?? 'choose-workflow',
-          version: reference?.latestVersion ?? null,
+          version: reference?.latestVersion || null,
         }),
     );
     setError('');
@@ -260,16 +276,11 @@ export function SettingsDialog({
     try {
       if (nodeDraft) {
         const parsed = nodeSchema.parse(nodeDraft);
-        if (
-          creating &&
-          parsed.kind === 'workflow' &&
-          targetMode === 'child' &&
-          onCreateChild
-        ) {
-          parsed.workflowId = 'new-child';
+        if (parsed.kind === 'workflow' && creatingTarget) {
+          parsed.workflowId = 'new-workflow';
           parsed.version = null;
           if (parsed.label === 'New workflow')
-            parsed.label = childName.trim() || parsed.label;
+            parsed.label = source.name.trim() || parsed.label;
         }
         if (creating)
           parsed.position = newNodePosition(settings.definition, parsed);
@@ -352,21 +363,22 @@ export function SettingsDialog({
           ...settings,
           definition: creating ? separateNodes(withReturns) : withReturns,
         };
-        if (
-          creating &&
-          parsed.kind === 'workflow' &&
-          targetMode === 'child' &&
-          onCreateChild
-        ) {
-          if (!childName.trim())
-            throw new Error('Give the child workflow a name.');
-          setCreatingChild(true);
-          await onCreateChild(childName.trim(), next, parsed.id);
+        if (parsed.kind === 'workflow' && creatingTarget) {
+          if (!source.name.trim()) throw new Error('Give the workflow a name.');
+          setBusy(true);
+          await creatingTarget(
+            source.name.trim(),
+            next,
+            parsed.id,
+            source.shared
+              ? { folderId: source.folderId ?? undefined }
+              : undefined,
+          );
         } else onApply(next);
       } else {
         if (!settings.name.trim()) throw new Error('Give the workflow a name.');
         if (workflowId && boardId !== originalBoardId) {
-          setCreatingChild(true);
+          setBusy(true);
           const saved = await api.boards.assign.mutate({
             workflowId,
             boardId,
@@ -375,7 +387,7 @@ export function SettingsDialog({
           onBoardSaved?.(saved);
         }
         if (workflowId && Object.keys(memory).length) {
-          setCreatingChild(true);
+          setBusy(true);
           await api.memory.manage.mutate({
             action: 'configure',
             workflowId,
@@ -388,7 +400,7 @@ export function SettingsDialog({
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setCreatingChild(false);
+      setBusy(false);
     }
   };
   return (
@@ -409,10 +421,10 @@ export function SettingsDialog({
       }
       returnFocusTo={returnFocusTo}
       backLabel={contract ? 'Back to settings' : undefined}
-      onClose={creatingChild ? () => {} : contract ? back : onClose}
+      onClose={busy ? () => {} : contract ? back : onClose}
       size={contract ? 960 : nodeDraft ? 880 : 720}
       height={nodeDraft && !contract ? 820 : undefined}
-      busy={creatingChild}
+      busy={busy}
     >
       {contract && (
         <ContractForm
@@ -431,7 +443,7 @@ export function SettingsDialog({
             className={nodeDraft ? styles.nodeContent : undefined}
           >
             <fieldset
-              disabled={creatingChild}
+              disabled={busy}
               className={`${styles.fields}${nodeDraft ? ` ${styles.nodeFields}` : ''}`}
             >
               <ContractNavigation.Provider value={openContract}>
@@ -464,40 +476,6 @@ export function SettingsDialog({
                     )}
                   </div>
                 )}
-                {creating &&
-                  nodeDraft?.kind === 'workflow' &&
-                  onCreateChild && (
-                    <div className={styles.workflowSource}>
-                      <Input.Wrapper label="Workflow source" mb="md">
-                        <SegmentedControl
-                          mt={4}
-                          className={styles.workflowSourceChoice}
-                          aria-label="Workflow source"
-                          value={targetMode}
-                          onChange={setTargetMode}
-                          disabled={creatingChild}
-                          data={[
-                            {
-                              value: 'existing',
-                              label: 'Use existing workflow',
-                            },
-                            { value: 'child', label: 'Create child workflow' },
-                          ]}
-                        />
-                      </Input.Wrapper>
-                      {targetMode === 'child' && (
-                        <TextInput
-                          label="Child workflow name"
-                          mb="md"
-                          required
-                          maxLength={120}
-                          value={childName}
-                          disabled={creatingChild}
-                          onChange={(e) => setChildName(e.target.value)}
-                        />
-                      )}
-                    </div>
-                  )}
                 {nodeDraft ? (
                   <ToolEdgesContext.Provider
                     value={(edges) => patchDefinition({ edges })}
@@ -507,6 +485,7 @@ export function SettingsDialog({
                       onSectionChange={setNodeSection}
                       workflowsRead={workflowsRead}
                       node={nodeDraft}
+                      focusVersion={focusVersion}
                       creating={creating}
                       workflowId={workflowId}
                       board={assignedBoard}
@@ -516,11 +495,17 @@ export function SettingsDialog({
                           (column) => column.id === nodeDraft.boardColumnId,
                         ),
                       )}
-                      hideWorkflowTarget={
-                        creating &&
-                        targetMode === 'child' &&
-                        Boolean(onCreateChild)
+                      workflowSource={
+                        onCreateChild ? (
+                          <WorkflowSource
+                            source={source}
+                            parent={settings.name}
+                            canOwnChildren={canOwnChildren}
+                            onChange={setSource}
+                          />
+                        ) : undefined
                       }
+                      hideWorkflowTarget={Boolean(creatingTarget)}
                       onOpenWorkflow={
                         JSON.stringify(nodeDraft) === JSON.stringify(node)
                           ? onOpenWorkflow
@@ -775,21 +760,20 @@ export function SettingsDialog({
             </>
           }
         >
-          <Button onClick={onClose} disabled={creatingChild}>
+          <Button onClick={onClose} disabled={busy}>
             Cancel
           </Button>
           <Button
             variant="primary"
             onClick={apply}
-            disabled={creatingChild || (creating && !nodeDraft)}
+            disabled={busy || (creating && !nodeDraft) || missingTarget}
           >
-            {creatingChild
+            {busy
               ? 'Creating…'
-              : creating &&
-                  nodeDraft?.kind === 'workflow' &&
-                  targetMode === 'child' &&
-                  onCreateChild
-                ? 'Save and create child'
+              : creatingTarget
+                ? source.shared
+                  ? 'Save and create'
+                  : 'Save and create child'
                 : creating
                   ? 'Add node'
                   : 'Apply changes'}

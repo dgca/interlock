@@ -13,25 +13,61 @@ The starter picker offers ready-made procedures, such as the **SDLC workflow**, 
 
 To reuse a procedure inside another workflow, add a **Workflow** step that invokes it. For example, several procedures can share one review workflow instead of each keeping a copy of its steps. Choose whether the caller waits for its result or starts it independently.
 
+## Find a workflow
+
+**Workflows** opens in **Browse**. Open a folder to see its workflows, or choose **All workflows** for a single list that includes children. The **Location** column links to the folder or parent. Choose the workflow name to edit it.
+
+**Search all workflows** searches across folders. Try a workflow name, description, folder name or parent's name. For example, searching for `Release review` also finds its children. Switch to **Archived** to see archived matches. Clear the search to return to your previous view.
+
+The back arrow retraces how you opened a workflow. For example, open a workflow in a folder, then follow a step to a shared workflow. Back returns to the first workflow, and Back again returns to the folder. If you followed a link from **Dependencies**, Back returns to that tab. Hover over the arrow to see the destination.
+
+If you opened a direct link, Back takes you to **Workflows**. Choose **Workflows** in the sidebar at any time to start again with an empty search.
+
+## Organize workflows in folders
+
+Choose **New folder** beside **Browse**. Open it and choose **New workflow** to create a workflow there. To file an existing workflow, open its actions, choose **Move to** and select a folder. Select **Workflows** to move it out of a folder.
+
+Use the folder menu to rename or remove a folder. Removing a folder returns its workflows to **Workflows**. Moving a workflow leaves its children, version pins and run history intact. Folders have one level and are local to the library. Agents can also [manage folders through MCP](https://github.com/dgca/interlock/blob/main/docs/agent-workflows.md#organize-workflows-with-mcp).
+
+## Check dependencies
+
+Open **Dependencies** to see which workflows a workflow **Uses** and which workflows it is **Used by**. **Uses** shows the latest published version, or the saved draft if you haven't published yet. **Used by** shows calls from the latest published version of each caller, including archived workflows. Check the step and pinned version before updating a shared workflow. Two callers can use different versions of the same workflow. **Child workflows** lists everything the parent owns, including unused drafts.
+
+### Update a step to a newer version
+
+For example, the **Review plan** step in SDLC uses Plan review v1. Publishing Plan review v2 leaves that step on v1. You can keep using v1 for as long as you need.
+
+1. In SDLC, select **v2 available** on the step or in **Dependencies → Uses**. This opens the step settings.
+2. Check **Pinned version**. Choose **Use v2**, then **Apply changes** to update that step in the editor.
+3. Choose **Save draft** to keep the edit. Publish SDLC when you want the new version to take effect for runs of the latest SDLC version.
+
 ## Create a child workflow
 
-A child workflow is a helper that belongs to one parent. It stays out of the main library and appears in the parent's **Child workflows** tab.
+A child workflow is a helper that belongs to one parent. Open the parent's **Child workflows** tab to browse just its children.
 
-1. In the parent, open **Add node**, choose **Workflow**, select **Create child workflow** and enter a name.
+1. In the parent, open **Add node**, choose **Workflow**, select **Create new** and enter a workflow name. Under **Which workflows can call it?**, choose the current workflow only.
 2. Choose **Save and create child**. Interlock saves the parent draft with the new node and opens the child editor.
 3. Edit and publish the child.
-4. Choose **Use v1 in [node name]** to pin that version in the parent draft and return to the parent.
+4. Choose **Return to [parent name] and use v1**. Interlock saves the first version on that step in the parent draft and takes you back to the parent.
 5. Connect the node and publish the parent.
 
 You can also create a child from the **Child workflows** tab with **New child**, without adding a node. Save or discard Raw edits before creating a child.
 
 - A draft can reference an unpublished child, but publication is blocked until the reference has a version.
-- Later child publications do not change existing pins. Choose a newer version in node settings or from the child editor.
+- Later child publications do not change existing pins. Choose a newer version in the [calling workflow](#update-a-step-to-a-newer-version).
 - Only the owner can reference a child. A child can invoke library workflows but cannot own or reference other children.
 - A child without its own **Default Agent executor** runs on its owner's harness when the owner invokes it. Its own permissions, model and effort still apply. See [Managed Agent execution](https://github.com/dgca/interlock/blob/main/docs/managed-executors.md).
-- The child editor links back to its owner and has its own URL and **Runs** tab.
+- The **Child of** link in the editor header opens the owner. The back arrow returns to the view you came from. Each child has its own URL and **Runs** tab.
 
-The UI cannot yet move a workflow between parents, search children from the main library, or clone a parent with its children. Parent clone is disabled, and a parent with children cannot be deleted: delete unreferenced children first. Agents can adopt, reparent or release workflows over MCP while keeping their IDs and history; see [ownership changes](https://github.com/dgca/interlock/blob/main/docs/agent-workflows.md#change-workflow-ownership).
+The UI cannot yet move a workflow between parents or clone a parent with its children. Parent clone is disabled, and a parent with children cannot be deleted: delete unreferenced children first. Agents can adopt, reparent or release workflows over MCP while keeping their IDs and history; see [ownership changes](https://github.com/dgca/interlock/blob/main/docs/agent-workflows.md#change-workflow-ownership).
+
+## Share a workflow
+
+When adding a **Workflow** step, choose **Use existing** to select a workflow and version. To create a shared workflow from the step, choose **Create new** → **Any workflow**, pick a location and choose **Save and create**. After the first publication, choose **Return to [caller name] and use v1** to save the version on the calling step. If you leave without choosing it, open the step in the caller and choose a version before publishing.
+
+To share an existing child, open its actions and choose **Make reusable**. Choose a destination and review the effects before confirming. For example, if SDLC uses Plan review v1 and v2 is available, SDLC still calls v1 after the move. The workflow keeps its identity, published versions and history. It leaves **Child workflows** and other workflows can now call it.
+
+A released child stops inheriting its parent's Agent executor. If it relies on that executor, check the workflow's **Default Agent executor** and the version the parent calls. [Automations that include a parent's children](https://github.com/dgca/interlock/blob/main/docs/events.md#configuration) also stop matching this workflow through that parent. Existing children stay with their parents until you explicitly change ownership.
 
 ## Publish a shared workflow and its dependents
 

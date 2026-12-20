@@ -19,6 +19,7 @@ export type WorkflowCatalogEntry = Pick<
   | 'name'
   | 'description'
   | 'archived'
+  | 'folderId'
   | 'boardId'
   | 'ownerWorkflowId'
   | 'latestVersion'
@@ -38,6 +39,7 @@ export function workflowCatalogEntry(
     name,
     description,
     archived,
+    folderId,
     boardId,
     ownerWorkflowId,
     latestVersion,
@@ -50,6 +52,7 @@ export function workflowCatalogEntry(
     name,
     description,
     archived,
+    ...(folderId ? { folderId } : {}),
     boardId,
     ownerWorkflowId: ownerWorkflowId ?? null,
     latestVersion,

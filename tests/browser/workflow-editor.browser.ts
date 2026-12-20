@@ -13,6 +13,56 @@ afterAll(async () => {
   await browser?.close();
 });
 
+it('opens children from a global search and restores the result on either way back', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5000);
+  try {
+    const { engine } = app;
+    const parent = engine.create('Release review');
+    for (let i = 1; i <= 16; i++)
+      engine.create(`Check ${i}`, '', blankDefinition(), parent.id);
+    const child = engine.create(
+      'Gather notes',
+      '',
+      blankDefinition(),
+      parent.id,
+    );
+    const link = page.getByRole('link', { name: child.name, exact: true });
+    const search = page.getByRole('textbox', { name: 'Search all workflows' });
+    const back = page.getByRole('button', { name: 'Back to search results' });
+    await page.goto(app.url + '/workflows');
+    await page.getByRole('link', { name: parent.name, exact: true }).waitFor();
+    expect(await link.count()).toBe(0);
+
+    await search.pressSequentially('review');
+    await search.press('Home');
+    await search.pressSequentially('release ');
+    await link.waitFor();
+    await link.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const results = page.url();
+    const top = () => link.evaluate((el) => el.getBoundingClientRect().top);
+    const position = await top();
+    for (const browserBack of [false, true]) {
+      await link.click();
+      await back.waitFor();
+      expect(new URL(page.url()).pathname).toBe('/workflows/' + child.id);
+      if (browserBack) await page.goBack();
+      else await back.click();
+      await link.waitFor();
+      expect(page.url()).toBe(results);
+      expect(await search.inputValue()).toBe('release review');
+      await expect
+        .poll(() => link.evaluate((el) => el === document.activeElement))
+        .toBe(true);
+      expect(Math.abs((await top()) - position)).toBeLessThan(2);
+    }
+  } finally {
+    await page.close();
+    await app.close();
+  }
+});
+
 it('distinguishes local edits from a saved draft and updates the library after publication', async () => {
   const app = await openBrowserApp();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -273,7 +323,7 @@ it.each([
   },
 );
 
-it('opens the parent after acknowledging a selected child version', async () => {
+it('opens the owner from a direct child link without changing the unresolved step', async () => {
   const app = await openBrowserApp();
   const page = await browser.newPage({
     viewport: { width: 1440, height: 900 },
@@ -306,12 +356,30 @@ it('opens the parent after acknowledging a selected child version', async () => 
       draftRevision: parent.draftRevision,
     });
     await page.goto(`${app.url}/workflows/${child.id}`);
-    await page.getByRole('button', { name: 'Use v1 in Run child' }).click();
+    const owner = page
+      .locator('header')
+      .getByRole('link', { name: parent.name, exact: true });
+    await owner.waitFor();
+    expect(
+      await page
+        .getByRole('button', {
+          name: /Use v1 in|Return to .* and use v1|Open parent/i,
+        })
+        .count(),
+    ).toBe(0);
+    await owner.click();
     await page.waitForURL(`${app.url}/workflows/${parent.id}`);
     const selected = app.engine
       .workflow(parent.id)
       .draft.nodes.find((node) => node.id === childNode.id);
-    expect(selected).toMatchObject({ version: 1, workflowId: child.id });
+    expect(selected).toMatchObject({ version: null, workflowId: child.id });
+    await page
+      .getByRole('button', { name: 'Choose version for Run child' })
+      .click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Use v1', exact: true })
+      .waitFor();
   } finally {
     await page.close();
     await app.close();
