@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { memoryLimits, type MemoryListing } from '@interlock/core';
 import { NumberInput, Select, Stack, Switch } from '../../design-system';
 import { trpc, useQuery } from '../../lib/query';
@@ -15,13 +16,19 @@ export type MemorySettingsDraft = {
  */
 export function MemorySettingsFields({
   workflowId,
+  focusMemory,
   value,
   onChange,
 }: {
   workflowId: string;
+  focusMemory?: boolean;
   value: MemorySettingsDraft;
   onChange: (value: MemorySettingsDraft) => void;
 }) {
+  const toggle = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focusMemory) toggle.current?.scrollIntoView({ block: 'center' });
+  }, [focusMemory]);
   const query = useQuery(
     trpc.memory.read.queryOptions({ action: 'list', workflowId }),
   );
@@ -32,12 +39,13 @@ export function MemorySettingsFields({
     <Stack gap="sm" mb="md">
       <h3>Memory</h3>
       <p className={styles.hint}>
-        Notes from earlier runs join each Agent prompt as reference information.
-        Manage notes in the Memory tab. Changes apply to runs that start
-        afterwards.
+        Turn on memory to include live notes in Agent prompts and let agents
+        save notes. Changes apply to new runs.
       </p>
       <Switch
         label="Use memory"
+        ref={toggle}
+        data-autofocus={focusMemory || undefined}
         checked={current.enabled ?? false}
         disabled={loading}
         onChange={(event) =>

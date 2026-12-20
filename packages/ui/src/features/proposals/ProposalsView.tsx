@@ -8,7 +8,7 @@ import {
 } from '../../design-system';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Plus, Settings2 } from 'lucide-react';
+import { GitBranch, Plus, Settings2 } from 'lucide-react';
 import type { Workflow } from '@interlock/core';
 import {
   ListTable,
@@ -74,11 +74,13 @@ export function ProposalsView({
   );
   const list = query.data;
   const agents = settings.data?.agents;
+  const emptyQueue =
+    !proposalId && status === 'open' && list?.items.length === 0;
   return (
     <div className={workspacePage.page}>
       <PageToolbar
         summary={
-          agents === undefined
+          agents === undefined || (emptyQueue && !agents)
             ? undefined
             : agents
               ? 'Agents may propose changes'
@@ -170,17 +172,14 @@ export function ProposalsView({
               </ListTable>
             ) : (
               <EmptyState
-                title={
-                  status === 'open'
-                    ? 'No open proposals'
-                    : `No ${status} proposals`
-                }
+                icon={emptyQueue && agents === false && <GitBranch size={22} />}
+                title={`No ${status} proposals`}
                 description={
-                  status !== 'open'
+                  !emptyQueue || agents === undefined
                     ? undefined
                     : agents
                       ? 'Agents propose changes with propose_workflow_change. Each proposal waits here for review; approving it edits the draft and never publishes.'
-                      : 'Turn on agent proposals in Proposal settings to let agents suggest changes to this workflow for your review.'
+                      : 'You can propose a change yourself. Agent proposals are off for this workflow.'
                 }
               />
             )}

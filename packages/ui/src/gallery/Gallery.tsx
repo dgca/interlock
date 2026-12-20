@@ -50,7 +50,7 @@ import {
 } from '../design-system';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { EllipsisVertical, Plus, Trash2 } from 'lucide-react';
+import { Search, EllipsisVertical, Plus, Trash2 } from 'lucide-react';
 import type { BoardTypeContent, Contract, Json } from '@interlock/core';
 import { ContractEditor } from '../components/ContractEditor/ContractEditor';
 import { WorkflowSyncAlertList } from '../features/workflows/WorkflowSyncAlerts';
@@ -427,7 +427,7 @@ function Collections() {
         </EmptyState>
       </Specimen>
       <Specimen name="EmptyState without action">
-        <EmptyState title="No matching variables" />
+        <EmptyState icon={<Search size={22} />} title="No matching variables" />
       </Specimen>
       <Specimen name="WorkflowCard" wide>
         <WorkflowGrid>
