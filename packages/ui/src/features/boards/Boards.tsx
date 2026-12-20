@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import {
   Link,
@@ -27,7 +27,13 @@ import {
   WorkspaceReadWarning,
   workspaceRead,
 } from '../../components/WorkspaceReads';
-import { paths, runOffset } from '../../routes/paths';
+import {
+  BoardStages,
+  useCompactBoard,
+  useBoardDepth,
+  useRestorePages,
+} from './BoardStages';
+import { paths } from '../../routes/paths';
 import type { api } from '../../lib/api';
 import { trpc, useQuery } from '../../lib/query';
 import { parseRequestTarget, RequestView } from './RequestView';
@@ -189,19 +195,31 @@ export function WorkflowBoardRoute() {
   return <WorkflowBoard key={id} id={id} />;
 }
 
+function boardSettingsAction(id: string, compact: boolean) {
+  const action = (
+    <Button
+      component={Link}
+      to={paths.boardSettings(id)}
+      aria-label="Board settings"
+      title="Board settings"
+    >
+      <Settings2 size={16} />
+      {!compact && ' Board settings'}
+    </Button>
+  );
+  return compact ? { compact, titleAction: action } : { actions: action };
+}
+
 function TypedBoard({ id, name }: { id: string; name: string }) {
   const navigate = useNavigate();
+  const compact = useCompactBoard();
   return (
     <div className={`${workspacePage.page} ${classes.boardPage}`}>
       <PageHeader
         title={name}
         onBack={() => void navigate(paths.boards)}
         backLabel="Back to boards"
-        actions={
-          <Button component={Link} to={paths.boardSettings(id)}>
-            <Settings2 size={16} /> Board settings
-          </Button>
-        }
+        {...boardSettingsAction(id, compact)}
       />
       <BoardLanes
         scope={{ id }}
@@ -218,6 +236,7 @@ function TypedBoard({ id, name }: { id: string; name: string }) {
 
 function WorkflowBoard({ id }: { id: string }) {
   const [search, setSearch] = useSearchParams();
+  const compact = useCompactBoard();
   const navigate = useNavigate();
   const location = useLocation();
   const acknowledged = location.state?.savedBoard;
@@ -266,7 +285,8 @@ function WorkflowBoard({ id }: { id: string }) {
           Object.hasOwn(updates, 'workflow')
         )
           for (const param of [...next.keys()])
-            if (param.startsWith('page:')) next.delete(param);
+            if (param.startsWith('page:') || param === 'stage')
+              next.delete(param);
         for (const [key, value] of Object.entries(updates)) {
           if (value) next.set(key, value);
           else next.delete(key);
@@ -293,11 +313,11 @@ function WorkflowBoard({ id }: { id: string }) {
           onBack={() => void navigate(paths.boards)}
           backLabel="Back to boards"
           controls={
-            <>
+            <div className={classes.boardFilters}>
               <Select
                 ref={workflowFilter}
                 aria-label="Workflow"
-                w={180}
+                w={compact ? 'calc(50% - 6px)' : 180}
                 allowDeselect={false}
                 disabled={!catalog.data}
                 value={workflowId ?? ''}
@@ -315,13 +335,15 @@ function WorkflowBoard({ id }: { id: string }) {
               <Select
                 ref={statusFilter}
                 aria-label="Status"
-                w={214}
+                w={compact ? 'calc(50% - 6px)' : 214}
                 maxDropdownHeight={298}
-                leftSectionWidth={58}
+                leftSectionWidth={compact ? undefined : 58}
                 leftSection={
-                  <Text size="sm" c="dimmed">
-                    Status
-                  </Text>
+                  !compact && (
+                    <Text size="sm" c="dimmed">
+                      Status
+                    </Text>
+                  )
                 }
                 allowDeselect={false}
                 value={status}
@@ -332,7 +354,7 @@ function WorkflowBoard({ id }: { id: string }) {
                 }
                 data={Object.entries(statusLabels).map(([value, label]) => ({
                   value,
-                  label,
+                  label: compact && value === 'all' ? 'All statuses' : label,
                 }))}
                 renderOption={({ option }) => (
                   <Group justify="space-between" w="100%">
@@ -345,13 +367,9 @@ function WorkflowBoard({ id }: { id: string }) {
                   </Group>
                 )}
               />
-            </>
+            </div>
           }
-          actions={
-            <Button component={Link} to={paths.boardSettings(id)}>
-              <Settings2 size={16} /> Board settings
-            </Button>
-          }
+          {...boardSettingsAction(id, compact)}
         />
         {catalog.error && (
           <div className={classes.content}>
@@ -397,11 +415,12 @@ function WorkflowBoard({ id }: { id: string }) {
                   );
               }}
             >
-              <div className={classes.columns}>
-                {query.data.columns.map((column) => (
+              <BoardStages stages={query.data.columns}>
+                {(column, hidden) => (
                   <StageColumn
                     key={`${scrollKey}:${column.id}`}
                     column={column}
+                    hidden={hidden}
                     filters={filters}
                     search={search}
                     onMore={(depth) =>
@@ -414,8 +433,8 @@ function WorkflowBoard({ id }: { id: string }) {
                       opener.current = element;
                     }}
                   />
-                ))}
-              </div>
+                )}
+              </BoardStages>
             </div>
           </>
         )}
@@ -437,25 +456,22 @@ function WorkflowBoard({ id }: { id: string }) {
 }
 
 function StageColumn({
+  hidden,
   column,
   filters,
   search,
   onMore,
   rememberOpener,
 }: {
+  hidden: boolean;
   column: ColumnData;
   filters: { id: string; status: BoardStatus; workflowId?: string };
   search: URLSearchParams;
   onMore: (depth: number) => void;
   rememberOpener: (element: HTMLAnchorElement) => void;
 }) {
-  const pages = Math.max(1, runOffset(search.get(`page:${column.id}`)));
-  const visiblePages = Math.min(
-    pages,
-    Math.max(1, Math.ceil(column.total / pageSize)),
-  );
-  const [mountedDepth, setMountedDepth] = useState(2);
-  const depth = Math.min(visiblePages, mountedDepth);
+  const restore = useBoardDepth(column, pageSize, search);
+  const { pages, depth, visiblePages } = restore;
   const extraPages = useQueries({
     queries: Array.from({ length: depth - 1 }, (_, page) =>
       trpc.boards.get.queryOptions({
@@ -467,12 +483,7 @@ function StageColumn({
     ),
   });
   const ready = extraPages.every((page) => page.isSuccess && !page.isFetching);
-  useEffect(() => {
-    // Restore the requested depth one bounded read at a time.
-    if (mountedDepth > Math.max(2, visiblePages))
-      setMountedDepth(Math.max(2, visiblePages));
-    else if (ready && depth < visiblePages) setMountedDepth(depth + 1);
-  }, [depth, mountedDepth, ready, visiblePages]);
+  useRestorePages(restore, ready);
   const cardPages = [
     column.cards,
     ...extraPages.map(
@@ -495,7 +506,11 @@ function StageColumn({
     );
   };
   return (
-    <section className={classes.column} aria-label={column.name}>
+    <section
+      hidden={hidden}
+      className={classes.column}
+      aria-label={column.name}
+    >
       <Group gap="xs" className={classes.columnHeading}>
         <h2>{column.name}</h2>
         <Badge color="gray" variant="light" size="sm">

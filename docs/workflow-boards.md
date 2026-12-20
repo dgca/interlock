@@ -17,6 +17,8 @@ Interlock has three kinds of board:
 
 Cards never move by dragging. They change when run state changes.
 
+On phones, **Stage** shows one lane at a time. The board opens on the first lane with cards. Choose a stage by name and count, or use the neighboring stage buttons. Returning from a run restores your chosen stage and loaded pages. Changing the workflow or status filter starts at the first matching stage.
+
 ## Column boards
 
 A column board has columns you define, and each workflow belongs to at most one. Steps place runs in a column through their **Stage** setting.

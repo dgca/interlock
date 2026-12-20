@@ -98,3 +98,19 @@ export function harnessAvailability(profile: HarnessProfile) {
 export function integrationReturnFocusId(profileId?: string) {
   return profileId ? `harness-defaults-${profileId}` : 'add-integration';
 }
+
+/** A shared connection failure belongs above the table. Leave distinct
+ * diagnostics and paired runner instructions on their own rows. */
+export function sharedHarnessIssue(profiles: HarnessProfile[]) {
+  const unavailable = profiles.filter(
+    (profile) =>
+      !isRunnerProfile(profile) && profile.detection.status === 'unavailable',
+  );
+  const issue = unavailable[0]?.detection.message;
+  if (
+    issue &&
+    unavailable.length > 1 &&
+    unavailable.every((p) => p.detection.message === issue)
+  )
+    return issue;
+}

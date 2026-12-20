@@ -63,6 +63,7 @@ export function RunTagFilter({
       <Popover.Target>
         <Button
           ref={triggerRef}
+          className={styles.trigger}
           variant="secondary"
           leftSection={<SlidersHorizontal size={16} />}
           onClick={() =>

@@ -16,6 +16,7 @@ export const runViews: { value: RunTab; label: string }[] = [
 
 export const runTable: ListTableLayout = {
   minWidth: 466,
+  stackRows: true,
   columns: [
     { label: 'Run', width: '33%', compactWidth: '31%' },
     { label: 'Status', width: '36%', compactWidth: '36%' },

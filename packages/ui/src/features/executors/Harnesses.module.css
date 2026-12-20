@@ -375,3 +375,86 @@
     --workspace-tab-padding: 8px;
   }
 }
+
+.issue {
+  margin: 0 0 12px;
+  padding: 14px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 14px;
+  line-height: 1.5;
+  border-radius: var(--radius-card);
+  overflow-wrap: anywhere;
+}
+.executionLabel {
+  display: none;
+}
+[data-stacked] .profile td:nth-child(3),
+[data-stacked] .profile td:last-child {
+  grid-column: 1/-1;
+}
+[data-stacked] .profile td:last-child {
+  padding: 4px;
+  margin: -4px;
+}
+[data-stacked] .defaultsActions,
+[data-stacked] .execution {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+[data-stacked] .defaultsActions button {
+  margin-left: auto;
+}
+[data-stacked] .defaultsActions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+}
+[data-stacked] .executionLabel {
+  display: inline;
+  color: var(--muted);
+}
+[data-stacked] .installation {
+  align-items: flex-end;
+}
+[data-stacked] .profileIdentity {
+  align-items: start;
+}
+[data-stacked] .configuration {
+  --card-padding: 16px;
+}
+[data-stacked] .guidance {
+  padding-inline: 16px;
+}
+@media (max-width: 600px) {
+  .bottom {
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 12px;
+  }
+  .bottom button {
+    width: 100%;
+  }
+  .sectionHeading {
+    gap: 8px;
+  }
+}
+@media (max-width: 380px) {
+  .aiPage {
+    --workspace-tab-padding: 3px;
+  }
+  .aiPage nav a {
+    white-space: normal;
+    font-size: 13px;
+    text-align: center;
+  }
+}
+
+@container (max-width:320px) {
+  [data-stacked] .defaultsActions button {
+    padding-inline: 6px;
+  }
+}

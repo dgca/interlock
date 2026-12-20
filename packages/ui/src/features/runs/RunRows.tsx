@@ -95,7 +95,8 @@ export function RunRows({
                 <ListTable
                   label={`Recovery for ${workflowName} v${version}`}
                   columns={recoveryColumns}
-                  minWidth={0}
+                  minWidth={720}
+                  stackRows
                 >
                   {group.map((run) => (
                     <RunRow key={run.id} run={run} grouped {...navigation} />
@@ -216,12 +217,10 @@ function RunRow({
   const steps = (
     <span className={classes.steps}>
       {run.executionCount}
-      {grouped && (
-        <span className={classes.stepLabel}>
-          {' '}
-          {run.executionCount === 1 ? 'step' : 'steps'}
-        </span>
-      )}
+      <span className={classes.stepLabel}>
+        {' '}
+        {run.executionCount === 1 ? 'step' : 'steps'}
+      </span>
     </span>
   );
   const className = `run-row ${classes.runRow} ${stretched.container}`;
@@ -234,7 +233,7 @@ function RunRow({
       {action}
     </ListTableRow>
   ) : (
-    <ListTableRow className={className}>
+    <ListTableRow className={`${className} ${classes.ordinary}`}>
       {identity}
       {state}
       {date}

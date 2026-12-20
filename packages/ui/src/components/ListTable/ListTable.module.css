@@ -82,3 +82,36 @@
   /* Auto table layout expands this column to fit its content and cell padding. */
   width: 1px;
 }
+
+/* Keep the native column associations, including expanded detail rows. */
+.table[data-stacked],
+.table[data-stacked] tbody {
+  display: block;
+}
+.table[data-stacked] thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(100%);
+  overflow: hidden;
+}
+.table[data-stacked] tbody tr:not(:has(> .detail)) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  padding: 16px;
+}
+.table[data-stacked] tbody tr + tr:not(:has(> .detail)) {
+  border-top: 1px solid var(--border);
+}
+.table[data-stacked] tbody tr > :is(th, td) {
+  min-width: 0;
+  padding: 0;
+  height: auto;
+  border: 0;
+}
+.table[data-stacked] tbody tr:has(> .detail),
+.table[data-stacked] tbody tr > .detail {
+  display: block;
+}

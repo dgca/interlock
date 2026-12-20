@@ -9,7 +9,7 @@ A harness configuration lets Interlock launch assignments through installed Clau
 
 ## Configure automatic execution
 
-Open **AI Settings → Harnesses**. Choose **Edit defaults** to expand a harness row. Set the default model, thinking effort, and permissions. In **Advanced settings**, set the working directory or executable path if needed. Save the defaults, then enable the harness once it is detected. Detection checks the executable and its version. Authentication and model access are checked when the harness runs.
+Open **AI Settings → Harnesses**. Choose **Edit defaults** to expand a harness row. Set the default model, thinking effort, and permissions. In **Advanced settings**, set the working directory or executable path if needed. Save the defaults, then enable the harness once it is detected. Detection checks the executable and its version. On a phone connected to a local engine, **Check installations** appears below the harness list. Authentication and model access are checked when the harness runs.
 
 The first time you enable a harness, Interlock asks **How should managed agents run?**
 

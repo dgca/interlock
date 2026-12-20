@@ -1,3 +1,4 @@
+import { useMediaQuery } from '@mantine/hooks';
 import {
   Stack,
   LoadingSkeleton,
@@ -17,20 +18,28 @@ import { runTable, runViews, runMode } from './runListConfig';
 import classes from './RunList.module.css';
 
 export function RunListSkeleton({ embedded = false }: { embedded?: boolean }) {
+  const small = useMediaQuery('(max-width: 600px)', undefined, {
+    getInitialValueInEffect: false,
+  });
   const [search] = useSearchParams();
   const tab = runTab(search.get('tab'));
   const mode = runMode(search.get('mode'));
   const controls = (
     <>
-      <Placeholder h={40} w={180} />
-      <Placeholder h={40} w={130} />
+      <Placeholder h={40} w={small ? 148 : 180} />
+      <Placeholder h={40} w={small ? 120 : 130} />
     </>
   );
   const actions = <Placeholder h={40} w={150} />;
   return (
     <section className={workspacePage.page} aria-busy="true">
       {!embedded && (
-        <PageHeader title="Runs" controls={controls} actions={actions} />
+        <PageHeader
+          title="Runs"
+          controls={controls}
+          titleAction={small ? <Placeholder h={40} w={40} /> : undefined}
+          actions={small ? undefined : actions}
+        />
       )}
       {mode === 'list' ? (
         <PageTabsSkeleton
