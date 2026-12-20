@@ -22,7 +22,13 @@ import { api, errorMessage } from '../../lib/api';
 type Connection = Awaited<ReturnType<typeof api.connection.query>>;
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
-export function ConnectDialog({ onClose }: { onClose: () => void }) {
+export function ConnectDialog({
+  onClose,
+  returnFocusTo,
+}: {
+  onClose: () => void;
+  returnFocusTo?: () => HTMLElement | null;
+}) {
   const [config, setConfig] = useState<Connection>();
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -145,7 +151,12 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
           : other;
   const snippet = useStdio ? stdioSnippet : httpSnippet;
   return (
-    <Modal title="Connect with MCP" onClose={onClose} size={680}>
+    <Modal
+      title="Connect with MCP"
+      onClose={onClose}
+      size={680}
+      returnFocusTo={returnFocusTo}
+    >
       <ModalBody>
         <p className="hint">
           Keep Interlock running while your harness uses its tools. After adding

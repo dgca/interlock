@@ -68,6 +68,7 @@ export { JsonEditor } from './JsonEditor/JsonEditor';
 export { ActionError } from './ActionError/ActionError';
 export {
   PageHeader,
+  PageHeaderNavigation,
   PageToolbar,
   PageTabStrip,
   PageTabList,

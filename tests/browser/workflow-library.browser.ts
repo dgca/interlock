@@ -163,6 +163,7 @@ it('creates a folder, moves a workflow, and restores the folder before returning
     expect(await card.count()).toBe(0);
     await folder.click();
     await card.click();
+    await button('Menu').click();
     await page.getByRole('link', { name: 'Workflows', exact: true }).click();
     await folder.waitFor();
     expect(new URL(page.url()).search).toBe('');

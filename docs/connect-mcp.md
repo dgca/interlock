@@ -5,7 +5,7 @@ description: Use Interlock from an existing Codex, Claude Code, or other MCP cli
 
 # Connect with MCP
 
-[Start Interlock](installation.md), then open **Connect with MCP** in its sidebar. The dialog provides configuration for the running server. Use its address if you selected a custom port.
+[Start Interlock](installation.md), then open **Connect with MCP** in its sidebar. On small screens, open **Menu** first. The dialog provides configuration for the running server. Use its address if you selected a custom port.
 
 The default endpoint is `http://127.0.0.1:4310/mcp`, using **Streamable HTTP**. These instructions connect a client on the same computer as Interlock.
 

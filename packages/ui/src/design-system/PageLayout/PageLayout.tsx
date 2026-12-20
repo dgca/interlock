@@ -1,10 +1,23 @@
 import { ActionIcon, Tabs, Tooltip } from '@mantine/core';
 import { Placeholder } from '../LoadingSkeleton/LoadingSkeleton';
-import { useEffect, useRef, type ReactNode, type Ref } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactNode,
+  type Ref,
+} from 'react';
 
 import { ArrowLeft } from 'lucide-react';
 
 import classes from './WorkspacePage.module.css';
+
+/** Slots for navigation supplied by the surrounding workspace. */
+export const PageHeaderNavigation = createContext<{
+  leading: ReactNode;
+  trailing: ReactNode;
+} | null>(null);
 
 export function PageHeader({
   title,
@@ -27,12 +40,16 @@ export function PageHeader({
   actions?: ReactNode;
   busy?: boolean;
 }) {
+  const slots = useContext(PageHeaderNavigation);
+  const navigation = onBack ? null : slots;
   return (
     <header
+      data-navigation={navigation ? true : undefined}
       className={classes.header}
       data-two-line={Boolean(subtitle || status) || undefined}
     >
       <div className={classes.headerHeading}>
+        {navigation?.leading}
         {onBack && (
           <Tooltip label={backLabel} openDelay={350}>
             <ActionIcon
@@ -58,6 +75,7 @@ export function PageHeader({
           )}
         </div>
         {titleAction}
+        {navigation?.trailing}
       </div>
       {(controls || actions) && (
         <div className={classes.headerTools}>

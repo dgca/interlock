@@ -71,6 +71,8 @@ it.each([1440, 390])(
       await page.getByText('Tokens E2E workflow', { exact: true }).waitFor();
 
       // Sidebar shows principal identity and Tokens link for hosted admin.
+      if (width === 390)
+        await page.getByRole('button', { name: 'Menu', exact: true }).click();
       await page.getByLabel('Signed in as api-token (admin)').waitFor();
       await page.getByRole('link', { name: 'Tokens', exact: true }).click();
       await page
@@ -184,6 +186,8 @@ it.each([1440, 390])(
       await page.getByRole('button', { name: 'Sign in' }).click();
       await page.getByText('Tokens E2E workflow', { exact: true }).waitFor();
 
+      if (width === 390)
+        await page.getByRole('button', { name: 'Menu', exact: true }).click();
       await page.getByLabel('Signed in as alice-ops (operate)').waitFor();
       expect(
         await page.getByRole('link', { name: 'Tokens', exact: true }).count(),

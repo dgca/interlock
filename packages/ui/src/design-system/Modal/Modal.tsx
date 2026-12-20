@@ -15,6 +15,7 @@ export function Modal({
   onClose,
   children,
   height,
+  fullScreen,
   backLabel,
   busy = false,
   covered = false,
@@ -25,6 +26,7 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
   height?: number;
+  fullScreen?: boolean;
   backLabel?: string;
   busy?: boolean;
   covered?: boolean;
@@ -72,6 +74,7 @@ export function Modal({
   return (
     <MantineModal
       opened
+      fullScreen={fullScreen}
       title={title}
       onClose={onClose}
       size={size}
@@ -95,6 +98,11 @@ export function Modal({
         icon: backLabel ? (
           <ArrowLeft size={18} aria-hidden="true" />
         ) : undefined,
+      }}
+      onKeyDown={(event) => {
+        // A document-level delete shortcut must not modify the workspace behind a dialog.
+        if (event.key === 'Backspace' || event.key === 'Delete')
+          event.stopPropagation();
       }}
       onFocusCapture={(event) => {
         if (event.target instanceof HTMLElement)

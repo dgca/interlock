@@ -1,9 +1,19 @@
-import { Badge, Button } from '../../design-system';
+import {
+  ActionIcon,
+  Badge,
+  Button,
+  Modal,
+  ModalBody,
+  PageHeaderNavigation,
+} from '../../design-system';
+import { useMediaQuery } from '@mantine/hooks';
 
 import {
   type LucideIcon,
   GitBranch,
   Activity,
+  Menu,
+  ChevronRight,
   ArrowUpRight,
   FileText,
   Settings2,
@@ -17,11 +27,17 @@ import {
   LogOut,
 } from 'lucide-react';
 import { VERSION } from '@interlock/core/version';
-import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { Link, useLocation } from 'react-router';
 import type { SessionPrincipal } from '../../lib/auth';
 import { paths } from '../../routes/paths';
-import { DesktopUpdate } from './DesktopUpdate';
+import { DesktopUpdate, DesktopUpdateGuard } from './DesktopUpdate';
 import styles from './Sidebar.module.css';
 export type AttentionFailure = {
   source: 'requests' | 'automations';
@@ -30,6 +46,7 @@ export type AttentionFailure = {
 };
 
 export function Sidebar({
+  children,
   restartGuard,
   page,
   attentionCount,
@@ -44,6 +61,7 @@ export function Sidebar({
   onSignOut,
   compactAt960,
 }: {
+  children?: ReactNode;
   restartGuard?: 'dirty' | 'saving';
   page:
     | 'workflows'
@@ -64,10 +82,29 @@ export function Sidebar({
   hosted?: boolean;
   showTokens?: boolean;
   principal?: SessionPrincipal;
-  onConnect?: () => void;
+  onConnect?: (returnFocusTo?: () => HTMLElement | null) => void;
   onSignOut?: () => void;
   compactAt960?: boolean;
 }) {
+  const mobile = useMediaQuery('(max-width: 600px)', undefined, {
+    getInitialValueInEffect: false,
+  });
+  const location = useLocation();
+  const headerButton = useRef<HTMLButtonElement>(null);
+  const fallbackButton = useRef<HTMLButtonElement>(null);
+  // A page can replace its loading header while a dialog is open.
+  const menuButton = () => headerButton.current ?? fallbackButton.current;
+  const [opened, setOpened] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [hasHeader, setHasHeader] = useState(false);
+  const headerTrigger = useCallback((button: HTMLButtonElement | null) => {
+    headerButton.current = button;
+    setHasHeader(Boolean(button));
+  }, []);
+  useLayoutEffect(() => setOpened(false), [location.key, mobile]);
+  const close = () => setOpened(false);
+  const bridge =
+    typeof window === 'undefined' ? undefined : window.interlockUpdates;
   const failed = attentionFailures.length > 0;
   const badge = failed
     ? attentionCount === undefined
@@ -80,6 +117,44 @@ export function Sidebar({
       : `View needs attention, count ${attentionCount}, includes stale data`
     : `${attentionCount} ${attentionCount === 1 ? 'item needs' : 'items need'} attention`;
   const retryLabel = `Retry attention count for ${attentionFailures.map(({ source }) => source).join(' and ')}`;
+  function attentionLink(placement: 'header' | 'navigation') {
+    const shortcut = placement === 'header';
+    if (badge === undefined) return null;
+    return (
+      <Link
+        to={paths.runs('attention')}
+        aria-label={attentionLabel}
+        title={failed ? attentionLabel : 'View items needing attention'}
+        className={shortcut ? styles.shortcut : undefined}
+        onClick={close}
+      >
+        {shortcut && <Activity size={18} aria-hidden="true" />}
+        {mobile && !shortcut && !failed ? (
+          <>
+            {attentionLabel}
+            <ChevronRight size={14} />
+          </>
+        ) : (
+          <Badge
+            className={styles.attentionCount}
+            color="yellow"
+            variant="light"
+            size="sm"
+            aria-hidden="true"
+          >
+            {(attentionCount ?? 0) > 99 ? (
+              <>
+                <span className={styles.fullCount}>{badge}</span>
+                <span className={styles.compactCount}>{failed && '~'}99+</span>
+              </>
+            ) : (
+              badge
+            )}
+          </Badge>
+        )}
+      </Link>
+    );
+  }
   const items: {
     id: typeof page;
     label: string;
@@ -103,30 +178,7 @@ export function Sidebar({
         attentionCount === undefined && !failed
           ? 'Runs, loading attention count'
           : undefined,
-      secondary: badge !== undefined && (
-        <Link
-          to={paths.runs('attention')}
-          aria-label={attentionLabel}
-          title={failed ? attentionLabel : 'View items needing attention'}
-        >
-          <Badge
-            className={styles.attentionCount}
-            color="yellow"
-            variant="light"
-            size="sm"
-            aria-hidden="true"
-          >
-            {(attentionCount ?? 0) > 99 ? (
-              <>
-                <span className={styles.fullCount}>{badge}</span>
-                <span className={styles.compactCount}>{failed && '~'}99+</span>
-              </>
-            ) : (
-              badge
-            )}
-          </Badge>
-        </Link>
-      ),
+      secondary: attentionLink('navigation'),
     },
     { id: 'boards', label: 'Boards', Icon: Columns3, to: paths.boards },
     {
@@ -160,17 +212,27 @@ export function Sidebar({
       to: paths.harnesses,
     },
   ];
-  return (
+  const logo = (
+    <>
+      <img src="/interlock-logo.svg" width={32} height={32} alt="" />
+      Interlock
+    </>
+  );
+  const version = <span className={styles.version}>v{VERSION}</span>;
+  const navigation = (
     <aside className={styles.sidebar} data-compact={compactAt960 || undefined}>
-      <div className={styles.brand}>
-        <img src="/interlock-logo.svg" width={32} height={32} alt="" />
-        Interlock<span className={styles.version}>v{VERSION}</span>
-      </div>
+      {!mobile && (
+        <div className={styles.brand}>
+          {logo}
+          {version}
+        </div>
+      )}
       <nav aria-label="Main navigation">
         {items.map(({ id, label, Icon, to, ariaLabel, secondary }) => (
           <div key={id} className={secondary ? styles.split : undefined}>
             <Link
               className={page === id ? styles.active : undefined}
+              onClick={close}
               to={to}
               title={compactAt960 ? label : undefined}
               aria-current={page === id ? 'page' : undefined}
@@ -206,6 +268,7 @@ export function Sidebar({
         <nav aria-label="Utilities" className={styles.utilityNavigation}>
           {showTokens && (
             <Link
+              onClick={close}
               to={paths.tokens}
               className={page === 'tokens' ? styles.active : ''}
               title={compactAt960 ? 'Tokens' : undefined}
@@ -217,6 +280,7 @@ export function Sidebar({
             </Link>
           )}
           <Link
+            onClick={close}
             to={paths.diagnostics}
             className={page === 'diagnostics' ? styles.active : ''}
             title={compactAt960 ? 'Diagnostics' : undefined}
@@ -261,14 +325,21 @@ export function Sidebar({
           </div>
         )}
         {onConnect && (
-          <button className={styles.connect} onClick={onConnect}>
+          <button
+            className={styles.connect}
+            onClick={() => {
+              close();
+              onConnect(mobile ? menuButton : undefined);
+            }}
+          >
             Connect with MCP <ArrowUpRight size={12} />
           </button>
         )}
-        {typeof window !== 'undefined' && window.interlockUpdates && (
+        {bridge && (
           <DesktopUpdate
-            bridge={window.interlockUpdates}
+            bridge={bridge}
             guard={restartGuard}
+            onOpenChange={mobile ? setUpdateOpen : undefined}
           />
         )}
         <footer role="status">
@@ -283,8 +354,74 @@ export function Sidebar({
                 : 'Connecting to engine'}
             {engineHost && <small>{engineHost}</small>}
           </div>
+          {mobile && version}
         </footer>
       </div>
     </aside>
+  );
+
+  const trigger = {
+    'aria-label': 'Menu',
+    'aria-haspopup': 'dialog' as const,
+    'aria-expanded': opened,
+    onClick: () => setOpened(true),
+  };
+  const shortcut = mobile ? attentionLink('header') : null;
+  // Detail pages keep Back beside their title. Routes without a header
+  // (including loading and error views) still need access to navigation.
+  const workspace =
+    items.some(({ to }) => to === location.pathname) ||
+    location.pathname === paths.tokens ||
+    location.pathname === paths.diagnostics;
+  return (
+    <>
+      {bridge && <DesktopUpdateGuard bridge={bridge} guard={restartGuard} />}
+      {!mobile && navigation}
+      {mobile && connectionError && (
+        <div className={styles.error} role="status">
+          Engine unavailable
+        </div>
+      )}
+      {mobile && !hasHeader && (
+        <div className={styles.mobileBar}>
+          <Button variant="ghost" ref={fallbackButton} {...trigger}>
+            <Menu size={18} /> Menu
+          </Button>
+          {shortcut}
+        </div>
+      )}
+      <PageHeaderNavigation.Provider
+        value={
+          mobile && workspace
+            ? {
+                leading: (
+                  <ActionIcon
+                    variant="subtle"
+                    title="Menu"
+                    ref={headerTrigger}
+                    {...trigger}
+                  >
+                    <Menu size={18} />
+                  </ActionIcon>
+                ),
+                trailing: shortcut,
+              }
+            : null
+        }
+      >
+        {children}
+      </PageHeaderNavigation.Provider>
+      {mobile && opened && (
+        <Modal
+          fullScreen
+          covered={updateOpen}
+          returnFocusTo={menuButton}
+          title={<span className={styles.menuTitle}>{logo}</span>}
+          onClose={close}
+        >
+          <ModalBody flush>{navigation}</ModalBody>
+        </Modal>
+      )}
+    </>
   );
 }

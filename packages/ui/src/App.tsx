@@ -173,7 +173,9 @@ export function App() {
     if (window.interlockUpdates) setRestartGuard(guard);
   }, []);
   const blockedWhileSaving = useRef(false);
-  const [connectDialog, setConnectDialog] = useState(false);
+  const [connectDialog, setConnectDialog] = useState<{
+    returnFocusTo?: () => HTMLElement | null;
+  }>();
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
     const leavingEditor =
       currentLocation.pathname !== nextLocation.pathname ||
@@ -402,7 +404,7 @@ export function App() {
       return acknowledged;
     },
     onRun: setRunDialog,
-    onConnect: features.connectAgent ? () => setConnectDialog(true) : undefined,
+    onConnect: features.connectAgent ? () => setConnectDialog({}) : undefined,
   };
   return (
     <PauseProvider>
@@ -410,7 +412,11 @@ export function App() {
         <Sidebar
           restartGuard={restartGuard ?? (editorDirty ? 'dirty' : undefined)}
           compactAt960={Boolean(boardMatch || requestMatch)}
-          onConnect={context.onConnect}
+          onConnect={
+            features.connectAgent
+              ? (returnFocusTo) => setConnectDialog({ returnFocusTo })
+              : undefined
+          }
           onSignOut={onSignOut ? () => void onSignOut() : undefined}
           page={page}
           attentionCount={attentionCount}
@@ -421,36 +427,39 @@ export function App() {
           hosted={isHostedMode}
           showTokens={showTokens}
           principal={principal}
-        />
-        <main className="main">
-          {feedback && (
-            <Notification
-              key={feedback.id}
-              className="action-toast"
-              role={feedback.kind === 'error' ? 'alert' : 'status'}
-              color={feedback.kind === 'success' ? 'green' : 'red'}
-              icon={
-                feedback.kind === 'success' ? (
-                  <Check size={18} />
-                ) : (
-                  <AlertCircle size={18} />
-                )
-              }
-              title={
-                feedback.kind === 'success' ? 'Success' : 'Something went wrong'
-              }
-              onClose={dismiss}
-              closeButtonProps={{ 'aria-label': 'Dismiss notification' }}
-            >
-              {feedback.message}
-            </Notification>
-          )}
-          <WorkflowLayoutNotice
-            currentWorkflowId={workflowMatch?.params.workflowId}
-            onOpen={(id) => void navigate(paths.workflow(id))}
-          />
-          <Outlet context={context} />
-        </main>
+        >
+          <main className="main">
+            {feedback && (
+              <Notification
+                key={feedback.id}
+                className="action-toast"
+                role={feedback.kind === 'error' ? 'alert' : 'status'}
+                color={feedback.kind === 'success' ? 'green' : 'red'}
+                icon={
+                  feedback.kind === 'success' ? (
+                    <Check size={18} />
+                  ) : (
+                    <AlertCircle size={18} />
+                  )
+                }
+                title={
+                  feedback.kind === 'success'
+                    ? 'Success'
+                    : 'Something went wrong'
+                }
+                onClose={dismiss}
+                closeButtonProps={{ 'aria-label': 'Dismiss notification' }}
+              >
+                {feedback.message}
+              </Notification>
+            )}
+            <WorkflowLayoutNotice
+              currentWorkflowId={workflowMatch?.params.workflowId}
+              onOpen={(id) => void navigate(paths.workflow(id))}
+            />
+            <Outlet context={context} />
+          </main>
+        </Sidebar>
         {blocker.state === 'blocked' && editorNavigationBlocked && (
           <DiscardChangesDialog
             onKeepEditing={blocker.reset}
@@ -461,7 +470,10 @@ export function App() {
           />
         )}
         {features.connectAgent && connectDialog && (
-          <ConnectDialog onClose={() => setConnectDialog(false)} />
+          <ConnectDialog
+            onClose={() => setConnectDialog(undefined)}
+            returnFocusTo={connectDialog.returnFocusTo}
+          />
         )}{' '}
         {runDialog && (
           <RunDialog

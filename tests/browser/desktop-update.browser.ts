@@ -84,16 +84,24 @@ it('keeps desktop updates available until restart and protects unsaved edits', a
         window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
       );
     expect(await canRestart()).toBe(false);
+    // Closing the narrow menu must never release the desktop restart guard.
+    await page.setViewportSize({ width: 390, height: 844 });
     await button('Apply changes').click();
     await page.locator('body[data-unsaved="true"]').waitFor();
+    await button('Menu').click();
     await ready.click();
     await panel
       .getByText('Save or discard your edits before restarting.')
       .waitFor();
     expect(await button('Restart now').count()).toBe(0);
-    await button('Close').click();
+    await button('Close').focus();
+    await page.keyboard.press('Escape');
+    await ready.waitFor();
+    await page.keyboard.press('Escape');
+    await ready.waitFor({ state: 'hidden' });
     await button('Save draft').click();
     await page.locator('body[data-unsaved="false"]').waitFor();
+    await page.setViewportSize({ width: 800, height: 600 });
     expect(await canRestart()).toBe(true);
     await ready.click();
     await button('Restart now').click();
