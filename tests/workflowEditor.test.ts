@@ -84,6 +84,8 @@ vi.mock(
         ),
       );
     },
+    useReactFlow: () => canvas,
+    useStore: () => 0,
     Background: () => null,
     Controls: ({ children }: any) => children,
     MiniMap: () => null,
@@ -92,9 +94,6 @@ vi.mock(
 const elk = vi.hoisted(() => ({ tidy: vi.fn() }));
 vi.mock('../packages/ui/src/features/workflows/workflowLayoutElk', () => ({
   tidyWorkflowElk: elk.tidy,
-}));
-vi.mock('../packages/ui/src/features/workflows/FlowNode', () => ({
-  FlowNode: () => null,
 }));
 vi.mock('../packages/ui/src/features/workflows/RestoreHandleBounds', () => ({
   RestoreHandleBounds: () => null,
@@ -388,7 +387,7 @@ it('moves history into the menu at narrow editor widths and preserves undo, redo
   await click('Apply local edit');
   await resize(390);
   expect(button('Undo')).toBeUndefined();
-  expect(button('Save draft').textContent).toBe('Save draft');
+  expect(button('Save draft').textContent).toBe('Save');
   await click('Workflow actions');
   expect(button('Undo').getAttribute('role')).toBe('menuitem');
   await click('Undo');

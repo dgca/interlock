@@ -1,0 +1,83 @@
+.tools,
+.selected,
+.step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 8px 12px;
+}
+.tools :global(.react-flow__controls) {
+  position: static;
+  display: flex;
+  flex-direction: row;
+  margin: 0;
+}
+.tools
+  :global(.react-flow__controls-button)
+  + :global(.react-flow__controls-button) {
+  margin: 0 0 0 1px;
+}
+.selected,
+.step {
+  border-top: 1px solid var(--border);
+}
+.selected {
+  background: var(--structural);
+}
+.step {
+  border-inline: 0;
+  border-bottom: 0;
+  width: 100%;
+  background: none;
+  font: inherit;
+  padding: 14px 8px;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.step:hover,
+.step[aria-current] {
+  background: var(--surface-hover);
+}
+.step:focus-visible {
+  outline: 2px solid var(--field-focus);
+}
+.label {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  color: var(--text);
+  font-size: 14px;
+}
+.label strong,
+.label small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.label small {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.label small::first-letter {
+  text-transform: uppercase;
+}
+.selected .label strong {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.error {
+  max-height: 54px;
+  overflow-y: auto;
+  font-size: 13px;
+  color: var(--attention-text);
+  padding: 6px 12px;
+}
+@media (max-width: 359px) {
+  .tools {
+    padding-inline: 6px;
+  }
+  .tools > button {
+    padding-inline: 6px;
+  }
+}

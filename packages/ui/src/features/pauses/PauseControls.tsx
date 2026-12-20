@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Stack, Text } from '../../design-system';
+import { ActionIcon, Button, Menu, Stack, Text } from '../../design-system';
 
 import {
   createContext,
@@ -150,9 +150,11 @@ function useHolds(workflowId: string) {
 export function WorkflowPauseButton({
   workflowId,
   compact = false,
+  menuItem = false,
 }: {
   workflowId: string;
   compact?: boolean;
+  menuItem?: boolean;
 }) {
   const { context, canReadPauses, status, retry } = useHolds(workflowId);
   if (!canReadPauses) return null;
@@ -181,6 +183,17 @@ export function WorkflowPauseButton({
       else void context?.setPaused(workflowId, !local);
     },
   };
+  if (menuItem)
+    return (
+      <Menu.Item
+        leftSection={<Icon size={14} />}
+        disabled={props.disabled}
+        title={props.title}
+        onClick={props.onClick}
+      >
+        {label}
+      </Menu.Item>
+    );
   return compact ? (
     <ActionIcon
       {...props}

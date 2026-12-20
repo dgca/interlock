@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { VERSION } from '@interlock/core/version';
 import {
+  createContext,
   useCallback,
   useLayoutEffect,
   useRef,
@@ -44,6 +45,13 @@ export type AttentionFailure = {
   retrying: boolean;
   retry: () => void;
 };
+
+/** Detail headers can put Menu in their own action list. */
+export const MobileNavigation = createContext<{
+  register: (trigger: HTMLButtonElement | null) => void;
+  open: () => void;
+  shortcut: ReactNode;
+} | null>(null);
 
 export function Sidebar({
   children,
@@ -409,7 +417,15 @@ export function Sidebar({
             : null
         }
       >
-        {children}
+        <MobileNavigation.Provider
+          value={
+            mobile && !workspace
+              ? { register: headerTrigger, open: trigger.onClick, shortcut }
+              : null
+          }
+        >
+          {children}
+        </MobileNavigation.Provider>
       </PageHeaderNavigation.Provider>
       {mobile && opened && (
         <Modal

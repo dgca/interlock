@@ -4,13 +4,12 @@ import {
   CodeEditor,
   PageHeader,
   PageTabList,
-  SegmentedControl,
 } from '../../design-system';
 import { WorkflowPauseButton, PauseBanner } from '../pauses/PauseControls';
 import { isConfirmedWriteRejection } from '../../lib/isConfirmedWriteRejection';
 import type { Action } from '../../lib/useActionFeedback';
 import { useEditorDraft } from '../../lib/useEditorDraft';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { WorkflowEditorStatus } from './WorkflowPublication';
 import type { useWorkflowEditorNavigation } from './workflowLibraryNavigation';
 import { WorkflowDependencies } from './WorkflowDependencies';
@@ -28,8 +27,14 @@ import {
   WorkspaceReadWarning,
   type WorkspaceRead,
 } from '../../components/WorkspaceReads';
-import { useMemo, useState, useRef, useEffect, type ReactNode } from 'react';
-import { useMergedRef, useResizeObserver } from '@mantine/hooks';
+import {
+  useContext,
+  useMemo,
+  useState,
+  useRef,
+  useEffect,
+  type ReactNode,
+} from 'react';
 import {
   ReactFlow,
   Background,
@@ -45,7 +50,7 @@ import {
   type OnConnectEnd,
   type ReactFlowInstance,
 } from '@xyflow/react';
-import { Play, Save, Plus, Upload, Undo2, Redo2 } from 'lucide-react';
+import { Play, Save } from 'lucide-react';
 import {
   validateDefinition,
   applyWorkflowPositions,
@@ -65,6 +70,20 @@ import { SettingsDialog, type Settings } from './SettingsDialog';
 import { WorkflowActionsMenu } from './WorkflowActionsMenu';
 import { DraftRecoveryDialog, type DraftRecovery } from './DraftRecoveryDialog';
 import { PublishReviewDialog } from './PublishReviewDialog';
+import {
+  WorkflowSectionMenu,
+  WorkflowDraftActions,
+  WorkflowCanvasToolbar,
+  WorkflowHistoryButtons,
+} from './WorkflowEditorControls';
+import { MobileNavigation } from '../../components/Sidebar/Sidebar';
+import {
+  CompactCanvas,
+  compactFit,
+  FitOnResize,
+  useEditorLayout,
+  revealStep,
+} from './CompactCanvas';
 import { FlowNode, type CanvasNode } from './FlowNode';
 import { RestoreHandleBounds } from './RestoreHandleBounds';
 import { LoopEdge } from './LoopEdge';
@@ -94,10 +113,6 @@ import {
   edgesFromCanvas,
   validConnection,
 } from './editorConnections';
-// Keep the workflow toolbar and lower canvas controls outside fitted node bounds.
-const editorFitView = {
-  padding: { top: '82px', right: '24px', bottom: '162px', left: '24px' },
-} as const;
 const nodeTypes = { workflow: FlowNode };
 const edgeTypes = { loop: LoopEdge, ortho: OrthoEdge };
 
@@ -196,12 +211,15 @@ export function WorkflowEditor({
     };
   }, []);
   const editorRef = useRef<HTMLDivElement>(null);
-  const [measureEditor, { width: editorWidth }] =
-    useResizeObserver<HTMLDivElement>();
-  const editorRootRef = useMergedRef(editorRef, measureEditor);
-  const compactHeader = editorWidth > 0 && editorWidth < 900;
-  const phoneHeader = editorWidth > 0 && editorWidth < 560;
-  const shortLabels = editorWidth > 0 && editorWidth < 390;
+  const mobileNavigation = useContext(MobileNavigation);
+  const {
+    editorRootRef,
+    editorWidth,
+    compactEditor,
+    compactHeader,
+    editorFitView,
+  } = useEditorLayout(editorRef);
+  const [footerHost, setFooterHost] = useState<HTMLDivElement | null>(null);
   const flowRef = useRef<ReactFlowInstance<CanvasNode> | null>(null);
   const fitAfterTidy = useRef(false);
   const [arranging, setArranging] = useState(false);
@@ -823,22 +841,115 @@ export function WorkflowEditor({
     setDraft((d) =>
       withParallelReturns({ ...d, edges: connectEdges(d.edges, c) }),
     );
-  const saveLabel = pending === 'save' ? 'Saving…' : 'Save draft';
-  const reviewLabel =
-    unconfirmedVersion === undefined
-      ? 'Review & publish'
-      : 'Check published version';
   const runLabel = workflow.latestVersion
     ? `Run v${workflow.latestVersion}`
     : 'Run';
+  const canvasControls = (
+    <Controls
+      orientation={compactEditor ? 'horizontal' : 'vertical'}
+      showInteractive={false}
+      className={navigationStyles.controls}
+      fitViewOptions={editorFitView}
+    >
+      <TidyControl
+        disabled={!canTidy || arranging}
+        arranging={arranging}
+        onTidy={(layout) => {
+          if (!canTidy || arranging) return;
+          if (layout === 'elk') void tidyElk();
+          else applyTidy(draft, tidyWorkflow(draft));
+        }}
+      />
+    </Controls>
+  );
+  const items = sectionTabs(
+    workflow,
+    proposalCount,
+    memoryReviews.count,
+    workflowsRead?.ready
+      ? workflows.filter((w) => w.ownerWorkflowId === workflow.id).length
+      : undefined,
+  );
+  const primaryActions = (
+    <>
+      {compactEditor && mobileNavigation?.shortcut}
+      <WorkflowActionsMenu
+        compact={compactEditor}
+        triggerRef={workflowActions}
+        disabled={Boolean(pending)}
+        rawEdited={rawEdited}
+        history={
+          section === 'editor' && compactHeader
+            ? { canUndo, canRedo, travel }
+            : undefined
+        }
+        onSettings={() => setEditing({})}
+        workflow={workflow}
+        act={act}
+        dialog={actionDialog}
+        setDialog={setActionDialog}
+        onDeleted={onDeleted}
+        onDiscard={
+          dirty
+            ? () => setRecovery(remoteChanged ? 'reload' : 'discard')
+            : undefined
+        }
+        onRestore={restoreTarget ? () => setRecovery(restoreTarget) : undefined}
+      />
+      <Button
+        className={styles.headerAction}
+        aria-label={runLabel}
+        title={runLabel}
+        variant="primary"
+        disabled={
+          !workflow.latestVersion ||
+          workflow.archived ||
+          Boolean(workflow.ownerWorkflowId && (!owner || owner.archived)) ||
+          Boolean(pending)
+        }
+        onClick={() => onRun(workflow)}
+      >
+        <Play />
+        <span>{runLabel}</span>
+      </Button>
+    </>
+  );
+  const draftActions = section === 'editor' && (
+    <WorkflowDraftActions
+      compact={compactEditor}
+      narrow={editorWidth > 0 && editorWidth < 360}
+      visual={view === 'visual'}
+      saving={pending === 'save'}
+      checkPublication={unconfirmedVersion !== undefined}
+      saveDisabled={!dirty || rawInvalid || remoteChanged || Boolean(pending)}
+      reviewDisabled={
+        Boolean(pending) ||
+        (unconfirmedVersion === undefined &&
+          (rawInvalid ||
+            Boolean(rawResult?.publishError) ||
+            (view === 'visual' && Boolean(graphError)) ||
+            remoteChanged))
+      }
+      onSave={() => perform('save', save)}
+      onReview={() => {
+        setPublicationNotice('');
+        setReview({
+          draft: structuredClone(effectiveDraft),
+          revision: workflow.draftRevision,
+          version: workflow.latestVersion,
+        });
+      }}
+    />
+  );
   return (
     <div
       ref={editorRootRef}
       className={styles.editor}
-      data-phone={phoneHeader || undefined}
+      data-phone={compactEditor || undefined}
       inert={navigationPending}
     >
       <PageHeader
+        compact={compactEditor}
         title={name}
         onBack={onBack}
         backLabel={navigation?.label ?? 'Back to workflows'}
@@ -854,133 +965,34 @@ export function WorkflowEditor({
             }
           />
         }
+        titleAction={compactEditor ? primaryActions : undefined}
+        controls={
+          compactEditor ? (
+            <WorkflowSectionMenu
+              items={items}
+              value={section}
+              onChange={onSectionChange}
+            />
+          ) : undefined
+        }
         actions={
-          <div className={styles.headerActions}>
-            <WorkflowPauseButton
-              workflowId={workflow.id}
-              compact={phoneHeader}
-            />
-            {section === 'editor' && (
-              <>
-                {!compactHeader && (
-                  <>
-                    <Button
-                      variant="ghost"
-                      disabled={!canUndo}
-                      aria-label="Undo"
-                      onClick={() => travel('undo')}
-                      title={
-                        rawEdited
-                          ? 'Save or discard raw changes before undoing workflow edits'
-                          : 'Undo (Ctrl/Command+Z)'
-                      }
-                    >
-                      <Undo2 />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      disabled={!canRedo}
-                      aria-label="Redo"
-                      onClick={() => travel('redo')}
-                      title={
-                        rawEdited
-                          ? 'Save or discard raw changes before redoing workflow edits'
-                          : 'Redo (Ctrl/Command+Shift+Z)'
-                      }
-                    >
-                      <Redo2 />
-                    </Button>
-                  </>
-                )}
-                {view === 'visual' && (
-                  <Button
-                    className={styles.headerAction}
-                    aria-label={saveLabel}
-                    title={saveLabel}
-                    onClick={() => perform('save', save)}
-                    disabled={
-                      !dirty || rawInvalid || remoteChanged || Boolean(pending)
-                    }
-                  >
-                    <Save />
-                    <span>
-                      {shortLabels && pending !== 'save' ? 'Save' : saveLabel}
-                    </span>
-                  </Button>
-                )}
-                <Button
-                  className={styles.headerAction}
-                  aria-label={reviewLabel}
-                  title={reviewLabel}
-                  disabled={
-                    Boolean(pending) ||
-                    (unconfirmedVersion === undefined &&
-                      (rawInvalid ||
-                        Boolean(rawResult?.publishError) ||
-                        (view === 'visual' && Boolean(graphError)) ||
-                        remoteChanged))
-                  }
-                  onClick={() => {
-                    setPublicationNotice('');
-                    setReview({
-                      draft: structuredClone(effectiveDraft),
-                      revision: workflow.draftRevision,
-                      version: workflow.latestVersion,
-                    });
-                  }}
-                >
-                  <Upload />
-                  <span>
-                    {shortLabels && unconfirmedVersion === undefined
-                      ? 'Review'
-                      : reviewLabel}
-                  </span>
-                </Button>
-              </>
-            )}
-            <WorkflowActionsMenu
-              triggerRef={workflowActions}
-              disabled={Boolean(pending)}
-              rawEdited={rawEdited}
-              history={
-                section === 'editor' && compactHeader
-                  ? { canUndo, canRedo, travel }
-                  : undefined
-              }
-              onSettings={() => setEditing({})}
-              workflow={workflow}
-              act={act}
-              dialog={actionDialog}
-              setDialog={setActionDialog}
-              onDeleted={onDeleted}
-              onDiscard={
-                dirty
-                  ? () => setRecovery(remoteChanged ? 'reload' : 'discard')
-                  : undefined
-              }
-              onRestore={
-                restoreTarget ? () => setRecovery(restoreTarget) : undefined
-              }
-            />
-            <Button
-              className={styles.headerAction}
-              aria-label={runLabel}
-              title={runLabel}
-              variant="primary"
-              disabled={
-                !workflow.latestVersion ||
-                workflow.archived ||
-                Boolean(
-                  workflow.ownerWorkflowId && (!owner || owner.archived),
-                ) ||
-                Boolean(pending)
-              }
-              onClick={() => onRun(workflow)}
-            >
-              <Play />
-              <span>{runLabel}</span>
-            </Button>
-          </div>
+          compactEditor ? (
+            draftActions
+          ) : (
+            <div className={styles.headerActions}>
+              <WorkflowPauseButton workflowId={workflow.id} />
+              {section === 'editor' && !compactHeader && (
+                <WorkflowHistoryButtons
+                  canUndo={canUndo}
+                  canRedo={canRedo}
+                  travel={travel}
+                  rawEdited={rawEdited}
+                />
+              )}
+              {draftActions}
+              {primaryActions}
+            </div>
+          )
         }
       />
       <PauseBanner workflowId={workflow.id} />
@@ -1014,18 +1026,9 @@ export function WorkflowEditor({
         value={section}
         onChange={(value) => onSectionChange?.(workflowSection(value))}
       >
-        <PageTabList
-          label="Workflow sections"
-          items={sectionTabs(
-            workflow,
-            proposalCount,
-            memoryReviews.count,
-            workflowsRead?.ready
-              ? workflows.filter((w) => w.ownerWorkflowId === workflow.id)
-                  .length
-              : undefined,
-          )}
-        />
+        {!compactEditor && (
+          <PageTabList label="Workflow sections" items={items} />
+        )}
         {section === 'editor' && workflowsRead && (
           <WorkspaceReadWarning reads={[workflowsRead]} />
         )}
@@ -1052,44 +1055,17 @@ export function WorkflowEditor({
             data-raw-view={view === 'raw' || undefined}
             className={`${styles.canvasWrap} ${navigationStyles.viewport} ${boxZoom.active ? navigationStyles.boxZoomReady : ''}`}
           >
-            <div className={styles.canvasToolbar}>
-              <SegmentedControl
-                aria-label="Workflow view"
-                value={view}
-                disabled={Boolean(pending)}
-                title={
-                  rawEdited
-                    ? 'Save or discard raw changes before returning to Visual'
-                    : undefined
-                }
-                onChange={(next) =>
-                  switchView(next === 'raw' ? 'raw' : 'visual')
-                }
-                data={[
-                  { value: 'visual', label: 'Visual', disabled: rawEdited },
-                  { value: 'raw', label: 'Raw' },
-                ]}
-              />
-              {view === 'visual' ? (
-                <>
-                  <Button onClick={() => setEditing({ creating: true })}>
-                    <Plus />
-                    Add node
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button
-                    disabled={rawInvalid || Boolean(pending)}
-                    onClick={() =>
-                      setRaw(JSON.stringify(rawResult!.definition, null, 2))
-                    }
-                  >
-                    Format JSON
-                  </Button>
-                </>
-              )}
-            </div>
+            <WorkflowCanvasToolbar
+              view={view}
+              busy={Boolean(pending)}
+              rawEdited={rawEdited}
+              rawInvalid={rawInvalid}
+              onChange={switchView}
+              onAdd={() => setEditing({ creating: true })}
+              onFormat={() =>
+                setRaw(JSON.stringify(rawResult!.definition, null, 2))
+              }
+            />
             {view === 'raw' ? (
               <div className={styles.rawView}>
                 <p className="hint">
@@ -1169,6 +1145,13 @@ export function WorkflowEditor({
                     nodes: deletingNodes,
                     edges: deletingEdges,
                   }) => {
+                    // React Flow listens on document, including outside its canvas.
+                    const focus = document.activeElement;
+                    if (
+                      focus !== document.body &&
+                      !focus?.closest('.react-flow')
+                    )
+                      return false;
                     const nodeIds = new Set(
                       deletingNodes
                         .filter((n) => n.deletable !== false)
@@ -1270,8 +1253,12 @@ export function WorkflowEditor({
                   }}
                   {...canvasNavigation(boxZoom.active)}
                   {...navigation?.canvasProps}
+                  minZoom={compactEditor ? compactFit.minZoom : 0.25}
                   fitViewOptions={editorFitView}
-                  selectionOnDrag={!boxZoom.active}
+                  selectionOnDrag={!boxZoom.active && !compactEditor}
+                  {...(compactEditor && !boxZoom.active
+                    ? { panOnDrag: true }
+                    : {})}
                   selectionKeyCode={boxZoom.active ? null : 'Shift'}
                   nodesDraggable={!boxZoom.active}
                   nodesConnectable={!boxZoom.active}
@@ -1294,11 +1281,15 @@ export function WorkflowEditor({
                   }
                   colorMode="dark"
                   deleteKeyCode={
-                    editing || recovery || boxZoom.active
+                    section !== 'editor' ||
+                    editing ||
+                    recovery ||
+                    boxZoom.active
                       ? null
                       : ['Backspace', 'Delete']
                   }
                 >
+                  <FitOnResize compact={compactEditor} />
                   <RestoreHandleBounds active={section === 'editor'} />
                   {wireReset > 0 && (
                     <ResetClickConnection request={wireReset} />
@@ -1313,42 +1304,55 @@ export function WorkflowEditor({
                       {wireMessage}
                     </Panel>
                   )}
-                  <Controls
-                    showInteractive={false}
-                    className={navigationStyles.controls}
-                    fitViewOptions={editorFitView}
-                  >
-                    <TidyControl
-                      disabled={!canTidy || arranging}
-                      arranging={arranging}
-                      onTidy={(layout) => {
-                        if (!canTidy || arranging) return;
-                        if (layout === 'elk') void tidyElk();
-                        else applyTidy(draft, tidyWorkflow(draft));
-                      }}
-                    />
-                  </Controls>
-                  <MiniMap
-                    style={{ width: 125, height: 85 }}
-                    nodeColor="var(--accent)"
-                    maskColor="color-mix(in srgb, var(--canvas) 75%, transparent)"
-                  />
+                  {compactEditor ? (
+                    footerHost &&
+                    createPortal(
+                      <CompactCanvas
+                        nodes={nodes}
+                        controls={canvasControls}
+                        error={graphError}
+                        onSelect={(step) => {
+                          setSelected(new Set([step.id]));
+                          setSelectedEdges(new Set());
+                          setHovered(undefined);
+                          if (step.hidden)
+                            setCollapsed((current) =>
+                              revealStep(nodes, step, current),
+                            );
+                        }}
+                      />,
+                      footerHost,
+                    )
+                  ) : (
+                    <>
+                      {canvasControls}
+                      <MiniMap
+                        style={{ width: 125, height: 85 }}
+                        nodeColor="var(--accent)"
+                        maskColor="color-mix(in srgb, var(--canvas) 75%, transparent)"
+                      />
+                    </>
+                  )}
                 </ReactFlow>
                 <CanvasZoomBox box={boxZoom.box} />
-                <div className={styles.canvasFooter}>
-                  <span>
-                    {draft.nodes.length} nodes <b>·</b> {draft.edges.length}{' '}
-                    connections
-                  </span>
-                  <span
-                    role={graphError ? 'status' : undefined}
-                    title={graphError}
-                  >
-                    {graphError
-                      ? `Before publishing: ${graphError}`
-                      : 'Double-click to edit · Drag to arrange · Hold Z and drag to zoom'}
-                  </span>
-                </div>
+                {compactEditor ? (
+                  <div ref={setFooterHost} className={styles.compactFooter} />
+                ) : (
+                  <div className={styles.canvasFooter}>
+                    <span>
+                      {draft.nodes.length} nodes <b>·</b> {draft.edges.length}{' '}
+                      connections
+                    </span>
+                    <span
+                      role={graphError ? 'status' : undefined}
+                      title={graphError}
+                    >
+                      {graphError
+                        ? `Before publishing: ${graphError}`
+                        : 'Double-click to edit · Drag to arrange · Hold Z and drag to zoom'}
+                    </span>
+                  </div>
+                )}
               </>
             )}
           </div>

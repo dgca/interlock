@@ -2,8 +2,12 @@ import type { Workflow } from '@interlock/core';
 import { MoveWorkflowDialog, WorkflowMoveItem } from './MoveWorkflowDialog';
 import { DeleteWorkflowDialog } from './DeleteWorkflowDialog';
 import type { Action } from '../../lib/useActionFeedback';
-import type { RefObject } from 'react';
+import { useContext, type RefObject } from 'react';
+import { useMergedRef } from '@mantine/hooks';
+import { MobileNavigation } from '../../components/Sidebar/Sidebar';
+import { WorkflowPauseButton } from '../pauses/PauseControls';
 import {
+  Menu as MenuIcon,
   MoreHorizontal,
   Redo2,
   RotateCcw,
@@ -16,6 +20,7 @@ import { ActionIcon, Menu } from '../../design-system';
 
 export function WorkflowActionsMenu({
   triggerRef,
+  compact,
   disabled,
   rawEdited,
   history,
@@ -28,6 +33,7 @@ export function WorkflowActionsMenu({
   onRestore,
   onDeleted,
 }: {
+  compact: boolean;
   triggerRef: RefObject<HTMLButtonElement | null>;
   disabled: boolean;
   rawEdited: boolean;
@@ -45,6 +51,11 @@ export function WorkflowActionsMenu({
   onRestore?: () => void;
   onDeleted: () => void;
 }) {
+  const navigation = useContext(MobileNavigation);
+  const actionsRef = useMergedRef(
+    triggerRef,
+    compact ? navigation?.register : undefined,
+  );
   return (
     <>
       <Menu position="bottom-end" width={onRestore ? 250 : 190}>
@@ -53,13 +64,22 @@ export function WorkflowActionsMenu({
             variant="subtle"
             color="gray"
             aria-label="Workflow actions"
-            ref={triggerRef}
+            ref={actionsRef}
             disabled={disabled}
           >
             <MoreHorizontal size={19} />
           </ActionIcon>
         </Menu.Target>
-        <Menu.Dropdown>
+        <Menu.Dropdown mah="calc(100dvh - 24px)" style={{ overflowY: 'auto' }}>
+          {compact && navigation && (
+            <Menu.Item
+              leftSection={<MenuIcon size={14} />}
+              onClick={navigation.open}
+            >
+              Menu
+            </Menu.Item>
+          )}
+          {compact && <WorkflowPauseButton workflowId={workflow.id} menuItem />}
           {history && (
             <>
               <Menu.Item

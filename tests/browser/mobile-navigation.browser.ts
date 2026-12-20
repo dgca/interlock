@@ -43,9 +43,9 @@ it('shares the title row, opens the attention queue directly, and keeps navigati
       .filter({ has: heading })
       .filter({ has: menu })
       .last();
-    expect(
-      await titleRow.evaluate((el) => el.getBoundingClientRect().bottom),
-    ).toBe(56);
+    await expect
+      .poll(() => titleRow.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBe(56);
     await shortcut.click();
     await page.getByRole('link', { name: 'Review request' }).waitFor();
     expect(new URL(page.url()).search).toBe('?tab=attention');
@@ -128,7 +128,8 @@ it('protects the selected step while Menu is open and restores focus after Conne
     const step = page.locator('.react-flow__node[data-id="agent"]');
     await step.click();
     const menu = page.getByRole('button', { name: 'Menu', exact: true });
-    await menu.click();
+    await page.getByRole('button', { name: 'Workflow actions' }).click();
+    await page.getByRole('menuitem', { name: 'Menu', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Interlock' });
     await dialog.waitFor();
     await page.keyboard.press('Backspace');
