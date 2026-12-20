@@ -67,6 +67,9 @@ import { useMemoryReviews } from '../memory/MemoryReviews';
 import { useOpenProposalCount } from '../proposals/proposalRoutes';
 import { parseRawDefinition } from './rawDefinition';
 import { SettingsDialog, type Settings } from './SettingsDialog';
+import { WorkflowActionsMenu } from './WorkflowActionsMenu';
+import { DraftRecoveryDialog, type DraftRecovery } from './DraftRecoveryDialog';
+import { PublishReviewDialog } from './PublishReviewDialog';
 import {
   WorkflowSectionMenu,
   WorkflowDraftActions,
@@ -74,9 +77,6 @@ import {
   WorkflowHistoryButtons,
 } from './WorkflowEditorControls';
 import { MobileNavigation } from '../../components/Sidebar/Sidebar';
-import { WorkflowActionsMenu } from './WorkflowActionsMenu';
-import { DraftRecoveryDialog, type DraftRecovery } from './DraftRecoveryDialog';
-import { PublishReviewDialog } from './PublishReviewDialog';
 import {
   CompactCanvas,
   compactFit,
