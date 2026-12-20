@@ -61,7 +61,7 @@ export function RunListSkeleton({ embedded = false }: { embedded?: boolean }) {
 export function RunBoardSkeleton() {
   return (
     <LoadingSkeleton label="Loading runs…" className={classes.board}>
-      {['Active runs', 'Needs attention', 'Completed runs'].map((title) => (
+      {['Active runs', 'Needs attention', 'Recent history'].map((title) => (
         <div key={title} className={classes.boardColumn}>
           <div className={classes.columnHeading}>
             <h2>{title}</h2>

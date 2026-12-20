@@ -244,11 +244,12 @@ it('keeps a chosen Batch item selected across live updates without substituting 
     engine.publish(w.id);
     const run = engine.start(w.id, ['first', 'second']).run;
     detail = engine.inspect(run.id);
-    // The component's requested ID stays stable in this test harness.
-    detail.run = { ...detail.run, id: 'root-run' };
-    rpc.work.mockResolvedValue([]);
-    await render();
+    rpc.work.mockResolvedValue(engine.available(run.id));
+    await render(run.id);
     await act(async () => graph.props.onSelect('work'));
+    expect(container.textContent).not.toContain('Copy assignment JSON');
+    await click('Copy instructions for agent');
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining(run.id));
     expect(container.querySelector('[data-json-label="Input"]')).toBeNull();
     await act(async () =>
       Array.from(container.querySelectorAll('button'))
@@ -258,7 +259,15 @@ it('keeps a chosen Batch item selected across live updates without substituting 
     expect(
       container.querySelector('[data-json-label="Input"]')?.textContent,
     ).toBe('"first"');
-    const work = engine.available(run.id)[1];
+    writeText.mockRejectedValueOnce(new Error('Clipboard denied'));
+    await click('Copy assignment JSON');
+    expect(container.textContent).toContain('Clipboard denied');
+    await click('Copy assignment JSON');
+    expect(container.textContent).not.toContain('Clipboard denied');
+    const [first, work] = engine.available(run.id);
+    expect(writeText).toHaveBeenLastCalledWith(
+      expect.stringContaining(first.id),
+    );
     const claim = engine.claim(work.id, {
       workerId: 'test',
       freshContext: false,
@@ -267,7 +276,6 @@ it('keeps a chosen Batch item selected across live updates without substituting 
     });
     engine.submit(work.id, claim.token!, 'second result');
     detail = engine.inspect(run.id);
-    detail.run = { ...detail.run, id: 'root-run' };
     await act(async () => refreshQueries(client));
     expect(graph.props.selected).toBe('work');
     expect(

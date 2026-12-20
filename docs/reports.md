@@ -18,13 +18,15 @@ Use the controls at the top of the page:
 - Run tags, to compare a subset of runs.
 - **Duration basis**: **Wall time**, **Active time** or **Paused time**. Active time excludes declared library and workflow pauses. It measures elapsed time, not processor activity or time spent generating model responses.
 
+The report URL keeps the workflow, period, duration basis and applied tags. Bookmark it or use **Back to report** from a run to restore those choices. Relative periods move with the current time.
+
 ## Read the dashboard
 
 The dashboard compares the selected period with the previous period of the same length.
 
 | Figure                  | What it shows                                                                                       |
 | ----------------------- | --------------------------------------------------------------------------------------------------- |
-| **Runs**                | Runs started and their outcomes.                                                                    |
+| **Runs**                | Runs started, including those still active and the outcomes of finished runs.                       |
 | **Success rate**        | Completed runs as a share of completed and failed runs. Cancelled runs are left out.                |
 | **Median run duration** | The median, with its p90.                                                                           |
 | **Attributed spend**    | Reported spend, with how many attempts reported usage.                                              |
@@ -35,7 +37,7 @@ The dashboard compares the selected period with the previous period of the same 
 | **Node durations**      | Median and p90 per step, with the median's change from the previous period.                         |
 | **Reported spend**      | Reported cost by node, model and stage, with the share of attempts that reported usage.             |
 
-**Pending attention** shows the same runs as the **Needs attention** tab in **Runs**, including stalled work. It and **Recent runs** ignore the selected period, and both link to the run inspector.
+**Pending attention** shows the same runs as the **Needs attention** tab in **Runs**, including stalled work. It and **Recent runs** ignore the selected period, and both link to the run inspector. Match a recent run to its inspector by the short ID. **Active runs** opens the Runs list with the same workflow and tags.
 
 **All time** has no previous period and no intervals, so it shows no changes or bar charts.
 

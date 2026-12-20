@@ -33,12 +33,12 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
-  RotateCcw,
   Square,
   Download,
   MoreHorizontal,
 } from 'lucide-react';
 
+import { isConfirmedWriteRejection } from '../../lib/isConfirmedWriteRejection';
 import { api, download, errorMessage } from '../../lib/api';
 import {
   refreshQueries,
@@ -54,11 +54,13 @@ import { runProgress, statusLabels } from './runProgress';
 import { ExecutionProposals } from '../proposals/ExecutionProposals';
 import { detachedBoundary } from './runScope';
 import { AgentHandoff } from './AgentHandoff';
+import { StepData } from './StepData';
 import { WorkPanel } from './WorkPanel';
 import { manualClaims } from './manualClaims';
 import styles from './RunInspector.module.css';
 import { ComparisonContext } from './ComparisonContext';
 import { RunUsage } from './RunUsage';
+import { RetryFailedStep } from './RetryFailedStep';
 import { RunVersionDialog } from './RunVersionDialog';
 import { RunCancellationDialog } from './RunCancellationDialog';
 import { runDisplayStatus, runProjectionLabels } from './runProjectionText';
@@ -268,7 +270,10 @@ export function RunInspector({
     setCollapsedParallelVisit(undefined);
     setSelected(target);
   };
-  const retry = async () => {
+  const retry = async (
+    closeDialog?: () => void,
+    onError: (message: string) => void = setRetryError,
+  ) => {
     if (retryPending.current) return;
     retryPending.current = true;
     setRetrying(true);
@@ -277,11 +282,20 @@ export function RunInspector({
     try {
       await act(
         async () => {
-          await api.runs.retry.mutate({ id });
-          setRetryRequested(true);
+          try {
+            await api.runs.retry.mutate({ id });
+            setRetryRequested(true);
+          } catch (error) {
+            if (isConfirmedWriteRejection(error)) throw error;
+            // Finish the action so act refreshes the run before unlocking retry.
+            setRetryError(
+              'The retry may have started. Check the latest attempt and any external changes before retrying.',
+            );
+          }
+          closeDialog?.();
         },
         undefined,
-        setRetryError,
+        onError,
       );
     } finally {
       retryPending.current = false;
@@ -546,39 +560,11 @@ export function RunInspector({
   );
   const kindLabel = kind[0].toUpperCase() + kind.slice(1);
   const stepTitle = execution?.label ?? node?.label ?? 'Workflow input';
-  const stepData = (execution || !nodeId) && (
-    <details
-      className={styles.stepData}
-      open={selectedWork.some((w) => w.executor) ? undefined : true}
-    >
-      <summary>Step data</summary>
-      <div className={styles.dataContainer}>
-        {(execution || !nodeId) && (
-          <JsonEditor
-            label="Input"
-            rows={5}
-            value={execution ? execution.input : run.input}
-          />
-        )}
-        {execution?.result !== undefined && (
-          <JsonEditor
-            rows={5}
-            label="Accepted result"
-            value={execution.result}
-          />
-        )}
-        {execution?.output !== undefined && (
-          <JsonEditor
-            label={
-              execution.result !== undefined ? 'Forwarded output' : 'Output'
-            }
-            rows={5}
-            value={execution.output}
-          />
-        )}
-      </div>
-    </details>
-  );
+  const hasHandoff =
+    ['queued', 'running', 'waiting'].includes(run.status) &&
+    data.availableWork.some(
+      (w) => !w.executor && !detachedBoundary(w.runId, run.id, runIndex),
+    );
   const hasWorkflowResult =
     (run.status === 'completed' ||
       (run.status === 'failed' && run.output !== undefined)) &&
@@ -604,6 +590,7 @@ export function RunInspector({
               <span>{run.workflowName}</span>
             )}
             <span>Version {run.version}</span>
+            <code title={run.id}>{run.id.slice(0, 8)}</code>
             {run.startedBy && <span>Started by {run.startedBy}</span>}
             <ExternalTaskLink task={run.externalTask} />
             <StatusBadge status={runDisplayStatus(run)} />
@@ -630,12 +617,18 @@ export function RunInspector({
               )}
             {run.status === 'failed' &&
               definition &&
+              !detail.error &&
+              !detail.isPaused &&
               !data.handledFailure &&
               !run.parallelBranch && (
-                <Button disabled={retrying} onClick={() => void retry()}>
-                  <RotateCcw />
-                  {retrying ? 'Requesting retry…' : 'Retry failed step'}
-                </Button>
+                <RetryFailedStep
+                  key={`${run.id}:${run.version}:${run.versionRevision}:${run.cursor}:${run.executions.at(-1)?.id}`}
+                  run={run}
+                  runIndex={runIndex}
+                  definition={definition}
+                  busy={retrying}
+                  retry={retry}
+                />
               )}
             {data.cancellableRunCount > 0 && (
               <Button onClick={() => setCancellationDialog(true)}>
@@ -730,7 +723,11 @@ export function RunInspector({
       )}
       <PauseBanner workflowId={run.workflowId} run />
       <div className={styles.liveSummary} role="status" aria-live="polite">
-        <strong>{summaryTitle}</strong>
+        <strong>
+          {hasHandoff && summaryTitle === 'Waiting'
+            ? 'Waiting for an agent'
+            : summaryTitle}
+        </strong>
         {run.chain && data.chain && (
           <span>
             Chain run {run.chain.index} · {data.chain.maxRuns} run limit
@@ -814,6 +811,9 @@ export function RunInspector({
           </div>
         )}
         {hasWorkflowResult && <a href="#workflow-result">View result</a>}
+        {hasHandoff && (
+          <AgentHandoff key={run.id} runId={run.id} onConnect={onConnect} />
+        )}
       </div>
       {error && (
         <Group align="center">
@@ -863,14 +863,6 @@ export function RunInspector({
           </div>
         </div>
       )}
-      {['queued', 'running', 'waiting'].includes(run.status) &&
-        data.availableWork.some(
-          (w) => !w.executor && !detachedBoundary(w.runId, run.id, runIndex),
-        ) && (
-          <div className={styles.handoff}>
-            <AgentHandoff key={run.id} runId={run.id} onConnect={onConnect} />
-          </div>
-        )}
       <div className={styles.body}>
         <aside
           ref={detailRef}
@@ -916,7 +908,13 @@ export function RunInspector({
                 <WorkPanel
                   key={w.id}
                   work={w}
-                  details={stepData}
+                  details={
+                    <StepData
+                      execution={execution}
+                      input={run.input}
+                      assignments={[w]}
+                    />
+                  }
                   onRefresh={refresh}
                   draft={resultDrafts.current.get(key)}
                   onDraftChange={(value) => {
@@ -1224,9 +1222,13 @@ export function RunInspector({
                 </div>
               </section>
             )}
-            {!selectedWork.some(
-              (w) => w.executor && w.managedExecution?.executionId,
-            ) && stepData}
+            {!managedSelection && (execution || !nodeId) && (
+              <StepData
+                execution={execution}
+                input={run.input}
+                assignments={selectedWork}
+              />
+            )}
           </div>
         </aside>
         <section className={styles.overview}>
@@ -1272,7 +1274,6 @@ export function RunInspector({
           <div className={styles.log}>
             <div className="section-heading">
               <h3>Execution timeline</h3>
-              <code>{run.id.slice(0, 8)}</code>
             </div>
             {run.error &&
               !run.executions.some(

@@ -300,17 +300,17 @@ it('hides completed routine runs from global Runs by default while keeping failu
   expect(active.items.map((r) => r.id)).toEqual(['poll-waiting']);
   expect(active.hiddenRoutineCount).toBe(150);
 
-  // Global Completed preview (Overview) hides completed routine runs too
-  const overviewCompleted = e.store.runSummaries(
+  // An explicit completed status filter still hides completed routine runs
+  const completedOnly = e.store.runSummaries(
     { tab: 'history', status: 'completed', offset: 0, limit: 6 },
     ['poll-waiting'],
   );
-  expect(overviewCompleted.items.map((r) => r.id)).toEqual([
+  expect(completedOnly.items.map((r) => r.id)).toEqual([
     'real-2',
     'real-1',
     'real-0',
   ]);
-  expect(overviewCompleted.hiddenRoutineCount).toBe(150);
+  expect(completedOnly.hiddenRoutineCount).toBe(150);
 
   // Explicit includeRoutine: true reveals all 150 completed routine runs
   const withRoutine = e.store.runSummaries(
