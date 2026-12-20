@@ -92,7 +92,7 @@ Restart or reconnect your harness after changing configuration. Enable Interlock
 
 ## Choose a tool profile
 
-Every tool definition a client lists costs context in each conversation. Profiles serve a smaller tool set:
+Choose the smallest profile that covers the task. It limits both the tool definitions and the server instructions a client may send to the model. HTTP and stdio expose the same instructions, tools and resources for a given profile.
 
 | Profile   | Tools                                                                                                                                               | Endpoint             |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |

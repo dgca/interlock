@@ -12,13 +12,15 @@ import { Engine } from '@interlock/runtime';
 import { Store } from '@interlock/storage';
 import { createApp } from '../packages/server/src/app';
 
-// tools/list byte budgets per profile; `default` selects no profile.
+// Bound both the complete tools/list response and the instructions plus
+// tool definitions commonly sent to a model without output schemas (UTF-8 bytes).
+const full = { list: 200_000, instructions: 5_000, context: 160_000 };
 const budgets = {
-  default: 200_000,
-  all: 200_000,
-  execute: 60_000,
-  author: 120_000,
-  operate: 120_000,
+  default: full,
+  all: full,
+  execute: { list: 60_000, instructions: 3_000, context: 32_000 },
+  author: { list: 120_000, instructions: 3_000, context: 80_000 },
+  operate: { list: 120_000, instructions: 3_000, context: 78_000 },
 } as const;
 
 it('serves bounded tool profiles over MCP without changing the default tool set', async () => {
@@ -62,16 +64,37 @@ it('serves bounded tool profiles over MCP without changing the default tool set'
     const connected: Record<string, Client> = {};
     const text: Record<string, string> = {};
     for (const [profile, budget] of Object.entries(budgets)) {
-      const client = await connect(profile === 'default' ? undefined : profile);
+      const selection = profile === 'default' ? undefined : profile;
+      const client = await connect(selection);
       connected[profile] = client;
       const discovery = await client.listTools();
       expect(
         Buffer.byteLength(JSON.stringify(discovery)),
         profile,
-      ).toBeLessThan(budget);
+      ).toBeLessThan(budget.list);
+      const instructions = client.getInstructions() ?? '';
+      const inputTools = discovery.tools.map(
+        ({ name, description, inputSchema }) => ({
+          name,
+          description,
+          inputSchema,
+        }),
+      );
+      const bytes = Buffer.byteLength(instructions);
+      expect(bytes, profile).toBeLessThan(budget.instructions);
+      expect(
+        bytes + Buffer.byteLength(JSON.stringify(inputTools)),
+        profile,
+      ).toBeLessThan(budget.context);
+
+      const stdio = await connect(selection, 'stdio');
+      expect(stdio.getInstructions()).toBe(instructions);
+      expect(await stdio.listTools()).toEqual(discovery);
+      expect(await stdio.listResources()).toEqual(await client.listResources());
+
       names[profile] = discovery.tools.map((tool) => tool.name).sort();
       text[profile] = [
-        client.getInstructions() ?? '',
+        instructions,
         ...discovery.tools.map((tool) => JSON.stringify(tool)),
       ].join('\n');
       if (profile !== 'execute') continue;
@@ -139,6 +162,11 @@ it('serves bounded tool profiles over MCP without changing the default tool set'
     expect(names.default).toEqual(names.all);
     expect(names.all).toHaveLength(75);
     expect(text.default).toBe(text.all);
+    expect(connected.execute.getInstructions()).toContain(
+      'executionInstructions',
+    );
+    expect(connected.author.getInstructions()).toContain('draftRevision');
+    expect(connected.operate.getInstructions()).toContain('workflow_requests');
     expect(
       [...new Set([...names.execute, ...names.author, ...names.operate])]
         .sort()
@@ -168,13 +196,6 @@ it('serves bounded tool profiles over MCP without changing the default tool set'
     expect(names.operate).toContain('list_workflows');
     expect(names.operate).not.toContain('manage_workflow_folders');
     expect(names.execute).not.toContain('manage_workflow_folders');
-    // The stdio bridge serves the same profiles.
-    for (const profile of [undefined, 'execute'])
-      expect(
-        (await (await connect(profile, 'stdio')).listTools()).tools
-          .map((tool) => tool.name)
-          .sort(),
-      ).toEqual(names[profile ?? 'default']);
     // Board types require author scope even though operators can view boards.
     for (const profile of ['author', 'operate']) {
       const client = connected[profile];
