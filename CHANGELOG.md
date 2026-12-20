@@ -1,5 +1,16 @@
 # @type_of/interlock
 
+## 0.3.4
+
+### Patch Changes
+
+- 642e2b4: See downloaded macOS updates in the sidebar, review release notes, and restart now or after active runs finish. You can cancel a queued restart, and unsaved edits block restarting for an update.
+- 22a65c0: Use MCP `get_workflow` to inspect a published version’s input schema before starting a run and trace which steps call other workflows and which versions they pin. Both views are available in the author and operate profiles.
+- 3c3d8bf: Let MCP clients track workflow proposal decisions, clone workflows, and restore the latest published definition with draft revision checks.
+- 540b61d: Create and edit typed boards through MCP, scope their runs and customize field and stage mappings. Discover presets and manage shared board types with the existing board tools.
+- b7f72bc: Reduce the context Interlock sends to MCP clients by tailoring server instructions to the selected tool profile.
+- 294e465: Organize workflows in folders from the Workflows page or through MCP. Search across the library, including child workflows. Review available versions from the calling step or Dependencies, make a child reusable, or create a shared workflow directly from a Workflow step. Use Back to return to the workflow and tab you came from.
+
 ## 0.3.3
 
 ### Patch Changes
