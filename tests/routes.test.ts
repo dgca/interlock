@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { TRPCClientError } from '@interlock/client';
 import { transferableAbortController } from 'node:util';
-import { act, createElement as h, useEffect } from 'react';
+import { act, createElement as h, useEffect, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { UiTestProvider as DesignSystemProvider } from './uiTestProvider';
 import { createBrowserRouter, RouterProvider } from 'react-router';
@@ -177,7 +177,7 @@ vi.mock('../packages/ui/src/features/workflows/WorkflowEditor', () => ({
         { onClick: () => onPublicationChecked(workflow.id, 2) },
         'Acknowledge publication',
       ),
-      section === 'runs' ? sectionView : null,
+      section === 'runs' ? (sectionView as () => ReactNode)() : null,
       section === 'children' ? 'Child workflows content' : null,
       section === 'editor' && workflowsRead
         ? h(WorkspaceReadWarning, { reads: [workflowsRead] })
