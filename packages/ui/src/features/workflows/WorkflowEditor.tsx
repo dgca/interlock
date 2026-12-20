@@ -61,7 +61,11 @@ import {
 import { useMemoryReviews } from '../memory/MemoryReviews';
 import { useOpenProposalCount } from '../proposals/proposalRoutes';
 import { parseRawDefinition } from './rawDefinition';
-import { SettingsDialog, type Settings } from './SettingsDialog';
+import {
+  SettingsDialog,
+  type Settings,
+  type SettingsTarget,
+} from './SettingsDialog';
 import { WorkflowActionsMenu } from './WorkflowActionsMenu';
 import { DraftRecoveryDialog, type DraftRecovery } from './DraftRecoveryDialog';
 import { PublishReviewDialog } from './PublishReviewDialog';
@@ -269,14 +273,7 @@ export function WorkflowEditor({
   const [revision, setRevision] = useState(workflow.draftRevision),
     [selected, setSelected] = useState<Set<string>>(new Set());
   const workflowActions = useRef<HTMLButtonElement>(null);
-  const [editing, setEditing] = useState<{
-    focusVersion?: boolean;
-    focusMemory?: boolean;
-    node?: WorkflowNode;
-    creating?: boolean;
-    batchId?: string;
-    parallel?: { parallelId: string; parallelBranchId: string };
-  }>();
+  const [editing, setEditing] = useState<SettingsTarget>();
   const graphError = useMemo(() => {
     try {
       validateDefinition(draft);
@@ -671,11 +668,12 @@ export function WorkflowEditor({
       },
       onOpenWorkflow,
       workflows,
-      onAdd: (batchId) => setEditing({ creating: true, batchId }),
+      onAdd: (batchId) =>
+        setEditing({ creating: true, parentBatchId: batchId }),
       onAddBranch: (parallelId, parallelBranchId) =>
         setEditing({
           creating: true,
-          parallel: { parallelId, parallelBranchId },
+          parentParallel: { parallelId, parallelBranchId },
         }),
       connectionPorts,
       onToggle: (id) =>
@@ -1511,12 +1509,7 @@ export function WorkflowEditor({
       {editing && (
         <SettingsDialog
           workflowsRead={workflowsRead}
-          node={editing.node}
-          focusMemory={editing.focusMemory}
-          focusVersion={editing.focusVersion}
-          creating={editing.creating}
-          parentBatchId={editing.batchId}
-          parentParallel={editing.parallel}
+          {...editing}
           name={name}
           description={description}
           definition={draft}
@@ -1528,12 +1521,12 @@ export function WorkflowEditor({
           canExport={true}
           returnFocusTo={() => {
             if (editing.focusMemory) return null;
-            const id = editing.node?.id ?? editing.parallel?.parallelId;
+            const id = editing.node?.id ?? editing.parentParallel?.parallelId;
             if (!id) return editing.creating ? null : workflowActions.current;
             return nodeFocusTarget(
               editorRef.current,
               id,
-              editing.parallel?.parallelBranchId,
+              editing.parentParallel?.parallelBranchId,
             );
           }}
           onOpenWorkflow={onOpenWorkflow}

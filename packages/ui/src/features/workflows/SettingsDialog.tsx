@@ -60,6 +60,15 @@ export type Settings = {
   description: string;
   definition: WorkflowDefinition;
 };
+export type SettingsTarget = {
+  node?: WorkflowNode;
+  creating?: boolean;
+  focusVersion?: boolean;
+  focusMemory?: boolean;
+  parentBatchId?: string;
+  parentParallel?: { parallelId: string; parallelBranchId: string };
+};
+
 export function SettingsDialog({
   node,
   creating = false,
@@ -84,33 +93,28 @@ export function SettingsDialog({
   boardStageColumns,
   canExport = true,
   returnFocusTo,
-}: Settings & {
-  workflowId?: string;
-  workflowBoardId?: string;
-  boardStageColumns?: Workflow['boardStageColumns'];
-  canExport?: boolean;
-  returnFocusTo?: () => HTMLElement | null;
-  canOwnChildren?: boolean;
-  onCreateChild?: (
-    name: string,
-    settings: Settings,
-    nodeId: string,
-    reusable?: { folderId?: string },
-  ) => Promise<void>;
-  onOpenWorkflow?: (id: string) => void;
-  node?: WorkflowNode;
-  creating?: boolean;
-  focusVersion?: boolean;
-  focusMemory?: boolean;
-  parentBatchId?: string;
-  parentParallel?: { parallelId: string; parallelBranchId: string };
-  workflows: WorkflowCatalogEntry[];
-  workflowsRead?: WorkspaceRead;
-  onClose: () => void;
-  onApply: (settings: Settings) => void;
-  onBoardSaved?: (workflow: Workflow) => void;
-  onDelete?: () => void;
-}) {
+}: Settings &
+  SettingsTarget & {
+    workflowId?: string;
+    workflowBoardId?: string;
+    boardStageColumns?: Workflow['boardStageColumns'];
+    canExport?: boolean;
+    returnFocusTo?: () => HTMLElement | null;
+    canOwnChildren?: boolean;
+    onCreateChild?: (
+      name: string,
+      settings: Settings,
+      nodeId: string,
+      reusable?: { folderId?: string },
+    ) => Promise<void>;
+    onOpenWorkflow?: (id: string) => void;
+    workflows: WorkflowCatalogEntry[];
+    workflowsRead?: WorkspaceRead;
+    onClose: () => void;
+    onApply: (settings: Settings) => void;
+    onBoardSaved?: (workflow: Workflow) => void;
+    onDelete?: () => void;
+  }) {
   const [settings, setSettings] = useState(() =>
     structuredClone({ name, description, definition }),
   );
