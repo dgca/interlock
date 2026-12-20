@@ -117,8 +117,8 @@
 .columnDot[data-tone='attention'] {
   background: var(--mantine-color-yellow-3);
 }
-.columnDot[data-tone='completed'] {
-  background: var(--mantine-color-green-3);
+.columnDot[data-tone='history'] {
+  background: var(--muted);
 }
 .runCard {
   --stretched-link-radius: var(--radius-card);
