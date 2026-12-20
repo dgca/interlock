@@ -163,7 +163,11 @@ it('gives concurrent runs separate worktrees, keeps continuity there, and remove
   expect(
     paths.every((path) => path.startsWith(join(f.root, 'workspaces'))),
   ).toBe(true);
-  await until(engine, () => paths.every((path) => !existsSync(path)));
+  // Git removes the directory before it drops the worktree registration.
+  await until(engine, () =>
+    runs.every((id) => engine.workspaces.get(id)?.state === 'removed'),
+  );
+  expect(paths.every((path) => !existsSync(path))).toBe(true);
   expect(f.worktrees()).toEqual([realpathSync(f.repository)]);
   // The user's checkout is untouched; the run branches keep their work.
   expect(readFileSync(join(f.repository, 'file.txt'), 'utf8')).toBe(
@@ -205,7 +209,8 @@ it('shares the workspace with Batch items and removes it after the tree is cance
     confirmStopped: true,
     actor: 'test',
   });
-  await until(engine, () => !existsSync(path));
+  await until(engine, () => engine.workspaces.get(runId)?.state === 'removed');
+  expect(existsSync(path)).toBe(false);
   expect(f.worktrees()).toEqual([realpathSync(f.repository)]);
 });
 
@@ -374,7 +379,8 @@ it('reconciles after a restart without touching directories Interlock did not cr
   expect(existsSync(path)).toBe(true);
   expect(existsSync(join(workspaces, `${foreign}.owner.json`))).toBe(true);
   second.cancelRunTree({ id: runId, reason: 'stop' });
-  await until(second, () => !existsSync(path));
+  await until(second, () => second.workspaces.get(runId)?.state === 'removed');
+  expect(existsSync(path)).toBe(false);
   expect(f.worktrees()).toEqual([
     realpathSync(f.repository),
     realpathSync(join(workspaces, foreign)),
