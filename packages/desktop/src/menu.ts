@@ -34,7 +34,35 @@ export interface MenuContextOptions {
   onInstallCli: () => void;
   onCheckUpdates: () => void;
   onApplyUpdate: () => void;
+  onCancelRestart: () => void;
   onQuit: () => void;
+}
+
+function updateItems(options: MenuContextOptions): MenuItemDef[] {
+  const { updaterStatus } = options;
+  if (updaterStatus?.state === 'checking') {
+    return [{ label: 'Checking for Updates…', enabled: false }];
+  }
+  if (updaterStatus?.state === 'available') {
+    return [{ label: 'Downloading Update…', enabled: false }];
+  }
+  if (updaterStatus?.state === 'downloaded') {
+    if (updaterStatus.restartDeferred) {
+      return [
+        { label: 'Cancel Scheduled Restart', click: options.onCancelRestart },
+      ];
+    }
+    return [
+      {
+        label:
+          (options.activeRunCount ?? 0) > 0
+            ? 'Update Ready — Restart After Runs'
+            : 'Update Ready — Restart to Apply',
+        click: options.onApplyUpdate,
+      },
+    ];
+  }
+  return [{ label: 'Check for Updates…', click: options.onCheckUpdates }];
 }
 
 export function buildTrayMenuTemplate(
@@ -74,24 +102,7 @@ export function buildTrayMenuTemplate(
       click: options.onInstallCli,
     },
     { type: 'separator' },
-    {
-      label: 'Check for Updates…',
-      click: options.onCheckUpdates,
-    },
-  );
-
-  if (options.updaterStatus?.state === 'downloaded') {
-    const isWaiting = (options.activeRunCount ?? 0) > 0;
-    const label = isWaiting
-      ? 'Update Ready — Waiting for Active Runs…'
-      : 'Update Ready — Restart to Apply';
-    items.push({
-      label,
-      click: options.onApplyUpdate,
-    });
-  }
-
-  items.push(
+    ...updateItems(options),
     { type: 'separator' },
     {
       label: 'Quit Interlock',
@@ -127,24 +138,7 @@ export function buildAppMenuTemplate(
       click: options.onInstallCli,
     },
     { type: 'separator' },
-    {
-      label: 'Check for Updates…',
-      click: options.onCheckUpdates,
-    },
-  ];
-
-  if (options.updaterStatus?.state === 'downloaded') {
-    const isWaiting = (options.activeRunCount ?? 0) > 0;
-    const label = isWaiting
-      ? 'Update Ready — Waiting for Active Runs…'
-      : 'Update Ready — Restart to Apply';
-    appSubmenu.push({
-      label,
-      click: options.onApplyUpdate,
-    });
-  }
-
-  appSubmenu.push(
+    ...updateItems(options),
     { type: 'separator' },
     { role: 'services' },
     { type: 'separator' },
@@ -157,7 +151,7 @@ export function buildAppMenuTemplate(
       accelerator: 'CmdOrCtrl+Q',
       click: options.onQuit,
     },
-  );
+  ];
 
   return [
     {

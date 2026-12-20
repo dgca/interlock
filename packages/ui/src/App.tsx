@@ -166,9 +166,11 @@ export function App() {
     ? new URL(connectionQuery.data.engineUrl).host
     : undefined;
   const [editorDirty, setEditorDirty] = useState(false);
+  const [restartGuard, setRestartGuard] = useState<EditorGuard>();
   const editorGuard = useRef<EditorGuard>(undefined);
   const onEditorGuard = useCallback((guard: EditorGuard) => {
     editorGuard.current = guard;
+    if (window.interlockUpdates) setRestartGuard(guard);
   }, []);
   const blockedWhileSaving = useRef(false);
   const [connectDialog, setConnectDialog] = useState(false);
@@ -406,6 +408,7 @@ export function App() {
     <PauseProvider>
       <div className="app">
         <Sidebar
+          restartGuard={restartGuard ?? (editorDirty ? 'dirty' : undefined)}
           compactAt960={Boolean(boardMatch || requestMatch)}
           onConnect={context.onConnect}
           onSignOut={onSignOut ? () => void onSignOut() : undefined}
