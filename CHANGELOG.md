@@ -1,5 +1,18 @@
 # @type_of/interlock
 
+## 0.3.6
+
+### Patch Changes
+
+- 8e04694: Open individual requests from Needs attention, including parallel steps in the same run, and return to the filtered list after review.
+- 484889e: Review Full access, permission policies and workspace hooks before enabling unattended runs. Existing automations that need review pause before their next start. Open Automations to approve and resume them.
+- e3ff5a4: Open the exact request from a desktop notification, including requests in child runs. Failure notifications still open the failed run.
+- a60b894: New SDLC and Pull request watcher copies preserve requests for changes even when a reviewer lists no major finding. Change review also holds delivery for missing verification or unresolved findings.
+- 9c446ac: Compare and change model, effort and permission defaults directly in AI Settings → Harnesses. Use the gear for custom model IDs and advanced settings.
+- 72d8fe9: Review commands, worktree permissions, hooks, and plans on a focused page. Check the recorded decision, see the next open request, and keep feedback when a submission fails. An outdated hook review can no longer approve a different hook.
+- 152cb0a: Open the exact agent request from a parent or child run. Managed sessions have more room for conversation. Connected agents show who claimed the work, when the lease ends and where to send guidance.
+- 830fdc5: New SDLC starter copies let the author use your default permissions without a bundled command list. Fresh reviewers use Standard permissions for Git inspection. Plan approval shows the exact check commands, and new pull requests default to ready for review.
+
 ## 0.3.5
 
 ### Patch Changes
