@@ -42,7 +42,6 @@ import {
   workflowEditsSchema,
   jsonSchema,
   runQuerySchema,
-  runSummaryQuerySchema,
   runStartSchema,
   runVersionReadSchema,
   setRunVersionPolicySchema,
@@ -101,6 +100,7 @@ import { launcherRouter } from './launcherRouter.js';
 import { runnersRouter } from './runnerProcedures.js';
 import { evaluationProcedures } from './evaluationProcedures.js';
 import { workflowLibraryProcedures } from './workflowLibraryProcedures.js';
+import { runSummaries } from './runSummaries.js';
 import { runReadProcedures } from './runReadProcedures.js';
 import { runControlProcedures } from './runControlProcedures.js';
 import { workMutationProcedures } from './workMutationProcedures.js';
@@ -743,34 +743,7 @@ export const appRouter = t.router({
         ctx.engine.projectRuns(ctx.engine.store.findRuns(input)),
       ),
     ...runReadProcedures,
-    summaries: p
-      .input(runSummaryQuerySchema.default({}))
-      .query(({ ctx, input }) => {
-        const requests = ctx.engine.requests.byCard();
-        const attention = new Map(
-          ctx.engine
-            .runAttention([...requests.values()].flat())
-            .map((entry) => [entry.runId, entry]),
-        );
-        const page = ctx.engine.store.runSummaries(input, [
-          ...attention.keys(),
-        ]);
-        return {
-          ...page,
-          scheduleAttentionCount: ctx.engine.triggers.attention(
-            input.workflowId,
-            0,
-            1,
-          ).total,
-          items: ctx.engine.projectRuns(page.items).map((run) => ({
-            ...run,
-            attention: attention.get(run.id),
-            request: requests.get(run.id)?.[0]?.target,
-            requestReason: requests.get(run.id)?.[0]?.reason,
-            attentionCount: requests.get(run.id)?.length,
-          })),
-        };
-      }),
+    summaries: runSummaries,
     attention: p.query(({ ctx }) => ctx.engine.runAttention()),
     // Every remaining field is a start option, so new options reach the engine.
     start: p

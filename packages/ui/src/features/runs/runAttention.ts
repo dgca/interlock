@@ -43,9 +43,24 @@ export const waitReasonText: Record<
 export function requestActionLabel(
   kind: RequestTarget['kind'] | RunAttentionReason | undefined,
   reason?: RunAttentionReason,
+  label?: string,
 ) {
-  if (kind === 'script' && reason === 'approval') return 'Review request';
+  if (kind === 'script' && reason === 'approval') {
+    if (label?.startsWith('Approve permission policy'))
+      return 'Review permissions';
+    if (label === 'Approve workspace hook') return 'Review hook';
+    return label ? 'Review script' : 'Review request';
+  }
+  if (kind === 'human' && label === 'Approve the plan') return 'Review plan';
+  if (kind === 'permission' && label?.endsWith('requests a command'))
+    return 'Review command';
   switch (kind) {
+    case 'question':
+      return label ? 'Answer question' : 'Review request';
+    case 'budget':
+      return 'Review budget';
+    case 'launcher':
+      return 'Review launcher';
     case 'model':
       return 'Choose a model';
     case 'recovery':
@@ -62,6 +77,7 @@ export function requestActionLabel(
 export function runReviewLink(
   run: {
     request?: RequestTarget;
+    openRequests?: { label: string }[];
     requestReason?: RunAttentionReason;
     attention?: RunAttention;
   },
@@ -74,6 +90,7 @@ export function runReviewLink(
       label: requestActionLabel(
         run.request.kind,
         run.requestReason ?? run.attention?.reasons[0],
+        run.openRequests?.[0]?.label,
       ),
     };
   if (run.attention)

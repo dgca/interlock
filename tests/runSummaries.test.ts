@@ -224,3 +224,73 @@ it('compacts get_run above 64 KiB and keeps full step data reachable', async () 
     store.close();
   }
 });
+
+it('limits request previews to the selected attention page and matches the exact step', async () => {
+  const store = new Store(':memory:');
+  const engine = new Engine(store, process.cwd());
+  try {
+    const since = '2026-01-01T00:00:00.000Z';
+    const put = (id: string, active: boolean) =>
+      store.put('runs', {
+        id,
+        workflowId: 'w',
+        workflowName: 'Release checks',
+        version: 1,
+        status: active ? 'waiting' : 'completed',
+        createdAt: since,
+        updatedAt: since,
+        input: 'unrelated payload '.repeat(500),
+        value: null,
+        executions: [
+          {
+            id: 'current',
+            label: 'Approval step',
+            status: 'waiting',
+            childRunIds: [],
+          },
+        ],
+      });
+    for (let i = 0; i < 250; i++) put('unrelated-' + i, false);
+    put('older', true);
+    put('latest', true);
+    vi.spyOn(engine.requests, 'byCard').mockReturnValue(
+      new Map(
+        ['older', 'latest'].map((cardId) => [
+          cardId,
+          Array.from({ length: 7 }, (_, i) => ({
+            cardId,
+            since,
+            label: 'Codex requests a command',
+            target: {
+              kind: 'permission' as const,
+              runId: cardId,
+              executionId: i === 0 ? 'old' : 'current',
+              managedExecutionId: 'session',
+              requestId: String(i),
+            },
+          })),
+        ]),
+      ),
+    );
+    const { runs } = appRouter.createCaller({ engine });
+    const lookup = vi.spyOn(store.runScopes, 'requestSteps');
+    const page = await runs.summaries({ tab: 'attention', limit: 1 });
+    expect(lookup).toHaveBeenCalledWith(new Set(['latest']));
+    expect(page.items[0].attentionCount).toBe(7);
+    const previews = page.items[0].openRequests!;
+    expect(previews).toHaveLength(5);
+    expect(previews[0].step).toBeUndefined();
+    expect(previews[1]).toMatchObject({
+      workflowName: 'Release checks',
+      step: 'Approval step',
+      target: { requestId: '1' },
+    });
+    expect(JSON.stringify(page)).not.toContain('unrelated payload');
+    expect(
+      (await runs.summaries({ tab: 'active' })).items[0].openRequests,
+    ).toBeUndefined();
+  } finally {
+    engine.stop();
+    store.close();
+  }
+});

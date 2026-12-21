@@ -1,3 +1,4 @@
+import { RequestQueueSkeleton } from './RequestQueue';
 import {
   Button,
   EmptyState,
@@ -309,6 +310,8 @@ export function RunList({
         !read.error &&
         (selectedMode === 'overview' ? (
           <RunBoardSkeleton />
+        ) : tab === 'attention' ? (
+          <RequestQueueSkeleton />
         ) : (
           <RunRowsSkeleton />
         ))
@@ -341,7 +344,7 @@ export function RunList({
               : tab === 'active'
                 ? 'No active runs.'
                 : tab === 'attention'
-                  ? 'No runs need your attention.'
+                  ? 'No requests waiting.'
                   : hiddenRoutine > 0
                     ? 'Only routine runs in history.'
                     : 'No history yet.'
@@ -356,7 +359,7 @@ export function RunList({
                   ? 'Choose Run above to start a published version of this workflow.'
                   : 'Open a published workflow and choose Run to start.'
                 : tab === 'attention'
-                  ? 'Approval requests, questions, and recovery checks appear here.'
+                  ? 'New requests will appear here when a run needs your input.'
                   : hiddenRoutine > 0
                     ? `${hiddenRoutine} completed routine ${hiddenRoutine === 1 ? 'run is' : 'runs are'} hidden from the main Runs view.`
                     : 'Completed, failed, and cancelled runs appear here.'

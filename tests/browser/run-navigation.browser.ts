@@ -42,14 +42,15 @@ function seedBoard(
   count: number,
   columnName = 'Review',
   taskUrl?: string,
+  keys = branches,
 ) {
   const board = app.engine.boards.save({
     name: 'Fixture board',
     columns: [{ name: columnName }],
     workflowIds: [],
   });
-  const definition = parallelDefinition({ keys: branches });
-  for (const [index, branch] of branches.entries()) {
+  const definition = parallelDefinition({ keys, concurrency: keys.length });
+  for (const [index, branch] of keys.entries()) {
     definition.nodes[2 + index] = nodeSchema.parse({
       id: `r${index}`,
       parallelId: 'parallel',
@@ -109,7 +110,7 @@ it.each([1440, 390])(
       );
       const { board } = seedBoard(app, 1, 'Review', taskUrl);
       const sources = [
-        { path: paths.runs('attention'), item: 'tr' },
+        { path: paths.runs('active'), item: 'tr' },
         { path: paths.runs('active', 0, undefined, 'overview'), item: 'li' },
         { path: paths.board(board.id), item: 'li' },
       ];
@@ -345,18 +346,24 @@ it.each([1440, 900, 390])(
           .filter({ has: runLink })
           .waitFor();
       } else {
-        const table = page.getByRole('table', { name: 'Runs' });
-        await table.getByRole('rowheader').filter({ has: runLink }).waitFor();
-        expect(await table.getByRole('columnheader').allTextContents()).toEqual(
-          ['Run', 'Status', 'Started', 'Steps'],
-        );
+        const queue = page.getByRole('region', { name: 'Open requests' });
+        await queue
+          .getByRole('link', { name: runTitle, exact: true })
+          .waitFor();
         await runLink.focus();
+        for (const branch of branches) {
+          const review = queue.getByRole('link', {
+            name: `Review request · Review details · ${runTitle} · Fixture workflow · ${branch}`,
+            exact: true,
+          });
+          const url = new URL((await review.getAttribute('href'))!, app.url);
+          expect(requestAt(url)).toEqual(targetByBranch.get(branch));
+          expect(url.searchParams.get('returnTo')).toBe(sourceRuns);
+        }
         await page.keyboard.press('Tab');
-        const focused = page.locator(':focus');
-        expect(await focused.textContent()).toBe('Review request');
-        expect(
-          await focused.evaluate((element) => element.closest('td')?.cellIndex),
-        ).toBe(1);
+        expect(await page.locator(':focus').textContent()).toBe(
+          'Review request',
+        );
       }
       const runTab = await openInNewTab(page, runLink);
       await runTab
@@ -612,3 +619,45 @@ it.each([
     }
   },
 );
+
+it('pages through requests for a single root without requiring a decision', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  try {
+    seedBoard(
+      app,
+      1,
+      'Review',
+      undefined,
+      Array.from({ length: 7 }, (_, i) => 'Branch ' + i),
+    );
+    const requests = app.engine.requests.list(
+      requestListSchema.parse({}),
+    ).items;
+    expect(requests).toHaveLength(7);
+    await page.goto(app.url + paths.runs('attention'));
+    const queue = page.getByRole('region', { name: 'Open requests' });
+    await queue
+      .getByRole('button', { name: 'Next requests for Fixture run 1' })
+      .click();
+    const link = queue.getByRole('link', {
+      name: /Review request .*Request 6$/,
+    });
+    expect(
+      requestAt(new URL((await link.getAttribute('href'))!, app.url)),
+    ).toEqual(requests[5].target);
+    await queue
+      .getByRole('button', { name: 'Previous requests for Fixture run 1' })
+      .click();
+    await queue
+      .getByRole('button', { name: 'Next requests for Fixture run 1' })
+      .waitFor();
+    expect(
+      await queue.getByRole('link', { name: /^Review request/ }).count(),
+    ).toBe(5);
+  } finally {
+    await page.close();
+    await app.close();
+  }
+});
