@@ -379,20 +379,20 @@ const startup = app.whenReady().then(async () => {
         ? mainWindow.isVisible() && mainWindow.isFocused()
         : false;
     },
-    notify: ({ title, body, runId }) => {
+    notify: (item) => {
+      const { title, body } = item;
       if (Notification.isSupported()) {
         const notif = new Notification({ title, body });
         notif.on('click', () => {
           if (mainWindow) {
-            void navigateToRun(mainWindow, lifecycle.getEngineUrl(), runId);
+            void navigateToRun(
+              mainWindow,
+              lifecycle.getEngineUrl(),
+              item.kind === 'attention' ? item.target : item.runId,
+            );
           }
         });
         notif.show();
-      }
-    },
-    onNavigateToRun: (runId) => {
-      if (mainWindow) {
-        void navigateToRun(mainWindow, lifecycle.getEngineUrl(), runId);
       }
     },
   });

@@ -13,6 +13,8 @@ Select the count beside **Runs** to open **Needs attention** directly. On small 
 
 When several failed runs of the same workflow version need recovery on a page, expand or collapse them together. Use the start time and run ID to choose **Review recovery** for a specific run. Automation alerts have their own **Inspect automation** link.
 
+On desktop, select a request notification to open the specific request, even if it belongs to a child run. Failure notifications open the failed run. The Dock badge counts distinct runs needing attention.
+
 ## Verify a failed Fetch
 
 A timeout or lost connection can leave the server processing a request after the run fails. In **Review recovery**, use the Fetch node, attempt, start time, HTTP method and path to identify the request. Check the remote service’s logs or ask its owner. Leave recovery open if you can’t verify that processing ended.

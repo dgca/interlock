@@ -1,3 +1,4 @@
+import { requestTargetSchema, type RequestTarget } from '@interlock/core';
 import { resolve } from 'node:path';
 import type { BrowserWindow as BrowserWindowType } from 'electron';
 
@@ -124,20 +125,37 @@ export function createMainWindow(
   return win;
 }
 
+// Mirror the UI request route. Keep notification links bound to the exact
+// target at dispatch, even when another request becomes current before a click.
+function notificationPath(destination: string | RequestTarget) {
+  if (typeof destination === 'string')
+    return `/runs/${encodeURIComponent(destination)}`;
+  const target = requestTargetSchema.safeParse(destination);
+  if (!target.success) return '/runs?tab=attention';
+  const query = new URLSearchParams({
+    request: JSON.stringify(target.data),
+    returnTo: '/runs?tab=attention',
+  });
+  return `/runs/request?${query}`;
+}
+
 export async function navigateToRun(
   window: BrowserWindowLike,
   engineUrl: string,
-  runId: string,
+  destination: string | RequestTarget,
 ): Promise<void> {
   if (!window.isVisible()) {
     window.show();
   }
   window.focus();
 
-  const targetPath = `/runs/${encodeURIComponent(runId)}`;
+  const targetPath = notificationPath(destination);
   const currentUrl = window.webContents.getURL();
 
-  if (currentUrl.startsWith(engineUrl)) {
+  if (
+    URL.canParse(currentUrl) &&
+    new URL(currentUrl).origin === new URL(engineUrl).origin
+  ) {
     const script = `
       try {
         history.pushState(null, '', ${JSON.stringify(targetPath)});
