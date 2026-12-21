@@ -38,12 +38,14 @@ To run it unattended, open the SDLC workflow's **Workflow settings**, choose a h
 
 1. **Setup.** A Script resolves the checkout, the base commit and the task folder. No agent is needed.
 2. **Spec and plan.** One author session (`author` continuity group) writes the acceptance criteria in the plan for small changes and in the spec for standard changes. The plan links each task and its verification to those criteria by ID. The author proposes checks if you omitted `checkCommands`. Open decisions go to a person.
-3. **Plan approval.** A plan without open decisions goes to the build (small, `auto`) or to **Plan review** (standard). Plan review findings go back to the plan. A person approves, answers or asks for changes, or stops, through Human input; approval covers only the plan text they were shown.
+3. **Plan approval.** A plan without open decisions goes to the build (small, `auto`) or to **Plan review** (standard). A request for changes goes back to planning even if the reviewer lists no major findings. At the review limit a person decides. Approval covers only the plan text shown.
 4. **Build.** The author session implements and commits. It runs only focused tests, because Change review runs the full checks. If it needs a decision on scope, public behavior, compatibility or authorization, it returns its questions and a person answers in a text field.
 5. **Change review.** The `checks` Script runs the selected commands at the built commit and retries each failure once. A fresh reviewer checks the diff and the evidence for each criterion, flags passes on retry as flaky, and reports concrete defects. On later rounds the reviewer verifies earlier fixes by finding ID and can focus on the changed areas when fixes are local. A Script applies the verdict rules. Each finding has an owner:
    - `implementation` findings go back to the build, which reports a resolution for each.
    - `plan` findings go back to planning.
    - `environment` findings, for checks that fail for reasons the change did not cause, need proof and never hold the change.
+
+   Delivery requires an explicit `pass`. A review must list at least one criterion and verify every listed criterion. Each round carries omitted criteria forward as unverified and keeps prior findings open until the reviewer resolves them by ID. A `revise` verdict holds delivery even when the reviewer lists no major findings.
 
    Notes that only apply after delivery, such as the pull request description, are limitations starting with "For delivery:", not findings.
 

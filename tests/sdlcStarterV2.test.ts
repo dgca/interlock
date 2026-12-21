@@ -192,6 +192,130 @@ it('presents the effective check commands for approval, including an explicitly 
   }
 });
 
+it('never promotes a request for changes to an approval', async () => {
+  const plan = scripts(`${bundle.rootId}-plan-review`);
+  const change = scripts(`${bundle.rootId}-change-review`);
+  const { reviewRoute } = scripts(bundle.rootId);
+  const pre = { headCommit: 'a'.repeat(40), checks: [], checksPassed: null };
+  const verified = { id: 'AC1', status: 'verified', evidence: 'Observed' };
+  const review = {
+    verdict: 'revise',
+    reviewedCommit: pre.headCommit,
+    criteria: [verified],
+    findings: [],
+    resolutions: [],
+  };
+  expect((await run(plan.normalize, { review })).verdict).toBe('revise');
+  for (const status of ['gap', 'unverified', 'verified']) {
+    const result = await run(change.normalize, {
+      pre,
+      review: { ...review, criteria: [{ ...verified, status }] },
+    });
+    expect(result.verdict).toBe('revise');
+    expect((await run(reviewRoute, { review: result, count: 1 })).route).toBe(
+      'fix',
+    );
+  }
+});
+
+it('requires verified criteria and resolutions before accepting a pass', async () => {
+  const { normalize } = scripts(`${bundle.rootId}-change-review`);
+  const headCommit = 'a'.repeat(40);
+  const criterion = { id: 'AC1', status: 'verified', evidence: 'Observed' };
+  const finding = { id: 'F1', severity: 'major', owner: 'implementation' };
+  const resolution = { id: 'F1', status: 'resolved', evidence: 'Retested' };
+  const pre = {
+    headCommit,
+    checks: [],
+    checksPassed: null,
+    priorReview: { criteria: [criterion], findings: [finding] },
+  };
+  const review = {
+    verdict: 'pass',
+    reviewedCommit: headCommit,
+    criteria: [criterion],
+    findings: [],
+    resolutions: [resolution],
+  };
+  expect((await run(normalize, { pre, review })).verdict).toBe('pass');
+  for (const patch of [
+    { criteria: [{ ...criterion, status: 'gap' }] },
+    { criteria: [{ ...criterion, status: 'unverified' }] },
+    { criteria: [{ ...criterion, id: 'AC2' }] },
+    { resolutions: [] },
+    { resolutions: [{ ...resolution, status: 'unresolved' }] },
+  ]) {
+    expect(
+      (await run(normalize, { pre, review: { ...review, ...patch } })).verdict,
+    ).toBe('revise');
+  }
+  expect(
+    (
+      await run(normalize, {
+        pre: { ...pre, priorReview: null },
+        review: { ...review, criteria: [], resolutions: [] },
+      })
+    ).verdict,
+  ).toBe('revise');
+});
+
+it('carries omitted criteria and findings through successive reviews by ID', async () => {
+  const { normalize } = scripts(`${bundle.rootId}-change-review`);
+  const headCommit = 'a'.repeat(40);
+  const ac1 = { id: 'AC1', status: 'verified', evidence: 'Observed' };
+  const ac2 = { ...ac1, id: 'AC2', status: 'gap' };
+  const finding = { id: 'F1', severity: 'major', owner: 'implementation' };
+  const round = (priorReview: unknown, patch: object) =>
+    run(normalize, {
+      pre: { headCommit, checks: [], checksPassed: null, priorReview },
+      review: {
+        verdict: 'pass',
+        reviewedCommit: headCommit,
+        criteria: [ac1],
+        findings: [],
+        resolutions: [],
+        ...patch,
+      },
+    });
+  const first = await round(null, {
+    verdict: 'revise',
+    criteria: [ac1, ac2, { ...ac2, status: 'verified' }],
+    findings: [finding, finding],
+  });
+  expect(first).toMatchObject({
+    criteria: [ac1, ac2],
+    findings: [finding],
+  });
+  for (const verdict of ['pass', 'revise', 'blocked']) {
+    const second = await round(first, { verdict });
+    expect(second).toMatchObject({
+      criteria: [ac1, { id: 'AC2', status: 'unverified' }],
+    });
+    const resolutions = ['rule-criteria', 'rule-resolutions'].map((id) => ({
+      id,
+      status: 'resolved',
+      evidence: 'Retested',
+    }));
+    const third = await round(second, { resolutions });
+    expect(third).toMatchObject({
+      verdict: 'revise',
+      criteria: [ac1, { id: 'AC2', status: 'unverified' }],
+      findings: [finding, { id: 'rule-criteria' }, { id: 'rule-resolutions' }],
+    });
+    expect(
+      (
+        await round(third, {
+          criteria: [ac1, { ...ac2, status: 'verified' }],
+          resolutions: [
+            ...resolutions,
+            { id: 'F1', status: 'resolved', evidence: 'Fixed' },
+          ],
+        })
+      ).verdict,
+    ).toBe('pass');
+  }
+});
+
 it('runs the setup, check, verdict, routing and delivery Scripts on a real repository', async () => {
   const S = scripts(bundle.rootId),
     C = scripts(`${bundle.rootId}-change-review`);

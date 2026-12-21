@@ -76,7 +76,7 @@ The watcher receives the event and looks for an open pull request whose branch c
 2. **Watch checks and comments.** A polling Wait checks the pull request every 5 minutes for up to 4 hours. It continues when every check on the latest commit has finished and one failed, or when a trusted comment arrived after the latest commit. Green checks keep it watching for comments.
 3. **Prepare.** A Script brings the checkout to the pull request's latest commit and collects the failed checks with the tail of each failed GitHub Actions log.
 4. **Fix.** An agent repairs the cause, addresses the trusted comments and commits. It does not push, merge, rebase or amend.
-5. **Change review.** SDLC's Change review runs your `checkCommands` and reviews the fix with fresh context. A revision goes back to the fixer.
+5. **Change review.** SDLC's Change review runs your `checkCommands` and reviews the fix with fresh context. Only an explicit pass with verified criteria and resolved prior findings can proceed to a push. A revision goes back to the fixer.
 6. **Push.** A Script reads the pull request again. If it was merged or closed, the run ends without pushing; if its head moved, a person decides. Otherwise it pushes the reviewed commit to the pull request's branch, and watching resumes.
 
 A merged or closed pull request ends the run.
