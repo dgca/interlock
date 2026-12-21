@@ -27,6 +27,9 @@ import { RequestView } from '../packages/ui/src/features/boards/RequestView';
 const mockQueries = vi.hoisted(() => ({
   get: vi.fn(),
   list: vi.fn(),
+  manage: vi.fn(),
+  answer: vi.fn(),
+  approve: vi.fn(),
 }));
 
 vi.mock('../packages/ui/src/lib/api', async () => {
@@ -34,7 +37,10 @@ vi.mock('../packages/ui/src/lib/api', async () => {
   return {
     errorMessage: (error: Error) => error.message,
     api: mockRpcClient({
+      scripts: { approve: { mutate: mockQueries.approve } },
+      executors: { manage: { mutate: mockQueries.manage } },
       requests: {
+        answer: { mutate: mockQueries.answer },
         get: { query: mockQueries.get },
         list: { query: mockQueries.list },
       },
@@ -60,7 +66,14 @@ beforeEach(() => {
     removeEventListener: vi.fn(),
     dispatchEvent: vi.fn(),
   }));
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: new EventTarget(),
+  });
   mockQueries.get.mockReset();
+  mockQueries.manage.mockReset();
+  mockQueries.answer.mockReset();
+  mockQueries.approve.mockReset();
   mockQueries.list.mockReset();
   mockQueries.list.mockResolvedValue({ items: [], total: 0, nextOffset: null });
 });
@@ -86,6 +99,14 @@ function mount(node: React.ReactElement) {
     root!.render(h(UiTestProvider, null, h(MemoryRouter, null, node)));
   });
   return container;
+}
+
+function button(el: HTMLElement, text: string) {
+  const match = [...el.querySelectorAll('button')].find(
+    (node) => node.textContent?.trim() === text,
+  );
+  if (!match) throw new Error(`Missing button: ${text}`);
+  return match;
 }
 
 describe('Approval and plan gate screens (#582)', () => {
@@ -141,7 +162,11 @@ describe('Approval and plan gate screens (#582)', () => {
         },
       },
       permissionPolicy: {
-        allow: [{ kind: 'read' }, { kind: 'command', pattern: 'pnpm test *' }],
+        allow: [
+          { kind: 'read' },
+          { kind: 'command', pattern: 'pnpm test *' },
+          { kind: 'command', pattern: 'git diff *' },
+        ],
       },
     });
     const childWf = engine.create('Plan review', '', childDef);
@@ -160,7 +185,11 @@ describe('Approval and plan gate screens (#582)', () => {
 
     const content = policyApprovalContent(childDef)!;
     expect(parsePolicyApproval(content.command)).toEqual({
-      rules: ['Read files in the workspace', 'Run: pnpm test *'],
+      rules: [
+        'Read files in the workspace',
+        'Run: pnpm test *',
+        'Run: git diff *',
+      ],
       workspace: {
         repository: '/tmp/demo-repo',
         baseRef: 'main',
@@ -209,6 +238,17 @@ describe('Approval and plan gate screens (#582)', () => {
     expect(el.textContent).toContain('Workspace hooks');
     expect(el.textContent).toContain('After create hook');
     expect(el.textContent).toContain('pnpm install --frozen-lockfile');
+
+    expect(el.querySelector('details[open] code')?.textContent).toBe(
+      'pnpm test *',
+    );
+    expect(el.querySelector('details:not([open]) code')?.textContent).toBe(
+      'git diff *',
+    );
+    act(() => button(el, 'Show all commands').click());
+    expect(el.querySelectorAll('details[open]')).toHaveLength(2);
+    act(() => button(el, 'Collapse commands').click());
+    expect(el.querySelectorAll('details[open]')).toHaveLength(0);
 
     // Approving the policy screen co-approves the displayed workspace hook atomically
     // instead of leaving a second pending workspace hook approval on the same run.
@@ -301,6 +341,271 @@ describe('Approval and plan gate screens (#582)', () => {
     expect(permEl.querySelector('pre')?.textContent).toBe(rawCommand);
     expect(permEl.querySelector('blockquote')).toBeNull();
     expect(permEl.querySelector('em')).toBeNull();
+  });
+
+  it('keeps a command receipt read-only across a failed refresh and offers the next sibling', async () => {
+    const target = {
+      kind: 'permission' as const,
+      runId: 'child',
+      executionId: 'exec',
+      managedExecutionId: 'me',
+      requestId: 'permission',
+    };
+    const command = 'echo "✅"\n\n# New paragraph\nls\n';
+    const detail = {
+      kind: 'permission',
+      target,
+      card: { id: 'root', title: 'Item', workflowName: 'Item' },
+      run: { id: 'child', title: 'Build', workflowName: 'Build' },
+      executionLabel: 'Implement',
+      question: 'Run shell command',
+      state: 'open',
+      request: {
+        id: 'permission',
+        kind: 'permission',
+        state: 'pending',
+        detail: 'Working directory: /src\n\nReason\n\n' + command,
+        commandLength: command.length,
+      },
+    };
+    mockQueries.get
+      .mockResolvedValueOnce(detail)
+      .mockRejectedValue(new Error('offline'));
+    mockQueries.manage.mockResolvedValue({ applied: true });
+    mockQueries.list.mockResolvedValue({
+      items: [
+        {
+          label: 'Approve the plan',
+          target: { kind: 'human', runId: 'child', executionId: 'next' },
+        },
+      ],
+    });
+    const el = mount(
+      h(RequestView, {
+        target,
+        backLabel: 'Back',
+        onBack: vi.fn(),
+        requestHref: (next) => '/request/' + next.executionId,
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(el.querySelector('pre')?.textContent).toBe(command);
+    expect(el.textContent).toContain('Working directory: /src');
+    expect(el.textContent).toContain('Reason');
+    await act(async () => {
+      button(el, 'Allow once').click();
+      await Promise.resolve();
+    });
+    expect(mockQueries.manage).toHaveBeenCalledWith({
+      action: 'respond',
+      executionId: 'me',
+      requestId: 'permission',
+      answer: { allow: true },
+    });
+    expect(el.querySelector('h2')?.textContent).toBe('Command allowed once');
+    expect(el.textContent).toContain('Decision saved');
+    expect(el.querySelector('a[href="/request/next"]')).toBeTruthy();
+    expect(el.textContent).not.toContain('Deny');
+    mockQueries.get.mockResolvedValue({
+      ...detail,
+      state: 'accepted',
+      request: {
+        ...detail.request,
+        state: 'answered',
+        answer: { allow: true },
+      },
+    });
+    await act(async () => {
+      button(el, 'Reload execution').click();
+      await Promise.resolve();
+    });
+    expect(mockQueries.manage).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('h2')?.textContent).toBe('Command allowed once');
+    expect(el.textContent).not.toContain('offline');
+  });
+
+  it('validates feedback, confirms stop, and preserves the actual plan choices and draft on retry', async () => {
+    const target = {
+      kind: 'human' as const,
+      runId: 'plan',
+      executionId: 'review',
+    };
+    const choices = [
+      { value: 'yes', label: 'Approve the plan' },
+      {
+        value: 'no',
+        label: 'Answer questions or request changes',
+        requireComment: true,
+      },
+      { value: 'end', label: 'Stop this change' },
+    ];
+    const detail = {
+      kind: 'human',
+      target,
+      card: { id: 'plan', title: 'Plan', workflowName: 'Plan' },
+      executionLabel: 'Plan',
+      question: 'Review plan',
+      state: 'open',
+      answer: { kind: 'choice', choices },
+      status: { revision: 7, pauseCount: 0 },
+    };
+    mockQueries.get.mockResolvedValue(detail);
+    mockQueries.answer.mockRejectedValueOnce(new Error('Try again'));
+    const el = mount(
+      h(RequestView, {
+        target,
+        backLabel: 'Back',
+        onBack: vi.fn(),
+        requestHref: () => '/next',
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => button(el, 'Request changes').click());
+    const feedback = el.querySelector('textarea')!;
+    expect(document.activeElement).toBe(feedback);
+    expect(el.textContent).toContain('Describe what the agent should change');
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(feedback, 'Check the indexes');
+      feedback.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => button(el, 'Stop this change…').click());
+    expect(button(el, 'Stop this change')).toBeTruthy();
+    act(() => button(el, 'Keep reviewing').click());
+    expect(mockQueries.answer).not.toHaveBeenCalled();
+    await act(async () => {
+      button(el, 'Request changes').click();
+      await Promise.resolve();
+    });
+    expect(el.textContent).toContain('Try again');
+    expect(feedback.value).toBe('Check the indexes');
+    const value = { choice: 'no', comment: 'Check the indexes' };
+    expect(mockQueries.answer.mock.calls[0][0]).toMatchObject({
+      request: { target, value, expectedRevision: 7 },
+    });
+    mockQueries.answer.mockResolvedValueOnce({
+      acceptedAt: '2026-12-24T12:00:00Z',
+    });
+    mockQueries.get.mockResolvedValue({ ...detail, state: 'accepted', value });
+    await act(async () => {
+      button(el, 'Request changes').click();
+      await Promise.resolve();
+    });
+    expect(mockQueries.answer.mock.calls[1]).toEqual(
+      mockQueries.answer.mock.calls[0],
+    );
+    expect(el.querySelector('h2')?.textContent).toBe('Changes requested');
+  });
+
+  it('shows an answer and feedback saved through MCP before accepting it', async () => {
+    const target = {
+      kind: 'human' as const,
+      runId: 'held',
+      executionId: 'review',
+    };
+    const detail = {
+      kind: 'human',
+      target,
+      card: { id: 'held', title: 'Plan', workflowName: 'Plan' },
+      executionLabel: 'Plan',
+      question: 'Review plan',
+      state: 'saved',
+      answer: {
+        kind: 'choice',
+        choices: [{ label: 'Request changes', value: 'revise' }],
+      },
+      status: { revision: 2, pauseCount: 0 },
+      source: 'mcp',
+      value: { choice: 'revise', comment: 'Please test offline.' },
+    };
+    mockQueries.get
+      .mockResolvedValueOnce(detail)
+      .mockRejectedValue(new Error('offline'));
+    mockQueries.answer.mockResolvedValue({
+      acceptedAt: '2026-12-21T12:00:00Z',
+    });
+    const el = mount(
+      h(RequestView, {
+        target,
+        backLabel: 'Back',
+        onBack: vi.fn(),
+        requestHref: () => '/next',
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(el.textContent).toContain('Saved answer · MCP');
+    expect(el.textContent).toContain('Request changes');
+    expect(el.textContent).toContain('Please test offline.');
+    await act(async () => {
+      button(el, 'Accept saved answer').click();
+      await Promise.resolve();
+    });
+    expect(mockQueries.answer).toHaveBeenCalledWith({
+      request: { action: 'accept', target, expectedRevision: 2 },
+    });
+    expect(el.textContent).not.toContain('Accept saved answer');
+    expect(el.querySelector('details')?.textContent).toContain(
+      'Please test offline.',
+    );
+  });
+
+  it('binds approval to the displayed hook when the next hook reuses the entry step', async () => {
+    const target = {
+      kind: 'script' as const,
+      runId: 'hooks',
+      executionId: 'entry',
+    };
+    const hook = (hash: string) => ({
+      kind: 'scriptApproval',
+      target,
+      card: { id: 'hooks', title: 'Hooks', workflowName: 'Hooks' },
+      executionLabel: 'Entry',
+      question: 'Approve workspace hook',
+      state: 'open',
+      script: {
+        hash,
+        label: 'Hook',
+        language: 'bash',
+        command: 'echo ' + hash,
+      },
+    });
+    mockQueries.get
+      .mockResolvedValueOnce(hook('first'))
+      .mockResolvedValue(hook('second'));
+    mockQueries.approve.mockResolvedValue({ state: 'approved' });
+    const el = mount(
+      h(RequestView, {
+        target,
+        backLabel: 'Back',
+        onBack: vi.fn(),
+        requestHref: () => '/next',
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(el.querySelector('pre')?.textContent).toBe('echo first');
+    await act(async () => {
+      button(el, 'Approve and run').click();
+      await Promise.resolve();
+    });
+    expect(mockQueries.approve).toHaveBeenCalledWith({
+      runId: 'hooks',
+      executionId: 'entry',
+      expectedHash: 'first',
+    });
+    expect(mockQueries.approve).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('pre')?.textContent).toBe('echo second');
+    expect(button(el, 'Approve and run').disabled).toBe(false);
+    expect(document.activeElement).toBe(el.querySelector('h2'));
   });
 
   it('renders Markdown evidence safely, shortens 64-char SHA-256 revision hashes, and splits multi-line questions', async () => {

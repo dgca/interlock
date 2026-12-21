@@ -17,6 +17,8 @@ export interface HarnessRequest {
   kind: 'permission' | 'question';
   title: string;
   detail: string;
+  /** UTF-16 length of the exact command at the end of detail, when known. */
+  commandLength?: number;
   questions?: ExecutorQuestion[];
   /** What a permission request would do, for the workflow permission policy. */
   action?: PermissionAction;

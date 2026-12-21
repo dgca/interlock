@@ -361,12 +361,26 @@ export class ScriptApprovals {
     };
   }
 
-  approve(target: { runId: string; executionId: string }) {
+  approve(target: {
+    runId: string;
+    executionId: string;
+    expectedHash?: string;
+  }) {
     const run = this.store.get<Run>('runs', target.runId);
     const execution = run?.executions.find((e) => e.id === target.executionId);
     const script = run && execution && this.step(run, execution);
     if (!run || !execution || !script?.record)
       throw new InterlockError('Script approval request not found');
+    // Successive hooks share the same entry execution. A late click must
+    // never approve a different hook from the one the person reviewed.
+    if (
+      target.expectedHash !== undefined &&
+      target.expectedHash !== script.record.hash
+    ) {
+      throw new InterlockError(
+        'The approval request changed. Reload and review the current request.',
+      );
+    }
     if (script.record.state === 'approved') return script.record;
     const approvedAt = new Date().toISOString();
     const approved: ScriptApproval = {

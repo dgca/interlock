@@ -38,7 +38,9 @@ For agents that Interlock launches, **Runs → Needs attention** collects the re
 - recovery checks
 - runs blocked by their [budget](run-budgets.md)
 
-Open the affected run and resolve the request shown. See [Run agents](agents.md).
+Open a request to review what the agent wants to do. **Allow once** covers only that request. **Approve and run** for a permission policy covers future runs of the same workflow with the same configuration. Expand **Show all commands** to inspect every pattern before deciding.
+
+After a decision, check the receipt or open the next request for that run. Reopening an answered request shows the recorded decision. Use **Open run** for the execution timeline. See [Run agents](agents.md).
 
 ## Inspect a managed Agent
 

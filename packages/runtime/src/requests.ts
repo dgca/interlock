@@ -404,6 +404,7 @@ export class Requests {
             ? 'accepted'
             : inactive) as State,
         script: {
+          hash: script.record.hash,
           label: script.label,
           language: script.language ?? 'bash',
           // A policy reads as structured lines (rules, worktree, hooks).

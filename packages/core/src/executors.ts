@@ -322,6 +322,8 @@ export interface ExecutorRequest {
   kind: 'permission' | 'question';
   title: string;
   detail: string;
+  /** UTF-16 length of the exact command at the end of detail, when known. */
+  commandLength?: number;
   questions?: ExecutorQuestion[];
   state: 'pending' | 'answered' | 'cancelled';
   answer?: ExecutorAnswer;
