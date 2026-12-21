@@ -56,7 +56,7 @@ export function requestActionLabel(
     return 'Review command';
   switch (kind) {
     case 'question':
-      return 'Answer question';
+      return label ? 'Answer question' : 'Review request';
     case 'budget':
       return 'Review budget';
     case 'launcher':
