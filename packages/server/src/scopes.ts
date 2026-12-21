@@ -61,6 +61,8 @@ export const procedureScopes: Readonly<
   'triggers.attention': AUTHOR_OPERATE,
   'triggers.preview': AUTHOR,
   'triggers.manage': AUTHOR,
+  'triggers.access': AUTHOR,
+  'triggers.approveAndEnable': ADMIN,
 
   // Stalls
   'stalls.configure': OPERATE,

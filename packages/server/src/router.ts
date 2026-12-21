@@ -1,13 +1,10 @@
+import { triggerRouter } from './triggerRouter.js';
 import {
   stallSettingsUpdateSchema,
   stallRequestSchema,
   doctorOptionsSchema,
   transcriptQuerySchema,
   messageReceiptQuerySchema,
-  scheduleMutationSchema,
-  scheduleReadSchema,
-  scheduleTimingSchema,
-  triggerListQuerySchema,
   pauseCreateSchema,
   pauseListSchema,
   pauseResumeSchema,
@@ -140,56 +137,7 @@ export const appRouter = t.router({
   prices: pricesRouter,
   launcher: launcherRouter,
   runners: runnersRouter,
-  triggers: t.router({
-    read: p
-      .input(scheduleReadSchema)
-      .query(({ ctx, input }) => ctx.engine.triggers.read(input)),
-    list: p
-      .input(triggerListQuerySchema)
-      .query(({ ctx, input }) =>
-        ctx.engine.triggers.list(
-          input.workflowId,
-          input.offset,
-          input.limit,
-          input.kind,
-          { search: input.search, status: input.status },
-        ),
-      ),
-    inspect: p
-      .input(
-        z.object({
-          id: z.string().min(1),
-          offset: z.number().int().min(0).default(0),
-          limit: z.number().int().min(1).max(100).default(20),
-        }),
-      )
-      .query(({ ctx, input }) =>
-        ctx.engine.triggers.inspect(input.id, input.offset, input.limit),
-      ),
-    preview: p
-      .input(z.object({ timing: scheduleTimingSchema }))
-      .query(({ ctx, input }) => ctx.engine.triggers.preview(input.timing)),
-    attention: p
-      .input(
-        z
-          .object({
-            workflowId: z.string().optional(),
-            offset: z.number().int().min(0).default(0),
-            limit: z.number().int().min(1).max(100).default(20),
-          })
-          .default({}),
-      )
-      .query(({ ctx, input }) =>
-        ctx.engine.triggers.attention(
-          input.workflowId,
-          input.offset,
-          input.limit,
-        ),
-      ),
-    manage: p.input(scheduleMutationSchema).mutation(({ ctx, input }) => {
-      return ctx.engine.triggers.mutate(input);
-    }),
-  }),
+  triggers: triggerRouter,
   stalls: t.router({
     manage: p.input(stallRequestSchema).mutation(({ ctx, input }) => {
       if (input.action === 'settings') return ctx.engine.stalls.settings();

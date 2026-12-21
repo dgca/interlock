@@ -5,7 +5,6 @@
     "packages/runtime/src/index.ts": 1585,
     "packages/runtime/src/report.ts": 830,
     "packages/runtime/src/testbench.ts": 1011,
-    "packages/server/src/router.ts": 889,
     "packages/storage/src/index.ts": 838,
     "packages/ui/src/features/automations/AutomationEditor.tsx": 1071,
     "packages/ui/src/features/executors/AgentPresets.tsx": 823,

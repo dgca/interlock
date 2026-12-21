@@ -15,6 +15,8 @@ import {
   type UncertainOperation,
 } from './quiescence.js';
 import { Stalls } from './stalls.js';
+import { automationAccess } from './automationAccess.js';
+import { AutomationTrust } from './automationTrust.js';
 import { WorkflowTriggers } from './workflowTriggers.js';
 import { PauseHolds } from './pauseHolds.js';
 import { BackgroundScripts } from './backgroundScripts.js';
@@ -403,12 +405,16 @@ export class Engine {
           chain,
         ),
     });
+    const trust = new AutomationTrust(store, (id) =>
+      automationAccess(this, id),
+    );
     this.triggers = new WorkflowTriggers(
       store,
       automated.schedule,
-      new EventTriggers(store, automated.event, (runId) =>
+      new EventTriggers(store, automated.event, trust, (runId) =>
         this.quiescence(runId),
       ),
+      trust,
     );
     this.history = new RunHistory(
       store,

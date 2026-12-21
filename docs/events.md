@@ -6,7 +6,9 @@ Event triggers start a workflow when a run completes, fails, is cancelled, needs
 
 Open **Automations → New automation → Interlock event**. Choose the source workflow or **Any workflow**, select transitions, and choose the workflow to start. A workflow source can include its owned children. Terminal transitions can wait until source work has stopped. The handler receives the compact event object directly as its workflow input. It needs a compatible input contract and a retained published version before enabling.
 
-**Enable when created** defaults off. Creation opens the saved automation directly. CLI and MCP create requests also default to disabled; optional create-only `enabled:true` validates enablement and saves atomically. A failed enablement creates nothing. Imports always disable triggers.
+**Enable when created** defaults off. Creation opens the saved automation directly. CLI and MCP create requests also default to disabled; optional create-only `enabled:true` validates enablement and saves atomically. A failed enablement creates nothing. Imports always disable triggers. For targets requiring [access review](automations.md#review-access-before-enabling), create disabled and enable in Automations.
+
+Pending deliveries wait for access review. Changing the selected events, source scope or Exit filter suppresses pending deliveries from the previous selection with `event_selection_changed`. Started runs continue.
 
 To send an HTTP notification, use an event-triggered workflow with a Fetch node. The handler can map the event into the destination service's request format.
 

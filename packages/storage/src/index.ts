@@ -6,7 +6,7 @@ import {
   uncertainBackgroundSteps,
   currentStalls,
 } from './runAttention.js';
-import { waitingScriptApprovals } from './scriptApprovals.js';
+import * as scriptApprovals from './scriptApprovals.js';
 export * from './scriptApprovals.js';
 import { ProtectedValues } from './protectedValues.js';
 import { resolveDataPaths, type DataPaths } from '@interlock/core/dataPaths';
@@ -67,6 +67,7 @@ import {
 import type {
   Run,
   RunSummaryQuery,
+  ScriptContent,
   RunAncestry,
   WorkRequest,
   WorkflowVersion,
@@ -154,8 +155,11 @@ export class Store {
   uncertainBackgroundSteps() {
     return uncertainBackgroundSteps(this.db);
   }
+  sharesScriptContent(workflowId: string, content: ScriptContent) {
+    return scriptApprovals.sharesScriptContent(this.db, workflowId, content);
+  }
   waitingScriptApprovals() {
-    return waitingScriptApprovals(this.db);
+    return scriptApprovals.waitingScriptApprovals(this.db);
   }
   historyRuns() {
     return historyRuns(this.db);

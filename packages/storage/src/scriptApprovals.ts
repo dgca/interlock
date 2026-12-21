@@ -89,3 +89,48 @@ export function waitingScriptApprovals(db: DatabaseSync) {
     version: number;
   }[];
 }
+
+/**
+ * Script approval keys also cover polling checks and workspace hooks. Before
+ * granting a hook, check this workflow's draft and retained versions for an
+ * ordinary use of the same key. The document PK bounds the version scan to
+ * the workflow ID prefix (`:` up to but excluding `;`).
+ */
+export function sharesScriptContent(
+  db: DatabaseSync,
+  workflowId: string,
+  content: ScriptContent,
+) {
+  const language = content.language ?? 'bash';
+  return !!db
+    .prepare(
+      `WITH definitions(nodes) AS (
+       SELECT json_extract(value, '$.draft.nodes') FROM documents
+         WHERE collection = 'workflows' AND id = ?
+       UNION ALL
+       SELECT json_extract(value, '$.definition.nodes') FROM documents
+         WHERE collection = 'versions' AND id >= ? AND id < ?
+           AND json_extract(value, '$.workflowId') = ?
+     )
+     SELECT 1 FROM definitions, json_each(definitions.nodes) AS node
+     WHERE (node.value ->> 'kind' = 'script'
+         AND coalesce(node.value ->> 'language', 'bash') = ?
+         AND node.value ->> 'command' = ?)
+       OR (node.value ->> 'kind' = 'wait'
+         AND node.value ->> '$.timing.kind' = 'poll'
+         AND node.value ->> '$.timing.check.kind' = 'script'
+         AND coalesce(node.value ->> '$.timing.check.language', 'bash') = ?
+         AND node.value ->> '$.timing.check.command' = ?)
+     LIMIT 1`,
+    )
+    .get(
+      workflowId,
+      `${workflowId}:`,
+      `${workflowId};`,
+      workflowId,
+      language,
+      content.command,
+      language,
+      content.command,
+    );
+}

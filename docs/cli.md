@@ -297,7 +297,7 @@ See [Proposed workflow changes](workflow-proposals.md).
 | `interlock triggers manage JSON`                  | `create`, `update`, `enable`, `disable`, `delete`                   |
 
 - Variable values never go in command-line JSON. Pipe them through `--value-stdin`, up to 16 KiB, with a `create` or `update` action. Secret values have no read-back.
-- Triggers are schedules or events. Changes need `expectedRevision`. New triggers are disabled unless you pass `enabled: true`, and imported ones start disabled. `schedules` is an alias for `triggers`.
+- Triggers are schedules or events. Changes need `expectedRevision`. New triggers are disabled unless you pass `enabled: true`, and imported ones start disabled. For Full access, policies or hooks, create disabled and [review access in Automations](automation-guide.md#review-access-before-enabling). `schedules` is an alias for `triggers`.
 
 See [Workflow memory](memory.md) and [Automations](automation-guide.md).
 

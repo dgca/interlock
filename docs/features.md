@@ -91,7 +91,7 @@ What Interlock implements today, grouped by area. See [current limits](v1.md) fo
 
 ## Automations
 
-- [Automations](automations.md) provides a global, searchable list with status and workflow filters, schedule and workflow-handler event creation, contract-driven schedule inputs, activity history, and revision-protected editing. Creation defaults to disabled and can atomically enable on save.
+- [Automations](automations.md) provides a global, searchable list with status and workflow filters, schedule and workflow-handler event creation, contract-driven schedule inputs, activity history, and revision-protected editing. Creation defaults to disabled. Full access, permission policies and workspace hooks require [access review](automations.md#review-access-before-enabling) before unattended starts.
 - Library, workflow and node settings support opt-in `unclaimedStallMs`, `claimedIdleStallMs`, `humanWaitStallMs` and `runStallMs`, with per-field inheritance and explicit null disabling. Agent `maxExecutionMs` bounds active duration per claim attempt independently of renewable ownership leases. Named pauses and declared holds are excluded through interval unions. Human-wait monitoring covers unheld External input nodes; declared managed `needs_human` holds remain excluded. Stalls add durable Needs attention items and lifecycle events while preserving run status and actor.
 
 ## Inspection, reporting and diagnostics

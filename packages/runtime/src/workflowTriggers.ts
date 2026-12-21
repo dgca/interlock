@@ -21,6 +21,7 @@ import {
   type Json,
 } from '@interlock/core';
 import type { Store } from '@interlock/storage';
+import type { AutomationTrust } from './automationTrust.js';
 import type { EventTriggers } from './eventTriggers.js';
 
 const active = (run: Run) =>
@@ -31,6 +32,7 @@ export class WorkflowTriggers {
     private store: Store,
     private start: (trigger: ScheduleTrigger, input: Json, slot: string) => Run,
     readonly events: EventTriggers,
+    private trust: AutomationTrust,
   ) {}
   private get(id: string) {
     const trigger = this.store.get<WorkflowTrigger>('workflowTriggers', id);
@@ -271,7 +273,35 @@ export class WorkflowTriggers {
         return this.attention(q.workflowId, q.offset, q.limit);
     }
   }
+  access(workflowId: string, triggerId?: string, expectedRevision?: number) {
+    this.assertTarget({ workflowId });
+    const trigger = triggerId ? this.get(triggerId) : undefined;
+    if (
+      trigger &&
+      (trigger.workflowId !== workflowId ||
+        trigger.revision !== expectedRevision)
+    )
+      throw new InterlockError(triggerRevisionConflict);
+    return this.trust.preview(workflowId, trigger);
+  }
+  approveAndEnable(input: {
+    id: string;
+    expectedRevision: number;
+    expectedFingerprint: string;
+  }) {
+    return this.write(
+      {
+        action: 'enable',
+        id: input.id,
+        expectedRevision: input.expectedRevision,
+      },
+      input.expectedFingerprint,
+    );
+  }
   mutate(input: ScheduleMutation) {
+    return this.write(input);
+  }
+  private write(input: ScheduleMutation, expectedFingerprint?: string) {
     const q = scheduleMutationSchema.parse(input);
     return this.store.transaction(() => {
       const at = new Date().toISOString();
@@ -298,6 +328,7 @@ export class WorkflowTriggers {
         if (q.enabled) {
           this.assertTarget(trigger);
           if (trigger.kind === 'event') this.events.validate(trigger);
+          this.trust.enable(trigger);
         }
         this.store.put('workflowTriggers', trigger);
         return { applied: true, trigger };
@@ -316,7 +347,21 @@ export class WorkflowTriggers {
           throw new InterlockError(
             'Trigger kind cannot change; create a new trigger',
           );
-        if (q.config.kind === 'event') this.events.validate(q.config);
+        if (q.config.kind === 'event' && trigger.kind === 'event') {
+          this.events.validate(q.config);
+          // Never replay deliveries captured under a different event selection
+          // after the operator reviews and resumes this automation.
+          if (
+            !isDeepStrictEqual(trigger.scope, q.config.scope) ||
+            !isDeepStrictEqual(
+              [...trigger.events].sort(),
+              [...q.config.events].sort(),
+            ) ||
+            trigger.exitNodeId !== q.config.exitNodeId
+          ) {
+            this.events.suppressPending(trigger.id, 'event_selection_changed');
+          }
+        }
         const changed =
           trigger.kind === 'schedule' &&
           q.config.kind === 'schedule' &&
@@ -330,6 +375,7 @@ export class WorkflowTriggers {
       } else if (q.action === 'enable') {
         this.assertTarget(trigger);
         if (trigger.kind === 'event') this.events.validate(trigger);
+        this.trust.enable(trigger, expectedFingerprint);
         trigger.enabled = true;
         trigger.autoPaused = undefined;
         trigger.consecutiveFailures = 0;
@@ -344,9 +390,13 @@ export class WorkflowTriggers {
             trigger.anchorAt,
           );
       } else {
+        delete trigger.accessFingerprint;
         trigger.enabled = false;
-        if (trigger.kind === 'event') this.events.disable(trigger.id);
+        if (trigger.kind === 'event')
+          this.events.suppressPending(trigger.id, 'trigger_disabled');
       }
+      if (q.action === 'update' && trigger.enabled)
+        this.trust.pauseIfChanged(trigger);
       trigger.revision++;
       trigger.updatedAt = at;
       this.store.put('workflowTriggers', trigger);
@@ -423,6 +473,7 @@ export class WorkflowTriggers {
           continue;
         if (this.store.pauseHolds(trigger.workflowId).length) continue;
         if (trigger.nextFireAt > at) continue;
+        if (this.trust.pauseIfChanged(trigger)) continue;
         const due = Date.parse(trigger.nextFireAt);
         const heldAtSlot = this.store
           .pauseHolds(trigger.workflowId, true)
