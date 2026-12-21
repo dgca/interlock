@@ -6,6 +6,7 @@ import stretched from '../../components/StretchedLink.module.css';
 import { Anchor, Stack, Text } from '../../design-system';
 import type { api } from '../../lib/api';
 import { ComparisonContext } from './ComparisonContext';
+import { RequestQueue } from './RequestQueue';
 import { RunTags } from './RunTags';
 import {
   attentionText,
@@ -39,6 +40,7 @@ function groupRecoveries(items: RunItem[]) {
   const groups = new Map<string, RunItem[]>();
   for (const run of items) {
     if (
+      (run.attentionCount ?? 0) > 1 ||
       run.status !== 'failed' ||
       run.attention?.reasons.length !== 1 ||
       run.attention.reasons[0] !== 'recovery'
@@ -59,9 +61,13 @@ export function RunRows({
 }: Navigation & { items: RunItem[]; attention: boolean }) {
   const groups = attention ? groupRecoveries(items) : [];
   const grouped = new Set(groups.flat());
-  const ordinary = items.filter((run) => !grouped.has(run));
+  const ungrouped = items.filter((run) => !grouped.has(run));
+  const hasPreview = (run: RunItem) => attention && !!run.openRequests?.length;
+  const requests = ungrouped.filter(hasPreview);
+  const ordinary = ungrouped.filter((run) => !hasPreview(run));
   return (
     <>
+      {requests.length > 0 && <RequestQueue runs={requests} {...navigation} />}
       {ordinary.length > 0 && (
         <ListTable {...runTable} label="Runs">
           {ordinary.map((run) => (

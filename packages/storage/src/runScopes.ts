@@ -4,9 +4,35 @@ import type { CurrentRun } from './currentState.js';
 import { readRuns } from './runExecutions.js';
 import { runCursor } from './runQueries.js';
 
+type RequestStep = {
+  id: string;
+  workflowName: string;
+  branch: string | null;
+  executionId: string | null;
+  label: string | null;
+};
+
 /** Indexed reads for engine paths that previously loaded every retained run. */
 export class RunScopes {
   constructor(private readonly db: DatabaseSync) {}
+
+  /** Only the current step can describe an open request. Callers match its
+   * execution ID before using the label, including for repeated steps. */
+  requestSteps(ids: ReadonlySet<string>) {
+    if (!ids.size) return new Map<string, RequestStep>();
+    const rows = this.db
+      .prepare(
+        `
+      SELECT r.id, substr(json_extract(r.value, '$.workflowName'),1,160) AS workflowName,
+        substr(json_extract(r.value, '$.parallelBranch.key'),1,160) AS branch,
+        json_extract(r.execution, '$.id') AS executionId,
+        substr(json_extract(r.execution, '$.label'),1,160) AS label
+      FROM json_each(?) q CROSS JOIN run_metadata r ON r.id = q.value
+    `,
+      )
+      .all(JSON.stringify([...ids])) as RequestStep[];
+    return new Map(rows.map((row) => [row.id, row]));
+  }
 
   /** Roots and every descendant (detached included) as compact metadata, in creation order. */
   trees(ids: ReadonlySet<string>): CurrentRun[] {

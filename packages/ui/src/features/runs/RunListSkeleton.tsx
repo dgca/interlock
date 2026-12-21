@@ -1,3 +1,4 @@
+import { RequestQueueSkeleton } from './RequestQueue';
 import { useMediaQuery } from '@mantine/hooks';
 import {
   Stack,
@@ -61,7 +62,13 @@ export function RunListSkeleton({ embedded = false }: { embedded?: boolean }) {
         </PageToolbar>
       ) : null}
       <div className={workspacePage.content}>
-        {mode === 'overview' ? <RunBoardSkeleton /> : <RunRowsSkeleton />}
+        {mode === 'overview' ? (
+          <RunBoardSkeleton />
+        ) : mode === 'list' && tab === 'attention' ? (
+          <RequestQueueSkeleton />
+        ) : (
+          <RunRowsSkeleton />
+        )}
       </div>
     </section>
   );

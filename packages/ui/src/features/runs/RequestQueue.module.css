@@ -1,0 +1,97 @@
+.queue {
+  container-type: inline-size;
+  max-width: 1040px;
+  margin: 0 auto 24px;
+}
+.list {
+  margin: 16px 0 0;
+  list-style: none;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+.row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) max-content 180px;
+  align-items: center;
+  gap: 18px;
+  padding: 20px 22px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.pages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.list > li + li {
+  border-top: 1px solid var(--border);
+}
+.icon {
+  display: grid;
+  place-items: center;
+  color: var(--mantine-color-blue-3);
+  background: var(--accent-soft);
+  border-radius: var(--radius-control);
+  aspect-ratio: 1;
+}
+.context {
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.context strong {
+  font-size: 16px;
+  color: var(--text);
+}
+.context a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--input-border);
+  text-underline-offset: 3px;
+}
+.context a:hover {
+  color: var(--accent);
+}
+.row time {
+  white-space: nowrap;
+}
+@container (max-width: 620px) {
+  .list {
+    background: none;
+    border: 0;
+    display: grid;
+    gap: 14px;
+  }
+  .row {
+    grid-template-columns: 32px minmax(0, 1fr) max-content;
+    gap: 14px 10px;
+    padding: 16px 14px;
+    background: var(--surface);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .icon {
+    align-self: start;
+  }
+  .context {
+    grid-column: 2/-1;
+  }
+  .row time,
+  .row > :nth-child(3) {
+    grid-column: 1/3;
+  }
+}
+@container (max-width: 290px) {
+  .row > :last-child,
+  .row > :nth-child(3) {
+    grid-column: 1/-1;
+  }
+}

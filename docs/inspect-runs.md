@@ -11,6 +11,8 @@ Open **Runs** and select a run. **Active** lists unfinished runs. **History** li
 
 Select the count beside **Runs** to open **Needs attention** directly. On small screens, select the count in the header or open **Menu** to find **Runs**. The count includes individual requests, so a run with several requests can count more than once in the sidebar. If **Active** is empty and something needs review, you can also open **Needs attention** from there.
 
+In the list view, **Open requests** shows each decision separately. Select the review action to open the exact step, or the run title to inspect the parent. Use **Next** within a run to see additional requests. Tab counts and list pages count runs.
+
 When several failed runs of the same workflow version need recovery on a page, expand or collapse them together. Use the start time and run ID to choose **Review recovery** for a specific run. Automation alerts have their own **Inspect automation** link.
 
 On desktop, select a request notification to open the specific request, even if it belongs to a child run. Failure notifications open the failed run. The Dock badge counts distinct runs needing attention.

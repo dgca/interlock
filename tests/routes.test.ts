@@ -906,7 +906,7 @@ it('shows global human attention, deep-links to its assignment, and preserves th
     await new Promise((resolve) => setTimeout(resolve, 150));
   });
   expect(attentionLink()).toBeNull();
-  expect(container.textContent).toContain('No runs need your attention.');
+  expect(container.textContent).toContain('No requests waiting.');
 });
 
 it('loads history only on the Runs view and restores the page after inspection', async () => {
