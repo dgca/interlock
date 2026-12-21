@@ -161,6 +161,10 @@ it.each([claudeAdapter, codexAdapter])(
       onSession: (id) => sessions.push(id),
       onProgress: () => {},
       request: async (q) => {
+        if (adapter.id === 'codex') {
+          expect(q.commandLength).toBe('test command'.length);
+          expect(q.detail.slice(-q.commandLength!)).toBe('test command');
+        }
         requests.push(q.detail);
         return { allow: true };
       },

@@ -84,7 +84,9 @@ When every node in a published graph has the default origin position, the run in
 
 ## Approval requests
 
-A request shows the native title and complete captured action details beside **Deny** and **Allow once**. Instructions explain that approval applies to this request only. Technical text remains selectable, keyboard-focusable, and scrollable. It is never replaced with an inferred summary.
+Use one reading order for desktop and narrow request reviews. Put the complete captured action above the decision. For standalone Codex commands, the adapter supplies the command boundary so **Copy** selects the exact command. Preserve the original description for older records and combined network requests. Keep technical text selectable and keyboard accessible. Explain the scope of **Allow once** beside the decision.
+
+For permission policies, show the managed worktree and hooks before grouped command patterns. Keep Git changes and unrecognized patterns expanded. For plan approvals, show the captured evidence before the feedback field and require feedback when requesting changes. Show a saved answer before offering to accept it.
 
 Submission disables the request's controls and shows a pending label. Successful submission shows the recorded outcome. A failed refresh preserves that outcome and offers **Reload execution** without offering the same request again. Mutation failures retain entered answers. Execution details include the recent resolved requests supplied by inspection.
 

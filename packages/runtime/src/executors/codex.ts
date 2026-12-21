@@ -259,6 +259,10 @@ export const codexAdapter: HarnessAdapter = {
               );
               return;
             }
+            const native = params as {
+              command?: unknown;
+              networkApprovalContext?: unknown;
+            };
             const detail = commandRequest
               ? [
                   params.kind ? `Action: ${params.kind}` : '',
@@ -281,6 +285,11 @@ export const codexAdapter: HarnessAdapter = {
                 ? 'Codex requests a command'
                 : 'Codex requests file changes',
               detail: String(detail),
+              ...(commandRequest &&
+              typeof native.command === 'string' &&
+              !native.networkApprovalContext
+                ? { commandLength: native.command.length }
+                : {}),
               action: codexAction(params, changes, input.cwd),
             });
             result = { decision: answer.allow ? 'accept' : 'decline' };

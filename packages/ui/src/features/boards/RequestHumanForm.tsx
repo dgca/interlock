@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import type { HumanResponse, Json } from '@interlock/core';
 import {
   Button,
@@ -17,27 +18,47 @@ export type HumanDraft = {
   submission?: Extract<HumanResponse, { action: 'answer' }>;
 };
 
+type HumanFormProps = {
+  detail: HumanDetail;
+  draft: HumanDraft;
+  change: (draft: Partial<HumanDraft>) => void;
+  disabled: boolean;
+  respond: (value: Json) => void;
+};
+
 export function HumanForm({
   detail,
   draft,
   change,
   disabled,
   respond,
-}: {
-  detail: HumanDetail;
-  draft: HumanDraft;
-  change: (draft: Partial<HumanDraft>) => void;
-  disabled: boolean;
-  respond: (value: Json) => void;
-}) {
+}: HumanFormProps) {
   const choices = detail.answer.kind === 'choice' ? detail.answer.choices : [];
-  const review =
-    choices.length === 2 &&
-    choices.some(
-      (choice) => choice.label === 'Approve' && !choice.requireComment,
-    ) &&
-    choices.some(
-      (choice) => choice.label === 'Request changes' && choice.requireComment,
+  const approve = choices.find(
+    (choice) =>
+      ['Approve', 'Approve the plan'].includes(choice.label) &&
+      !choice.requireComment,
+  );
+  const revise = choices.find(
+    (choice) =>
+      ['Request changes', 'Answer questions or request changes'].includes(
+        choice.label,
+      ) && choice.requireComment,
+  );
+  const stop = choices.find(
+    (choice) => choice.label === 'Stop this change' && !choice.requireComment,
+  );
+  if (approve && revise && choices.length === (stop ? 3 : 2))
+    return (
+      <ReviewForm
+        approve={approve}
+        revise={revise}
+        stop={stop}
+        draft={draft}
+        change={change}
+        disabled={disabled}
+        respond={respond}
+      />
     );
   const selected = choices.find((choice) => choice.value === draft.choice);
   const choiceValue = (value: string) => ({
@@ -71,7 +92,7 @@ export function HumanForm({
             onChange={(event) => change({ text: event.currentTarget.value })}
           />
         )}
-        {detail.answer.kind === 'choice' && !review && (
+        {detail.answer.kind === 'choice' && (
           <NativeSelect
             label="Answer"
             required
@@ -89,7 +110,7 @@ export function HumanForm({
         )}
         {selected && (
           <Textarea
-            label={review ? 'What needs to change?' : 'Comment'}
+            label="Comment"
             required={selected.requireComment}
             disabled={disabled}
             autosize
@@ -101,64 +122,122 @@ export function HumanForm({
           />
         )}
         <Group justify="flex-end">
-          {review && !selected ? (
-            <>
-              <Button
-                type="button"
-                disabled={disabled}
-                onClick={() =>
-                  change({
-                    choice: choices.find((choice) => choice.requireComment)
-                      ?.value,
-                  })
-                }
-              >
-                Request changes
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                disabled={disabled}
-                onClick={() =>
-                  respond({
-                    choice: choices.find((choice) => !choice.requireComment)!
-                      .value,
-                  })
-                }
-              >
-                Approve
-              </Button>
-            </>
-          ) : (
-            <>
-              {review && (
-                <Button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => change({ choice: undefined })}
-                >
-                  Cancel
-                </Button>
-              )}
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={
-                  disabled ||
-                  (detail.answer.kind === 'text'
-                    ? !draft.text?.trim()
-                    : !selected ||
-                      Boolean(
-                        selected.requireComment && !draft.comment?.trim(),
-                      ))
-                }
-              >
-                {review ? 'Request changes' : 'Submit answer'}
-              </Button>
-            </>
-          )}
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={
+              disabled ||
+              (detail.answer.kind === 'text'
+                ? !draft.text?.trim()
+                : !selected ||
+                  Boolean(selected.requireComment && !draft.comment?.trim()))
+            }
+          >
+            Submit answer
+          </Button>
         </Group>
       </Stack>
     </form>
+  );
+}
+
+type Choice = { value: string; label: string };
+function ReviewForm({
+  approve,
+  revise,
+  stop,
+  draft,
+  change,
+  disabled,
+  respond,
+}: Omit<HumanFormProps, 'detail'> & {
+  approve: Choice;
+  revise: Choice;
+  stop?: Choice;
+}) {
+  const feedback = useRef<HTMLTextAreaElement>(null);
+  const [invalid, setInvalid] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const comment = draft.comment ?? '';
+  const requestChanges = () => {
+    if (!comment.trim()) {
+      setInvalid(true);
+      feedback.current?.focus();
+      feedback.current?.scrollIntoView?.({ block: 'center' });
+      return;
+    }
+    respond({ choice: revise.value, comment });
+  };
+  return (
+    <Stack gap="md">
+      <Textarea
+        ref={feedback}
+        label="Feedback"
+        description="Required to request changes"
+        placeholder="What should the agent change?"
+        disabled={disabled}
+        autosize
+        minRows={3}
+        maxRows={12}
+        maxLength={20000}
+        value={comment}
+        error={invalid ? 'Describe what the agent should change.' : undefined}
+        onChange={(event) => {
+          setInvalid(false);
+          change({ comment: event.currentTarget.value });
+        }}
+      />
+      {stop && stopping ? (
+        <Group justify="space-between">
+          <strong>{stop.label}?</strong>
+          <Group gap="xs">
+            <Button disabled={disabled} onClick={() => setStopping(false)}>
+              Keep reviewing
+            </Button>
+            <Button
+              variant="danger"
+              disabled={disabled}
+              onClick={() =>
+                respond({
+                  choice: stop.value,
+                  ...(comment.trim() ? { comment } : {}),
+                })
+              }
+            >
+              {stop.label}
+            </Button>
+          </Group>
+        </Group>
+      ) : (
+        <Group gap="xs">
+          {stop && (
+            <Button
+              variant="ghost"
+              disabled={disabled}
+              onClick={() => setStopping(true)}
+            >
+              {stop.label}…
+            </Button>
+          )}
+          <Group gap="xs" ml="auto" justify="flex-end">
+            <Button disabled={disabled} onClick={requestChanges}>
+              Request changes
+            </Button>
+            <Button
+              variant="primary"
+              disabled={disabled}
+              onClick={() =>
+                respond({
+                  choice: approve.value,
+                  ...(comment.trim() ? { comment } : {}),
+                })
+              }
+            >
+              {approve.label}
+            </Button>
+          </Group>
+        </Group>
+      )}
+    </Stack>
   );
 }

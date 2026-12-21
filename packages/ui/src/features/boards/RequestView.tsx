@@ -1,52 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { ArrowLeft, ArrowUpRight, ChevronDown, Copy } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  ChevronDown,
+  CircleCheck,
+  RefreshCw,
+} from 'lucide-react';
 import { useQueries } from '@tanstack/react-query';
 import {
   requestKey,
   requestTargetSchema,
-  type HumanResponse,
-  type Json,
   type RequestTarget,
 } from '@interlock/core';
 import {
   ActionError,
   Button,
-  Checkbox,
-  CopyButton,
   Group,
   Loader,
   Menu,
   ScrollArea,
   PageHeader,
   Stack,
-  Text,
-  Textarea,
   workspacePage,
 } from '../../design-system';
 import { api, errorMessage } from '../../lib/api';
-import {
-  refreshQueries,
-  trpc,
-  useQuery,
-  useQueryClient,
-} from '../../lib/query';
+import { trpc, useQuery } from '../../lib/query';
 import { paths, runReturnLocation } from '../../routes/paths';
-import { ManagedRequestControls } from '../executors/ManagedExecutionPanel';
-import { ModelPicker } from '../executors/ModelPicker';
+import { useCompactBoard } from './BoardStages';
+import { RequestAction } from './RequestAction';
+import { RequestAnswer } from './RequestAnswer';
 import { ExternalTaskLink } from '../../components/ExternalTaskLink';
 import classes from './Boards.module.css';
-import { FetchConfirmation, FetchReview } from './FetchRecovery';
+import { FetchReview } from './FetchRecovery';
 import { MarkdownContent } from './MarkdownContent';
-import { decision, RequestEvidence } from './RequestEvidence';
-import {
-  HumanForm,
-  type HumanDetail,
-  type HumanDraft as Draft,
-} from './RequestHumanForm';
-
+import { decision, RequestEvidence, SubmittedAnswer } from './RequestEvidence';
 type Detail = Awaited<ReturnType<typeof api.requests.get.query>>;
-const drafts = new Map<string, Draft>();
 const pageSize = 100;
 
 export function parseRequestTarget(
@@ -131,44 +120,83 @@ export function RequestView({
   const query = useQuery(trpc.requests.get.queryOptions(target));
   const detail = query.data;
   const heading = useRef<HTMLHeadingElement>(null);
-  const key = requestKey(target);
+  // Multiple pending workspace hooks can use the same entry execution.
+  const key =
+    detail?.kind === 'scriptApproval'
+      ? `${requestKey(target)}:${detail.script.hash}`
+      : requestKey(target);
   const fetchDetail = detail && 'fetchRecovery' in detail ? detail : undefined;
   const fetchResolved = fetchDetail?.state === 'resolved';
-  useEffect(() => {
-    if (detail) heading.current?.focus({ preventScroll: true });
-  }, [key, Boolean(detail), fetchResolved]);
   const location = useLocation();
   const runLink = paths.run(target.runId, {
     tab: 'attention',
     executionId: target.executionId,
     returnTo: location.pathname + location.search,
   });
+  const compact = useCompactBoard();
+  const openRun = (
+    <Button component={Link} to={runLink}>
+      <ArrowUpRight size={16} /> Open run
+    </Button>
+  );
   const activeRun = detail?.run ?? {
     id: target.runId,
     title: detail?.card.title ?? 'Request',
     workflowName: detail?.card.workflowName ?? '',
   };
   const isChildRun = Boolean(detail && detail.card.id !== activeRun.id);
-  const hasEvidence = Boolean(
-    detail &&
-    (detail.kind === 'scriptApproval' ||
-      (detail.kind === 'human' && detail.evidence)),
-  );
+  const reviewed = detail?.state === 'accepted';
+  const scroll = useRef<HTMLDivElement>(null);
+  const [answered, setAnswered] = useState<string>();
+  useEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0;
+    heading.current?.focus({ preventScroll: true });
+  }, [key, Boolean(detail), reviewed, fetchResolved]);
   const question = detail ? splitQuestion(detail.question) : undefined;
+  const isCommand =
+    detail?.kind === 'permission' && !!detail.request.commandLength;
   const intro = fetchDetail ? (
     <FetchReview detail={fetchDetail} heading={heading} />
   ) : (
     detail &&
     question && (
       <>
-        <h2 ref={heading} tabIndex={-1}>
-          {question.title}
+        <h2 ref={reviewed ? undefined : heading} tabIndex={-1}>
+          {isCommand && question.title === 'Codex requests a command'
+            ? 'Allow Codex to run this command?'
+            : question.title}
         </h2>
+        {detail.executionLabel !== question.title &&
+          !(
+            question.title === 'Approve this plan?' &&
+            detail.executionLabel === 'Approve the plan'
+          ) && (
+            <div className={classes.executionLabel}>
+              {detail.executionLabel}
+            </div>
+          )}
         {question.body && (
           <RequestContext kind={detail.kind} text={question.body} />
         )}
-        {'context' in detail && detail.context && (
-          <RequestContext kind={detail.kind} text={detail.context} />
+        {detail.kind === 'permission' ? (
+          <RequestAction request={detail.request} />
+        ) : detail.kind === 'scriptApproval' && detail.policyDetails ? (
+          <p className={classes.reviewText}>
+            An import or agent supplied this configuration. Approval covers this
+            and future runs of this workflow with the same settings.
+            {detail.policyDetails.workspace
+              ? ' Managed agents can perform the listed actions in this worktree. Other actions still ask.'
+              : ' Managed agents can perform the listed actions in the run workspace. Other actions still ask.'}
+          </p>
+        ) : (
+          'context' in detail &&
+          detail.context && (
+            <RequestContext kind={detail.kind} text={detail.context} />
+          )
+        )}
+        <RequestEvidence detail={detail} />
+        {detail.kind === 'human' && (reviewed || detail.state === 'saved') && (
+          <SubmittedAnswer detail={detail} />
         )}
       </>
     )
@@ -192,24 +220,17 @@ export function RequestView({
             </Group>
           )
         }
-        actions={
-          <Button component={Link} to={runLink}>
-            <ArrowUpRight size={16} /> Open run
-          </Button>
-        }
+        actions={!compact && openRun}
       />
-      <div className={classes.requestScroll}>
-        <div
-          className={
-            hasEvidence ? classes.requestBodyWide : classes.requestBody
-          }
-        >
+      <div ref={scroll} className={classes.requestScroll}>
+        <div className={classes.requestBody}>
           <Group justify="space-between" className={classes.requestNav}>
             {!fetchResolved && (
-              <Button variant="ghost" onClick={onBack}>
-                <ArrowLeft size={16} /> {backLabel}
+              <Button variant="ghost" onClick={onBack} aria-label={backLabel}>
+                <ArrowLeft size={16} /> {compact ? 'Back' : backLabel}
               </Button>
             )}
+            {compact && openRun}
             {detail && (
               <RequestSelector
                 key={detail.card.id}
@@ -218,52 +239,79 @@ export function RequestView({
               />
             )}
           </Group>
-          {query.error && <ActionError message={errorMessage(query.error)} />}
-          {query.isPending && <Loader aria-label="Loading request" />}
-          {detail && hasEvidence && (
-            <div className={classes.requestSplit}>
-              <Stack
-                gap="md"
-                className={`${classes.requestCard} ${classes.requestIntro}`}
-              >
-                {intro}
-              </Stack>
-              <Stack
-                gap="md"
-                className={`${classes.requestCard} ${classes.requestDecision}`}
-              >
-                <h3 className={classes.decisionHeading}>
-                  {detail.kind === 'scriptApproval'
-                    ? 'Approval'
-                    : 'Your answer'}
-                </h3>
-                <RequestAnswer
-                  key={key}
-                  detail={detail}
-                  reload={query.refetch}
-                  requestHref={requestHref}
-                />
-              </Stack>
-              <div className={classes.requestEvidencePane}>
-                <RequestEvidence detail={detail} />
-              </div>
-            </div>
+          {query.error && (
+            <Stack gap="xs" mb="md">
+              <ActionError
+                message={
+                  reviewed && answered === key
+                    ? `Decision saved. Couldn’t refresh the run. ${errorMessage(query.error)}`
+                    : errorMessage(query.error)
+                }
+              />
+              <Group>
+                <Button
+                  disabled={query.isFetching}
+                  onClick={() => void query.refetch()}
+                >
+                  <RefreshCw size={16} />
+                  Reload execution
+                </Button>
+              </Group>
+            </Stack>
           )}
-          {detail && !hasEvidence && (
-            <Stack gap="md" className={classes.requestCard}>
-              {intro}
+          {query.isPending && <Loader aria-label="Loading request" />}
+          {detail && (
+            <Stack gap="md" className={classes.requestBodyContent}>
+              {reviewed ? (
+                <>
+                  <Group gap="sm" className={classes.outcome} role="status">
+                    <CircleCheck size={28} aria-hidden="true" />
+                    <h2 ref={heading} tabIndex={-1}>
+                      {answered === key
+                        ? decision(detail)
+                        : 'This request was already answered'}
+                    </h2>
+                  </Group>
+                  <p className={classes.reviewText}>
+                    {answered !== key &&
+                      `${decision(detail)}${detail.kind === 'human' && detail.source === 'mcp' ? ' through MCP' : ''} · `}
+                    {detail.executionLabel}
+                  </p>
+                  <details className={classes.reviewed}>
+                    <summary>
+                      {detail.kind === 'permission'
+                        ? isCommand && detail.request.answer?.allow
+                          ? 'View approved command'
+                          : 'View requested action'
+                        : 'View request'}
+                    </summary>
+                    <Stack gap="md">{intro}</Stack>
+                  </details>
+                </>
+              ) : (
+                intro
+              )}
               {fetchResolved && (
                 <Group>
                   <Button onClick={onBack}>
-                    <ArrowLeft size={16} /> {backLabel}
+                    <ArrowLeft size={16} />
+                    {backLabel}
                   </Button>
                 </Group>
               )}
+              {detail.kind === 'human' &&
+                detail.state === 'open' &&
+                detail.evidence && (
+                  <h3 className={classes.decisionHeading}>Your answer</h3>
+                )}
               <RequestAnswer
                 key={key}
                 detail={detail}
                 reload={query.refetch}
+                onAnswered={() => setAnswered(key)}
                 requestHref={requestHref}
+                pageSize={pageSize}
+                reviewed={reviewed}
               />
             </Stack>
           )}
@@ -303,7 +351,7 @@ function RequestSelector({
       cardId: detail.card.id,
       since: '',
     });
-  if (choices.size < 2) return null;
+  if (choices.size < (detail.state === 'accepted' ? 3 : 2)) return null;
   const labelCounts = new Map<string, number>();
   for (const { label } of choices.values())
     labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
@@ -343,422 +391,5 @@ function RequestSelector({
         </Button>
       )}
     </Group>
-  );
-}
-
-function RequestAnswer({
-  detail,
-  reload,
-  requestHref,
-}: {
-  detail: Detail;
-  reload: () => Promise<{ isError: boolean; data?: Detail }>;
-  requestHref: (target: RequestTarget) => string;
-}) {
-  const queryClient = useQueryClient();
-  const siblings = useQuery(
-    trpc.requests.list.queryOptions({
-      runId: detail.card.id,
-      offset: 0,
-      limit: pageSize,
-    }),
-  );
-  const currentKey = requestKey(detail.target);
-  const next = siblings.data?.items.find(
-    (item) => requestKey(item.target) !== currentKey,
-  );
-  const [draft, setDraft] = useState<Draft>(() => drafts.get(currentKey) ?? {});
-  const [model, setModel] = useState<string>();
-  const [confirmed, setConfirmed] = useState(false);
-  const [recoveryReason, setRecoveryReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [uncertainState, setUncertainState] = useState<Detail['state']>();
-  const [error, setError] = useState<{
-    state: Detail['state'];
-    message: string;
-  }>();
-  const uncertain = uncertainState === detail.state;
-  const lock = useRef(false);
-  const changeDraft = (change: Partial<Draft>) => {
-    const updated = { ...draft, submission: undefined, ...change };
-    drafts.set(currentKey, updated);
-    setDraft(updated);
-    setError(undefined);
-  };
-  const verify = async () => {
-    const check = await reload();
-    setUncertainState(check.isError ? detail.state : undefined);
-    return check;
-  };
-  const perform = async (
-    mutate: () => Promise<unknown>,
-    clearDraft = false,
-  ) => {
-    if (lock.current || uncertain) return;
-    lock.current = true;
-    setBusy(true);
-    setError(undefined);
-    try {
-      await mutate();
-      if (clearDraft) {
-        drafts.delete(currentKey);
-        setDraft({});
-      }
-      await verify();
-      void refreshQueries(queryClient);
-    } catch (e) {
-      const check = await verify();
-      if (!check.data || check.data.state === detail.state)
-        setError({ state: detail.state, message: errorMessage(e) });
-    } finally {
-      setBusy(false);
-      lock.current = false;
-    }
-  };
-  const release = (target: Extract<RequestTarget, { kind: 'resource' }>) =>
-    void perform(() =>
-      api.work.resources.mutate({
-        action: 'release',
-        expectedAttempt: target.attempt,
-        confirmStopped: true,
-        actor: 'operator',
-        ...(target.workId
-          ? { workId: target.workId }
-          : {
-              runId: target.runId,
-              executionId: target.executionId,
-            }),
-      }),
-    );
-  const respond = (human: HumanDetail, value: Json) => {
-    const saved = draft.submission;
-    const submission: Extract<HumanResponse, { action: 'answer' }> =
-      saved && JSON.stringify(saved.value) === JSON.stringify(value)
-        ? saved
-        : {
-            action: 'answer',
-            target: human.target,
-            expectedRevision: human.status.revision,
-            submissionId: crypto.randomUUID(),
-            value,
-          };
-    changeDraft({ submission });
-    void perform(
-      () => api.requests.answer.mutate({ request: submission }),
-      true,
-    );
-  };
-
-  const disabled = busy || uncertain;
-  const actionable = detail.state === 'open' || detail.state === 'saved';
-  const remaining = next
-    ? ` ${next.label} still needs attention.`
-    : detail.remainingBlocker
-      ? ` ${detail.remainingBlocker}.`
-      : '';
-  const receipt =
-    detail.state === 'accepted'
-      ? `${decision(detail)}${detail.kind === 'human' && detail.source === 'mcp' ? ' through MCP' : ''}.${remaining ?? ''}`
-      : detail.state === 'cancelled'
-        ? 'Request cancelled.'
-        : detail.state === 'superseded'
-          ? 'This request was replaced.'
-          : detail.state === 'resolved'
-            ? detail.kind === 'stalled'
-              ? 'Investigation cleared.'
-              : detail.kind === 'budget'
-                ? 'Budget block cleared.'
-                : 'Recovery resolved.'
-            : undefined;
-  const held =
-    detail.kind === 'human' &&
-    Boolean(detail.status.heldByRunId || detail.status.pauseCount);
-  const holding = detail.kind === 'human' ? detail.holding : undefined;
-  const unsent = draft.comment || draft.text;
-  return (
-    <>
-      {receipt && !('fetchRecovery' in detail) && (
-        <Text role="status" className={classes.receipt}>
-          {receipt}
-        </Text>
-      )}
-      {receipt && unsent && (
-        <Stack gap={4}>
-          <Group justify="space-between">
-            <Text size="sm" fw={600}>
-              Your unsent {draft.comment ? 'comment' : 'answer'}
-            </Text>
-            <CopyButton value={unsent}>
-              {({ copied, copy }) => (
-                <Button variant="ghost" onClick={copy}>
-                  <Copy size={14} />
-                  {copied ? 'Copied' : 'Copy'}
-                </Button>
-              )}
-            </CopyButton>
-          </Group>
-          <Textarea
-            aria-label="Unsent draft"
-            value={unsent}
-            readOnly
-            autosize
-            maxRows={8}
-          />
-        </Stack>
-      )}
-      {receipt && (detail.replacement || next) && (
-        <Group justify="flex-end">
-          <Button
-            component={Link}
-            to={requestHref(detail.replacement ?? next!.target)}
-            replace
-            preventScrollReset
-          >
-            {detail.replacement
-              ? 'Open current request'
-              : `Open ${next!.label}`}
-          </Button>
-        </Group>
-      )}
-      {detail.kind === 'human' && detail.state === 'saved' && (
-        <>
-          <Text role="status" className={classes.receipt}>
-            {held
-              ? 'Answer saved; waiting for hold release.'
-              : 'Answer saved. Accept it to continue.'}
-          </Text>
-          <Group justify="flex-end">
-            {holding && (
-              <Button
-                disabled={disabled}
-                onClick={() =>
-                  void perform(() =>
-                    api.runs.externalInput.mutate({
-                      action: 'release',
-                      runId: holding.runId,
-                      expectedRevision: holding.revision,
-                    }),
-                  )
-                }
-              >
-                Release acceptance hold
-              </Button>
-            )}
-            <Button
-              variant="primary"
-              disabled={disabled || held}
-              onClick={() =>
-                void perform(() =>
-                  api.requests.answer.mutate({
-                    request: {
-                      action: 'accept',
-                      target: detail.target,
-                      expectedRevision: detail.status.revision,
-                    },
-                  }),
-                )
-              }
-            >
-              Accept saved answer
-            </Button>
-          </Group>
-        </>
-      )}
-      {detail.kind === 'human' && detail.state === 'open' && (
-        <HumanForm
-          detail={detail}
-          draft={draft}
-          change={changeDraft}
-          disabled={disabled}
-          respond={(value) => respond(detail, value)}
-        />
-      )}
-      {detail.state === 'open' &&
-        (detail.kind === 'permission' || detail.kind === 'question') &&
-        'managedExecutionId' in detail.target && (
-          <ManagedRequestControls
-            request={detail.request}
-            focused
-            busy={disabled}
-            sending={busy}
-            onAnswer={(answer) =>
-              perform(() =>
-                api.executors.manage.mutate({
-                  action: 'respond',
-                  executionId:
-                    'managedExecutionId' in detail.target
-                      ? detail.target.managedExecutionId
-                      : '',
-                  requestId: detail.request.id,
-                  answer,
-                }),
-              )
-            }
-          />
-        )}
-      {detail.state === 'open' &&
-        detail.kind === 'model' &&
-        'managedExecutionId' in detail.target && (
-          <>
-            <ModelPicker
-              label="Replacement model"
-              defaultLabel="Choose a model"
-              value={model}
-              onChange={setModel}
-              profileId={detail.profileId}
-              disabled={disabled}
-            />
-            <Group justify="flex-end">
-              <Button
-                variant="primary"
-                disabled={disabled || !model}
-                onClick={() => {
-                  const target = detail.target;
-                  if (model && 'managedExecutionId' in target)
-                    void perform(() =>
-                      api.executors.manage.mutate({
-                        action: 'retry_model',
-                        executionId: target.managedExecutionId,
-                        model,
-                      }),
-                    );
-                }}
-              >
-                Retry with selected model
-              </Button>
-            </Group>
-          </>
-        )}
-      {detail.state === 'open' &&
-        detail.kind === 'recovery' &&
-        'managedExecutionId' in detail.target && (
-          <>
-            <Checkbox
-              checked={confirmed}
-              onChange={(event) => setConfirmed(event.currentTarget.checked)}
-              label={
-                detail.recoveryKind === 'auth'
-                  ? `I signed in to ${detail.harnessName ?? 'the harness'} and am ready to continue`
-                  : 'I verified that the harness and its commands have stopped'
-              }
-              disabled={disabled}
-            />
-            <Group justify="flex-end">
-              <Button
-                variant="primary"
-                disabled={disabled || !confirmed}
-                onClick={() => {
-                  const target = detail.target;
-                  if ('managedExecutionId' in target)
-                    void perform(() =>
-                      api.executors.manage.mutate({
-                        action: 'reconcile',
-                        executionId: target.managedExecutionId,
-                        confirmStopped: true,
-                      }),
-                    );
-                }}
-              >
-                {detail.recoveryKind === 'auth'
-                  ? 'Continue step'
-                  : 'Confirm stopped'}
-              </Button>
-            </Group>
-          </>
-        )}
-      {detail.state === 'open' && 'fetchRecovery' in detail && (
-        <FetchConfirmation
-          recovery={detail.fetchRecovery}
-          disabled={disabled}
-          busy={busy}
-          onConfirm={() => release(detail.target)}
-        />
-      )}
-      {detail.state === 'open' &&
-        !('fetchRecovery' in detail) &&
-        (detail.kind === 'resource' || detail.kind === 'script') && (
-          <>
-            <Checkbox
-              checked={confirmed}
-              onChange={(event) => setConfirmed(event.currentTarget.checked)}
-              label={
-                detail.kind === 'script'
-                  ? 'I verified that the supervisor and Script stopped and inspected their effects'
-                  : 'I verified that this attempt and its subprocesses have stopped'
-              }
-              disabled={disabled}
-            />
-            {detail.kind === 'script' && (
-              <Textarea
-                label="Reconciliation reason"
-                required
-                maxLength={1000}
-                value={recoveryReason}
-                disabled={disabled}
-                onChange={(event) =>
-                  setRecoveryReason(event.currentTarget.value)
-                }
-              />
-            )}
-            <Group justify="flex-end">
-              <Button
-                variant="primary"
-                disabled={
-                  disabled ||
-                  !confirmed ||
-                  (detail.kind === 'script' && !recoveryReason.trim())
-                }
-                onClick={() => {
-                  const target = detail.target;
-                  if (target.kind === 'script')
-                    void perform(() =>
-                      api.runs.script.mutate({
-                        action: 'reconcile',
-                        runId: target.runId,
-                        executionId: target.executionId,
-                        stopped: true,
-                        reason: recoveryReason,
-                      }),
-                    );
-                  else release(target);
-                }}
-              >
-                Confirm stopped
-              </Button>
-            </Group>
-          </>
-        )}
-      {detail.kind === 'scriptApproval' && detail.state === 'open' && (
-        <Group justify="flex-end">
-          <Button
-            variant="primary"
-            disabled={disabled}
-            onClick={() => {
-              const { runId, executionId } = detail.target;
-              void perform(() =>
-                api.scripts.approve.mutate({ runId, executionId }),
-              );
-            }}
-          >
-            Approve and run
-          </Button>
-        </Group>
-      )}
-      {detail.kind === 'stalled' && detail.state === 'open' && (
-        <Text size="sm">
-          This step crossed its configured stall threshold. Open the run to
-          inspect the current blocker.
-        </Text>
-      )}
-      {error?.state === detail.state && actionable && (
-        <ActionError message={error.message} />
-      )}
-      {uncertain && actionable && (
-        <Group>
-          <Text size="sm">Check the request state before trying again.</Text>
-          <Button onClick={() => void verify()}>Check request</Button>
-        </Group>
-      )}
-    </>
   );
 }

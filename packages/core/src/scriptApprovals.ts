@@ -16,7 +16,11 @@ export const scriptApprovalSettingsSchema = z
   .object({ mode: scriptApprovalModeSchema })
   .strict();
 export const scriptApprovalTargetSchema = z
-  .object({ runId: z.string().min(1), executionId: z.string().min(1) })
+  .object({
+    runId: z.string().min(1),
+    executionId: z.string().min(1),
+    expectedHash: z.string().min(1).optional(),
+  })
   .strict();
 
 export type ScriptContent = {

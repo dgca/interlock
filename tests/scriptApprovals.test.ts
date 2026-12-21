@@ -505,6 +505,19 @@ it('advances multi-hook entry holds and keeps approved workspace hook requests r
     });
   });
 
+  if (firstDetail.kind !== 'scriptApproval')
+    throw new Error('Expected hook approval');
+  await expect(
+    person.scripts.approve({
+      runId: run.id,
+      executionId: held.id,
+      expectedHash: firstDetail.script.hash,
+    }),
+  ).rejects.toThrow('approval request changed');
+  expect(await person.requests.get(firstRequest.target)).toMatchObject({
+    state: 'open',
+    script: { command: 'echo cleanup' },
+  });
   // Approving the second hook releases the entry step and leaves the request readable as accepted.
   await person.scripts.approve({ runId: run.id, executionId: held.id });
   await vi.waitFor(() => {

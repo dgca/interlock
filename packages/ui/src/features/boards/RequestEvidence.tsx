@@ -4,7 +4,6 @@ import {
   FileCode,
   FileText,
   GitBranch,
-  ShieldCheck,
   Terminal,
 } from 'lucide-react';
 import {
@@ -17,6 +16,7 @@ import {
 import type { Json } from '@interlock/core';
 import type { api } from '../../lib/api';
 import classes from './Boards.module.css';
+import { RequestRules } from './RequestRules';
 import { MarkdownContent } from './MarkdownContent';
 
 type Detail = Awaited<ReturnType<typeof api.requests.get.query>>;
@@ -64,11 +64,21 @@ export function decision(detail: Detail) {
       (choice) => choice.value === (detail.value as { choice: Json }).choice,
     )?.label;
     if (label === 'Approve') return 'Approved';
-    if (label === 'Request changes') return 'Changes requested';
+    if (label === 'Approve the plan') return 'Plan approved';
+    if (label === 'Stop this change') return 'Stop requested';
+    if (
+      label === 'Request changes' ||
+      label === 'Answer questions or request changes'
+    )
+      return 'Changes requested';
     return label ? `Answer accepted: ${label}` : 'Answer accepted';
   }
   if (detail.kind === 'permission')
-    return detail.request.answer?.allow ? 'Allowed once' : 'Denied';
+    return detail.request.answer?.allow
+      ? detail.request.commandLength
+        ? 'Command allowed once'
+        : 'Allowed once'
+      : 'Denied';
   if (detail.kind === 'model') return 'Replacement model recorded';
   if (detail.kind === 'recovery')
     return detail.recoveryKind === 'auth'
@@ -85,20 +95,6 @@ export function RequestEvidence({ detail }: { detail: Detail }) {
     if (policy) {
       return (
         <Stack gap="sm">
-          <section className={classes.evidence}>
-            <Group gap="xs" className={classes.evidenceHeader}>
-              <ShieldCheck size={16} aria-hidden="true" />
-              <h3>Allowed actions</h3>
-              <Badge color="gray" variant="light">
-                Permission policy
-              </Badge>
-            </Group>
-            <ul className={classes.policyList}>
-              {policy.rules.map((rule, index) => (
-                <li key={index}>{rule}</li>
-              ))}
-            </ul>
-          </section>
           <section className={classes.evidence}>
             <Group gap="xs" className={classes.evidenceHeader}>
               <GitBranch size={16} aria-hidden="true" />
@@ -154,6 +150,7 @@ export function RequestEvidence({ detail }: { detail: Detail }) {
               </Stack>
             </section>
           )}
+          <RequestRules rules={policy.rules} />
         </Stack>
       );
     }
@@ -225,6 +222,43 @@ export function RequestEvidence({ detail }: { detail: Detail }) {
       >
         <MarkdownContent>{detail.evidence.content}</MarkdownContent>
       </div>
+    </section>
+  );
+}
+
+/** A saved decision can come from a different client. Show it before acceptance. */
+export function SubmittedAnswer({
+  detail,
+}: {
+  detail: Extract<Detail, { kind: 'human' }>;
+}) {
+  const { value, answer } = detail;
+  if (value === undefined) return null;
+  const selection =
+    value && typeof value === 'object' && 'choice' in value ? value : undefined;
+  const label =
+    selection && answer.kind === 'choice'
+      ? answer.choices.find((choice) => choice.value === selection.choice)
+          ?.label
+      : undefined;
+  const content =
+    typeof value === 'string'
+      ? value
+      : label && selection
+        ? [
+            label,
+            typeof selection.comment === 'string' ? selection.comment : '',
+          ]
+            .filter(Boolean)
+            .join('\n\n')
+        : JSON.stringify(value, null, 2);
+  return (
+    <section className={classes.evidence}>
+      <h3 className={classes.evidenceHeader}>
+        {detail.state === 'saved' ? 'Saved answer' : 'Submitted answer'}
+        {detail.source === 'mcp' && ' · MCP'}
+      </h3>
+      <p className={classes.reviewText}>{content}</p>
     </section>
   );
 }
