@@ -5,14 +5,18 @@ import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router';
 import { UiTestProvider as DesignSystemProvider } from './uiTestProvider';
 import { TRPCClientError } from '@interlock/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { triggerRevisionConflict } from '@interlock/core';
 import {
-  blankDefinition,
-  scheduleConfigSchema,
-  eventConfigSchema,
-  triggerRevisionConflict,
-  SCHEDULE_LAG_THRESHOLD_MS,
-  type Workflow,
-} from '@interlock/core';
+  definition,
+  workflow,
+  trigger,
+  inspection,
+  fullAccess,
+  button,
+  field,
+  eventPreview,
+  cleanupEvent,
+} from './fixtures/automationUi';
 import { Automations } from '../packages/ui/src/features/automations/Automations';
 import {
   refreshQueries,
@@ -24,6 +28,8 @@ const rpc = vi.hoisted(() => ({
   inspect: vi.fn(),
   preview: vi.fn(),
   manage: vi.fn(),
+  access: vi.fn(),
+  approve: vi.fn(),
   versions: vi.fn(),
   catalog: vi.fn(),
   workflow: vi.fn(),
@@ -33,6 +39,8 @@ vi.mock('../packages/ui/src/lib/api', async () => {
   return {
     api: mockRpcClient({
       triggers: {
+        access: { query: rpc.access },
+        approveAndEnable: { mutate: rpc.approve },
         list: { query: rpc.list },
         inspect: { query: rpc.inspect },
         preview: { query: rpc.preview },
@@ -46,64 +54,6 @@ vi.mock('../packages/ui/src/lib/api', async () => {
     }),
     errorMessage: (e: Error) => e.message,
   };
-});
-const definition = {
-  ...blankDefinition(),
-  inputSchema: {
-    type: 'object',
-    properties: {
-      repository: {
-        type: 'string',
-        title: 'Repository',
-        default: 'dgca/interlock',
-      },
-      attempts: { type: 'integer', title: 'Attempts', default: 2 },
-      options: { type: 'object', default: {} },
-    },
-    required: ['repository', 'attempts'],
-  },
-};
-const workflow: Workflow = {
-  id: 'w',
-  name: 'Repository review',
-  description: '',
-  draft: definition,
-  draftRevision: 1,
-  latestVersion: 1,
-  archived: false,
-  ownerWorkflowId: null,
-  createdAt: '2026-11-08T12:00:00Z',
-  updatedAt: '2026-11-08T12:00:00Z',
-};
-const trigger = () => ({
-  ...scheduleConfigSchema.parse({
-    name: 'Daily review',
-    timing: { type: 'interval', intervalMs: 300000 },
-    input: { repository: 'dgca/interlock', attempts: 2, options: {} },
-  }),
-  id: 't',
-  workflowId: 'w',
-  revision: 4,
-  enabled: false,
-  anchorAt: workflow.createdAt,
-  nextFireAt: '2026-11-09T12:00:00Z',
-  createdAt: workflow.createdAt,
-  updatedAt: workflow.createdAt,
-  consecutiveFailures: 0,
-  lagMs: 0,
-  lagThresholdMs: SCHEDULE_LAG_THRESHOLD_MS,
-  excessiveLag: false,
-  workflowName: workflow.name,
-  canEnable: true,
-  holds: [],
-  holdCount: 0,
-  publishedVersion: 1,
-});
-const inspection = (t = trigger()) => ({
-  trigger: t,
-  upcoming: [],
-  fires: { items: [], total: 0, nextOffset: null },
-  deliveries: { items: [], total: 0, nextOffset: null },
 });
 let root: Root, container: HTMLDivElement;
 let queryClient: ReturnType<typeof useQueryClient>;
@@ -140,6 +90,7 @@ beforeEach(() => {
   rpc.preview.mockResolvedValue({ upcoming: [] });
   rpc.inspect.mockResolvedValue(inspection());
   rpc.manage.mockResolvedValue({ applied: true, trigger: trigger() });
+  rpc.access.mockResolvedValue({ required: false });
   rpc.list.mockResolvedValue({
     items: [{ ...trigger(), lastActivity: null, actionType: 'workflow' }],
     total: 1,
@@ -184,20 +135,6 @@ async function render(path = '/automations/new?type=schedule&workflow=w') {
       ),
     ),
   );
-}
-function button(label: string) {
-  const b = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-    (b) => b.textContent?.trim() === label,
-  );
-  expect(b, label).toBeTruthy();
-  return b!;
-}
-function field(label: string) {
-  const l = [...document.querySelectorAll<HTMLLabelElement>('label')].find(
-    (l) => l.textContent?.replace(/\s*\*$/, '').trim() === label,
-  );
-  expect(l, label).toBeTruthy();
-  return document.getElementById(l!.htmlFor) as HTMLInputElement;
 }
 async function fill(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   await act(async () => {
@@ -708,18 +645,7 @@ it('creates an event handler with a watched source distinct from the target', as
   );
 });
 it('clears an incompatible Exit filter when switching to a library event source', async () => {
-  const event = {
-    ...trigger(),
-    ...eventConfigSchema.parse({
-      kind: 'event',
-      name: 'Cleanup',
-      events: ['completed'],
-      scope: { type: 'workflow', workflowId: 'w' },
-      exitNodeId: 'exit',
-      waitForQuiescence: true,
-    }),
-  };
-  rpc.inspect.mockResolvedValue(inspection(event as any));
+  rpc.inspect.mockResolvedValue(inspection(cleanupEvent as any));
   await render('/automations/t/edit');
   await act(async () => field('Watch runs from').click());
   await act(async () =>
@@ -1107,4 +1033,74 @@ it('does not replace a newer cached revision with an older mutation acknowledgme
       trpc.triggers.inspect.queryKey({ id: 't', offset: 0, limit: 20 }),
     ),
   ).toMatchObject({ trigger: { revision: 6, enabled: false } });
+});
+
+async function clickReview(control: HTMLElement) {
+  await act(async () => {
+    control.click();
+    await Promise.resolve();
+  });
+}
+
+it('creates an automation disabled and opens a separate access review before enabling', async () => {
+  rpc.access.mockResolvedValue(fullAccess);
+  await render();
+  await fill(field('Name'), 'Daily review');
+  await clickReview(field('Enable when created'));
+  await submit();
+  expect(rpc.manage).toHaveBeenCalledWith(
+    expect.objectContaining({ action: 'create', enabled: false }),
+  );
+  expect(button('Approve and enable').disabled).toBe(true);
+  expect(document.activeElement?.textContent).toBe(
+    'Review access before enabling',
+  );
+  expect(document.body.textContent).toContain('outside the worktree');
+  await clickReview(button('Keep disabled'));
+  expect(field('Enabled').checked).toBe(false);
+  expect(rpc.approve).not.toHaveBeenCalled();
+});
+it('pins resume to the reviewed revision and access, and blocks stale retries', async () => {
+  rpc.inspect.mockResolvedValue({
+    ...inspection(),
+    trigger: {
+      ...trigger(),
+      enabled: true,
+      autoPaused: { at: workflow.createdAt, reason: 'Access changed' },
+    },
+  });
+  rpc.access.mockResolvedValue(fullAccess);
+  rpc.approve.mockRejectedValue(new Error('Access changed'));
+  await render('/automations/t');
+  await clickReview(button('Resume automation'));
+  expect(rpc.access).toHaveBeenCalledWith({
+    workflowId: 'w',
+    triggerId: 't',
+    expectedRevision: 4,
+  });
+  expect(document.body.textContent).toContain('dgca/interlock');
+  expect(button('Approve and resume').disabled).toBe(true);
+  await clickReview(
+    field('I trust this workflow to run unattended with Full access.'),
+  );
+  await clickReview(button('Approve and resume'));
+  expect(rpc.approve).toHaveBeenCalledWith({
+    id: 't',
+    expectedRevision: 4,
+    expectedFingerprint: fullAccess.fingerprint,
+  });
+  expect(rpc.manage).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain('Access changed');
+  expect(button('Approve and resume').disabled).toBe(true);
+});
+
+it('reviews the authoritative event source and filters from the preview', async () => {
+  rpc.access.mockResolvedValue(eventPreview);
+  await render('/automations/t');
+  await clickReview(field('Enabled'));
+  expect(document.body.textContent).toContain(
+    'source and its owned child workflows',
+  );
+  expect(document.body.textContent).toContain('Exit node published');
+  expect(rpc.manage).not.toHaveBeenCalled();
 });

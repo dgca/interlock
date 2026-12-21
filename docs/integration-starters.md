@@ -24,7 +24,7 @@ Use a fine-grained GitHub token limited to the repository, with **Issues: Read a
 4. Open **Automations → New automation → Schedule**. Choose **GitHub issue intake**, an interval of 5 minutes, and enter `owner`, `repo`, `label`, `pickedUpLabel` and `targetWorkflowId` (plus optional `targetBudget` to install a [run budget](run-budgets.md) on every started target run). Turn on **Mark runs as routine** so completed polls stay hidden from the main **Runs** view by default (failed polls still appear). Keep the overlap policy on **skip**.
 5. Turn on **Enable when created**, or create it and use the **Enabled** switch later.
 
-From the CLI, create the schedule disabled and enable it with the revision that `create` returns:
+From the CLI, create the schedule disabled. Enable it with the returned revision if no [access review](automations.md#review-access-before-enabling) is required. Otherwise, enable it in Automations.
 
 ```sh
 interlock triggers manage '{"action":"create","workflowId":"INTAKE_WORKFLOW_ID","config":{"name":"Issue intake","routine":true,"timing":{"type":"interval","intervalMs":300000},"input":{"owner":"OWNER","repo":"REPO","label":"interlock","pickedUpLabel":"interlock-started","targetWorkflowId":"TARGET_WORKFLOW_ID"},"overlapPolicy":"skip","missedFirePolicy":"skip","pauseAfterConsecutiveFailures":5}}'

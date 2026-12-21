@@ -16,3 +16,9 @@ Manage both kinds in **Automations**. New automations can be saved disabled or e
 To start runs from GitHub issues, begin with the [GitHub issue intake starter](https://github.com/dgca/interlock/blob/main/docs/integration-starters.md).
 
 Build and test the target [workflow](build-workflow.md) before enabling recurring starts. If an automation pauses or work waits, inspect its warning and the run's [waiting reason](troubleshooting.md).
+
+## Review access before enabling
+
+When a workflow or one of its children uses Full access, a permission policy or workspace hooks, Interlock saves the automation disabled until you approve. Check the inputs, agent permissions and hooks, then select the trust checkbox and choose **Approve and enable**. Full access lets an agent run commands outside the worktree with your user privileges.
+
+Interlock checks access before each new start. Existing automations that need review pause before starting more work. Open **Automations → Needs attention**, choose **Resume automation** and review the changes. Queued and running work continues. See [automation access and approval scope](https://github.com/dgca/interlock/blob/main/docs/automations.md#review-access-before-enabling).

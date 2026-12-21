@@ -27,7 +27,6 @@ import {
   scheduleInput,
   triggerConfig,
   triggerRevisionConflict,
-  type Json,
   type WorkflowVersion,
   type WorkflowCatalogEntry,
 } from '@interlock/core';
@@ -51,56 +50,7 @@ import {
 } from './model';
 import classes from './Automations.module.css';
 
-function literalInputSchema(schema: Record<string, unknown>, paths: string[]) {
-  const result = structuredClone(schema);
-  for (const path of paths) {
-    let current = result;
-    const parts = path.split('.');
-    for (const [index, key] of parts.entries()) {
-      const properties = current.properties as
-        Record<string, unknown> | undefined;
-      if (!properties || !Object.hasOwn(properties, key)) break;
-      if (index === parts.length - 1) {
-        properties[key] = {};
-        break;
-      }
-      const child = properties[key];
-      if (!child || typeof child !== 'object' || Array.isArray(child)) break;
-      current = child as Record<string, unknown>;
-    }
-  }
-  return result;
-}
-
-function defaultInput(schema: Record<string, unknown>): Json {
-  if (schema.default !== undefined) return schema.default as Json;
-  if (schema.type === 'object') {
-    const properties = (schema.properties ?? {}) as Record<
-      string,
-      Record<string, unknown>
-    >;
-    return Object.fromEntries(
-      Object.entries(properties).flatMap(([key, property]) =>
-        property.default !== undefined ||
-        (schema.required as string[] | undefined)?.includes(key)
-          ? [[key, defaultInput(property)]]
-          : [],
-      ),
-    );
-  }
-  if (Array.isArray(schema.enum) && schema.enum.length)
-    return schema.enum[0] as Json;
-  return schema.type === 'string'
-    ? ''
-    : schema.type === 'number' || schema.type === 'integer'
-      ? 0
-      : schema.type === 'boolean'
-        ? false
-        : schema.type === 'array'
-          ? []
-          : null;
-}
-
+import { literalInputSchema, defaultInput } from './automationInputs';
 function defaultTimingDrafts() {
   return {
     interval: { type: 'interval' as const, intervalMs: 300000 },
@@ -139,6 +89,7 @@ export function AutomationEditor({
     id ? '' : (search.get('workflow') ?? ''),
   );
   const [enableOnCreate, setEnableOnCreate] = useState(false);
+  const [reviewAfterEdit, setReviewAfterEdit] = useState(false);
   const [revision, setRevision] = useState<number>();
   const [baseline, setBaseline] = useState('');
   const [loading, setLoading] = useState(!!id);
@@ -243,6 +194,7 @@ export function AutomationEditor({
           setConfig(next);
           setWorkflowId(trigger.workflowId);
           setRevision(trigger.revision);
+          setReviewAfterEdit(trigger.enabled && !!trigger.accessFingerprint);
           setInputValid(true);
           setInputPresentation(undefined);
           setIssues({});
@@ -446,6 +398,16 @@ export function AutomationEditor({
       return;
     }
     if (!beginSave()) return;
+    let reviewOnCreate = false;
+    if (!id && enableOnCreate) {
+      try {
+        reviewOnCreate = (await api.triggers.access.query({ workflowId }))
+          .required;
+      } catch (error) {
+        if (finishSave(false)) setError(errorMessage(error));
+        return;
+      }
+    }
     try {
       const result = await api.triggers.manage.mutate(
         id
@@ -459,7 +421,7 @@ export function AutomationEditor({
               action: 'create',
               workflowId,
               config: parsed.data,
-              enabled: enableOnCreate,
+              enabled: enableOnCreate && !reviewOnCreate,
             },
       );
       if (!result.trigger)
@@ -482,7 +444,13 @@ export function AutomationEditor({
       if (finishSave(true))
         void navigate(itemHref(saved.id, search), {
           replace: !id,
-          state: { savedAutomation: { id: saved.id, name: saved.name } },
+          state: {
+            savedAutomation: {
+              id: saved.id,
+              name: saved.name,
+              reviewRevision: reviewOnCreate ? saved.revision : undefined,
+            },
+          },
         });
     } catch (error) {
       if (!finishSave(false)) return;
@@ -599,6 +567,12 @@ export function AutomationEditor({
                 disabled={busy}
                 style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
               >
+                {reviewAfterEdit && dirty && (
+                  <Alert color="yellow" mb="md">
+                    Saving changes pauses this automation. Review access to
+                    resume it.
+                  </Alert>
+                )}
                 <TextInput
                   label="Name"
                   required
@@ -956,6 +930,11 @@ export function AutomationEditor({
                   <div className={classes.activation}>
                     <Checkbox
                       label="Enable when created"
+                      description={
+                        enableOnCreate
+                          ? 'If access needs review, the automation stays disabled until you approve.'
+                          : undefined
+                      }
                       checked={enableOnCreate}
                       onChange={(event) =>
                         setEnableOnCreate(event.currentTarget.checked)

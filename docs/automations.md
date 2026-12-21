@@ -9,10 +9,10 @@ Open **Automations** in the sidebar to see triggers across workflows. Search by 
 3. Name the automation and set its timing or source events.
 4. Choose the workflow to start.
 5. For schedules, enter workflow inputs using the selected workflow's contract.
-6. Leave **Enable when created** off to save disabled, or turn it on to create enabled.
+6. Leave **Enable when created** off to save disabled. Turn it on to enable immediately when no access review is needed. If a review is required, Interlock saves the automation disabled and opens the review.
 7. Choose **Create**.
 
-Creation opens the saved automation. There is no separate review step. Enablement requires a published, unarchived target workflow. Failed immediate enablement creates no automation and keeps your form values.
+Creation opens the saved automation. Enablement requires a published, unarchived target workflow. Failed immediate enablement creates no automation and keeps your form values.
 
 If Interlock cannot confirm creation, check **Automations** for the saved automation before starting another draft.
 
@@ -23,6 +23,20 @@ Schedule inputs use exact contract property keys even when the form displays a f
 Interlock events watch one workflow, optionally its owned children, or any workflow. Choose completed, failed, cancelled, needs-attention, or stalled transitions. Terminal events can wait until source work has stopped. The target receives a compact event object rather than manually entered schedule inputs. See [event input](events.md#event-input-and-causal-chains) for fields and exclusions.
 
 Set **Run title** to give each run started by the automation a title in Boards and Runs. The shared API and MCP trigger config use `runTitle`.
+
+## Review access before enabling
+
+A schedule or event handler needs review when its published workflow or a pinned child can use Full access, a permission policy or workspace hooks. This includes inherited permissions and eligible fallback harnesses. A Full access agent can run commands with your user privileges outside the worktree. Check which inputs and event sources you trust before opting in.
+
+1. Open the saved automation and turn on **Enabled**, or choose **Resume automation** for a paused trigger.
+2. Check each workflow version, agent permission, command rule and workspace hook. Pending policy and hook approvals also apply to other runs of the same workflow with the same content. Ordinary Scripts and polling checks retain their own approval checks.
+3. Select the trust checkbox and choose **Approve and enable** or **Approve and resume**. Leaving the review without approving keeps the trigger disabled or paused. If the configuration changes while you review it, reopen the review.
+
+Existing automations without a required approval pause before their next unattended start. Editing an approved automation or changing its published target or effective access can also pause future starts. Open **Automations → Needs attention** to review it again. Resuming keeps named holds in place. A missed schedule using `run_once` can fire immediately.
+
+Review applies at admission. It does not stop or change already queued or running work. Managed steps in those runs can still pick up current harness settings when they start. Live variable values, unpinned prompt text and future event data are outside the access snapshot.
+
+For a trigger that requires review, create it disabled through the CLI or MCP and have a person enable it in the UI. With access tokens, approval requires admin scope. Neither an agent nor an ordinary enable request can grant this approval.
 
 ## Inspect and change
 

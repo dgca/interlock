@@ -248,6 +248,8 @@ export const scheduleMutationSchema = z.discriminatedUnion('action', [
 export type ScheduleRead = z.input<typeof scheduleReadSchema>;
 export type ScheduleMutation = z.input<typeof scheduleMutationSchema>;
 export interface TriggerState {
+  /** Local approval for the exact automation and effective workflow access. */
+  accessFingerprint?: string;
   id: string;
   workflowId: string;
   revision: number;

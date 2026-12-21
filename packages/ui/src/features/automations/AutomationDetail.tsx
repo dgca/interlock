@@ -33,11 +33,19 @@ import {
   type Inspection,
 } from './model';
 import classes from './Automations.module.css';
+import {
+  AutomationAccessReview,
+  type AccessReview,
+} from './AutomationAccessReview';
 
 export function AutomationDetail({ id }: { id: string }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const saved = location.state?.savedAutomation;
+  const saved = (
+    location.state as {
+      savedAutomation?: { id: string; name: string; reviewRevision?: number };
+    } | null
+  )?.savedAutomation;
   const acknowledgedName: string | undefined =
     saved?.id === id ? saved.name : undefined;
   const [search] = useSearchParams();
@@ -61,6 +69,16 @@ export function AutomationDetail({ id }: { id: string }) {
   const enabledTrigger = useRef<HTMLInputElement>(null);
   const resumeTrigger = useRef<HTMLButtonElement>(null);
   const returnFocusAfterResume = useRef(false);
+  const [review, setReview] = useState<AccessReview>();
+  const requestedRevision = saved?.id === id ? saved.reviewRevision : undefined;
+  const openedReview = useRef(false);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!review && returnFocus.current && !busy) {
+      returnFocus.current = false;
+      (resumeTrigger.current ?? enabledTrigger.current)?.focus();
+    }
+  }, [review, busy]);
   useEffect(() => {
     if (!data) return;
     const history =
@@ -79,7 +97,9 @@ export function AutomationDetail({ id }: { id: string }) {
         enabledTrigger.current?.focus();
     }
   }, [trigger?.autoPaused]);
-  const perform = async (action: 'enable' | 'disable' | 'delete') => {
+  const perform = async (
+    action: 'enable' | 'disable' | 'delete' | 'review',
+  ) => {
     if (!trigger || inFlight.current) return;
     const resumingWithFocus =
       action === 'enable' && document.activeElement === resumeTrigger.current;
@@ -88,11 +108,31 @@ export function AutomationDetail({ id }: { id: string }) {
     setActionError('');
     setNotice('');
     try {
-      const result = await api.triggers.manage.mutate({
-        action,
-        id,
-        expectedRevision: trigger.revision,
-      });
+      if (action === 'review' || (action === 'enable' && !review)) {
+        const access = await api.triggers.access.query({
+          triggerId: trigger.id,
+          expectedRevision: trigger.revision,
+          workflowId: trigger.workflowId,
+        });
+        if (access.required) {
+          setReview({ trigger: access.trigger ?? trigger, access });
+          return;
+        }
+        // Arriving after creation is never an authorization to enable.
+        if (action === 'review') return;
+      }
+      const result =
+        action === 'enable' && review
+          ? await api.triggers.approveAndEnable.mutate({
+              id,
+              expectedRevision: review.trigger.revision,
+              expectedFingerprint: review.access.fingerprint,
+            })
+          : await api.triggers.manage.mutate({
+              action,
+              id,
+              expectedRevision: trigger.revision,
+            });
       setConfirmation(undefined);
       if (!result.trigger) {
         queryClient.removeQueries({
@@ -120,6 +160,10 @@ export function AutomationDetail({ id }: { id: string }) {
               } as Inspection)
             : previous,
       );
+      if (review) {
+        returnFocus.current = true;
+        setReview(undefined);
+      }
       setNotice(
         action === 'enable'
           ? ''
@@ -135,6 +179,42 @@ export function AutomationDetail({ id }: { id: string }) {
       setBusy(false);
     }
   };
+  useEffect(() => {
+    if (
+      !trigger ||
+      requestedRevision === undefined ||
+      openedReview.current ||
+      error
+    )
+      return;
+    openedReview.current = true;
+    if (
+      !trigger.enabled &&
+      trigger.revision === requestedRevision &&
+      trigger.canEnable
+    )
+      void perform('review');
+  }, [trigger, requestedRevision, error]);
+  if (review)
+    return (
+      <AutomationAccessReview
+        review={review}
+        busy={busy}
+        stale={
+          !!error ||
+          trigger?.revision !== review.trigger.revision ||
+          !trigger.canEnable
+        }
+        error={actionError || error}
+        onDismiss={() => {
+          returnFocus.current = true;
+          setReview(undefined);
+          setActionError('');
+          void inspection.refetch();
+        }}
+        onApprove={() => void perform('enable')}
+      />
+    );
   const detailHref = (nextView: string, nextOffset = 0) => {
     const next = new URLSearchParams(search);
     if (nextView === 'settings') next.set('view', nextView);

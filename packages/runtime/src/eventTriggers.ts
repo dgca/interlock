@@ -8,6 +8,7 @@ import {
   type RunEvent,
   type Workflow,
 } from '@interlock/core';
+import type { AutomationTrust } from './automationTrust.js';
 import type { Store } from '@interlock/storage';
 import { fingerprint } from './versionIdentity.js';
 import type { sourceQuiescence } from './quiescence.js';
@@ -24,6 +25,7 @@ export class EventTriggers {
       eventId: string,
       chain: string[],
     ) => Run,
+    private trust: AutomationTrust,
     private quiescence: (runId: string) => ReturnType<typeof sourceQuiescence>,
   ) {}
   validate(config: EventConfig) {
@@ -215,7 +217,8 @@ export class EventTriggers {
         delivery.settled = true;
       } else if (
         trigger.autoPaused ||
-        this.store.pauseHolds(trigger.workflowId).length
+        this.store.pauseHolds(trigger.workflowId).length ||
+        this.trust.pauseIfChanged(trigger)
       ) {
         delivery.outcome = 'pending_pause';
         delivery.reason = trigger.autoPaused
@@ -289,13 +292,16 @@ export class EventTriggers {
       this.store.trimEventDeliveries(trigger.id);
     }
   }
-  disable(triggerId: string) {
+  suppressPending(
+    triggerId: string,
+    reason: 'trigger_disabled' | 'event_selection_changed',
+  ) {
     for (const delivery of this.store.pendingEventDeliveries()) {
       if (delivery.triggerId !== triggerId || delivery.runId) continue;
       this.store.put('eventDeliveries', {
         ...delivery,
         outcome: 'suppressed',
-        reason: 'trigger_disabled',
+        reason,
         settled: true,
         payload: undefined,
         triggerChain: undefined,
