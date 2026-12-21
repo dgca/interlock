@@ -200,52 +200,32 @@ afterEach(async () => {
   container.remove();
   vi.unstubAllGlobals();
 });
-it('refreshes models for the draft harness paths without submitting or replacing its selected model', async () => {
-  rpc.profiles.mockResolvedValue([harnessProfile()]);
-  await act(async () => root.render(h(DesignSystemProvider, {}, h(Harnesses))));
-  await act(async () => button('Edit defaults').click());
-  const trigger = container.querySelector<HTMLButtonElement>(
-    'button[aria-haspopup="listbox"]',
-  )!;
-  let rejectRefresh!: (error: Error) => void;
-  rpc.models.mockReturnValueOnce(
-    new Promise((_resolve, reject) => {
-      rejectRefresh = reject;
-    }),
-  );
+it('keeps the saved model visible across a failed discovery refresh', async () => {
+  rpc.profiles.mockResolvedValue([{ ...harnessProfile(), enabled: true }]);
+  rpc.models.mockResolvedValue({
+    status: 'ready',
+    models: [],
+    truncated: false,
+  });
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Refresh models"]')!
-      .click(),
+    root.render(h(DesignSystemProvider, { env: 'test' }, h(Harnesses))),
   );
+  const trigger = container.querySelector<HTMLButtonElement>(
+    '[aria-label^="Model for Codex"]',
+  )!;
+  await act(async () => trigger.click());
+  rpc.models.mockRejectedValueOnce(new Error('Discovery unavailable'));
+  await act(async () => button('Refresh').click());
   expect(rpc.models).toHaveBeenLastCalledWith({
     profileId: 'codex',
     paths: { command: '/installed/codex', cwd: '/project' },
     refresh: true,
   });
-  expect(
-    container.querySelector<HTMLButtonElement>('[aria-label="Refresh models"]')!
-      .disabled,
-  ).toBe(true);
+  expect(document.body.textContent).toContain('Discovery unavailable');
   expect(trigger.textContent).toContain('custom-model');
-  expect(rpc.manage).not.toHaveBeenCalled();
-  await act(async () => rejectRefresh(new Error('Discovery unavailable')));
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    'Discovery unavailable',
-  );
-  expect(
-    container.querySelector<HTMLButtonElement>('[aria-label="Refresh models"]')!
-      .disabled,
-  ).toBe(false);
+  await act(async () => button('Refresh').click());
+  expect(document.body.textContent).not.toContain('Discovery unavailable');
   expect(trigger.textContent).toContain('custom-model');
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Refresh models"]')!
-      .click(),
-  );
-  expect(container.querySelector('[role="alert"]')).toBeNull();
-  expect(trigger.textContent).toContain('custom-model');
-  expect(button('Save defaults').disabled).toBe(true);
   expect(rpc.manage).not.toHaveBeenCalled();
 });
 const harnessProfile = () => ({
@@ -274,8 +254,9 @@ function setInput(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 function button(text: string) {
-  return [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-    (b) => b.textContent?.trim() === text,
+  return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    (b) =>
+      b.textContent?.trim() === text || b.getAttribute('aria-label') === text,
   )!;
 }
 function setLimitMode(value: string) {
@@ -354,31 +335,31 @@ it('shows setup guidance for missing Pi and links directly to the custom integra
       detection: { status: 'missing', message: 'pi not found' },
     },
   ]);
-  await act(async () => root.render(h(DesignSystemProvider, {}, h(Harnesses))));
+  await act(async () =>
+    root.render(h(DesignSystemProvider, { env: 'test' }, h(Harnesses))),
+  );
   expect(container.querySelector('a[href="https://pi.dev/"]')).not.toBeNull();
   expect(container.querySelector('[aria-label="Enable Pi"]')).toBeNull();
   expect(
-    container.querySelector('a[href="/settings/ai/integrations/-/new"]')
-      ?.textContent,
-  ).toContain('Add integration');
+    container
+      .querySelector('a[href="/settings/ai/integrations/-/new"]')
+      ?.getAttribute('aria-label'),
+  ).toBe('Add integration');
   expect(rpc.manage).not.toHaveBeenCalled();
 });
-function discardHarnessChanges() {
-  const dialog = document.querySelector('[role="dialog"]')!;
-  const discard = [...dialog.querySelectorAll('button')].find(
-    (item) => item.textContent === 'Discard changes',
+function workingDirectory() {
+  return document.querySelector<HTMLInputElement>(
+    'input[placeholder="Use Interlock’s working directory"]',
   )!;
-  discard.click();
 }
-
 it('preserves open configuration edits across refresh and reloads only on explicit recovery', async () => {
   const original = harnessProfile();
   rpc.profiles.mockResolvedValue([original]);
-  await act(async () => root.render(h(DesignSystemProvider, {}, h(Harnesses))));
-  await act(async () => button('Edit defaults').click());
-  const input = container.querySelector<HTMLInputElement>(
-    'input[placeholder="Use Interlock’s working directory"]',
-  )!;
+  await act(async () =>
+    root.render(h(DesignSystemProvider, { env: 'test' }, h(Harnesses))),
+  );
+  await act(async () => button('Advanced settings for Codex').click());
+  const input = workingDirectory();
   await act(async () => setInput(input, '/unsaved'));
   expect(container.querySelector('#execution-settings')).toBeNull();
   expect(container.querySelector('a[href*="tab=execution"]')?.textContent).toBe(
@@ -394,14 +375,12 @@ it('preserves open configuration edits across refresh and reloads only on explic
   });
   await act(async () => button('Check installations').click());
   expect(input.value).toBe('/unsaved');
-  await act(async () => button('Save defaults').click());
-  expect(container.textContent).toContain('Harness configuration changed');
+  await act(async () => button('Save').click());
+  expect(document.body.textContent).toContain('Harness configuration changed');
   expect(input.value).toBe('/unsaved');
-  await act(async () => button('Reload defaults').click());
-  expect(input.value).toBe('/unsaved');
-  await act(async () => discardHarnessChanges());
-  expect(input.value).toBe('/updated');
-  expect(button('Save defaults').disabled).toBe(true);
+  await act(async () => button('Load latest').click());
+  expect(workingDirectory().value).toBe('/updated');
+  expect(button('Save').disabled).toBe(true);
 });
 
 it('opens the requested AI task and maps legacy execution anchors before rendering', async () => {
@@ -485,11 +464,11 @@ it('clears dirty policy state when leaving its task and restores the saved polic
 it('locks a pending save and preserves model, paths, capabilities and permissions', async () => {
   const original = harnessProfile();
   rpc.profiles.mockResolvedValue([original]);
-  await act(async () => root.render(h(DesignSystemProvider, {}, h(Harnesses))));
-  await act(async () => button('Edit defaults').click());
-  const input = container.querySelector<HTMLInputElement>(
-    'input[placeholder="Use Interlock’s working directory"]',
-  )!;
+  await act(async () =>
+    root.render(h(DesignSystemProvider, { env: 'test' }, h(Harnesses))),
+  );
+  await act(async () => button('Advanced settings for Codex').click());
+  const input = workingDirectory();
   await act(async () => setInput(input, '/renamed'));
   let resolve!: (profile: unknown) => void;
   rpc.manage.mockReturnValue(
@@ -497,18 +476,10 @@ it('locks a pending save and preserves model, paths, capabilities and permission
       resolve = r;
     }),
   );
-  await act(async () => button('Save defaults').click());
+  await act(async () => button('Save').click());
   expect(input.disabled).toBe(true);
-  expect(button('Close defaults').disabled).toBe(true);
-  expect(
-    container.querySelector<HTMLButtonElement>('[aria-label="Refresh models"]')!
-      .disabled,
-  ).toBe(true);
-  expect(
-    container.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="listbox"]',
-    )!.disabled,
-  ).toBe(true);
+  expect(button('Advanced settings for Codex').disabled).toBe(true);
+  expect(button('Save').disabled).toBe(true);
   expect(rpc.manage).toHaveBeenCalledWith({
     action: 'save',
     profile: {
@@ -529,36 +500,29 @@ it('locks a pending save and preserves model, paths, capabilities and permission
   const saved = { ...profile, cwd: '/renamed', revision: 1 };
   rpc.profiles.mockResolvedValue([{ ...saved, detection }]);
   await act(async () => resolve(saved));
-  expect(button('Edit defaults')).toBeDefined();
-  await act(async () => button('Edit defaults').click());
-  await act(async () =>
-    setInput(
-      container.querySelector<HTMLInputElement>(
-        'input[placeholder="Use Interlock’s working directory"]',
-      )!,
-      '/discard',
-    ),
-  );
-  await act(async () => button('Close defaults').click());
-  await act(async () => discardHarnessChanges());
-  expect(document.activeElement).toBe(button('Edit defaults'));
-  await act(async () => button('Edit defaults').click());
+  expect(button('Advanced settings for Codex')).toBeDefined();
+  await act(async () => button('Advanced settings for Codex').click());
+  await act(async () => setInput(workingDirectory(), '/discard'));
+  await act(async () => button('Advanced settings for Codex').click());
   expect(
-    container.querySelector<HTMLInputElement>(
-      'input[placeholder="Use Interlock’s working directory"]',
-    )!.value,
-  ).toBe('/renamed');
+    document.querySelector('form[aria-label="Advanced settings for Codex"]'),
+  ).toBeNull();
+  expect(document.activeElement).toBe(button('Advanced settings for Codex'));
+  await act(async () => button('Advanced settings for Codex').click());
+  expect(workingDirectory().value).toBe('/renamed');
 });
 it('offers recovery instead of an endless loading skeleton after a failed harness lookup', async () => {
   rpc.profiles.mockRejectedValueOnce(new Error('Harness lookup failed'));
-  await act(async () => root.render(h(DesignSystemProvider, {}, h(Harnesses))));
+  await act(async () =>
+    root.render(h(DesignSystemProvider, { env: 'test' }, h(Harnesses))),
+  );
   expect(container.textContent).toContain('Harness lookup failed');
   expect(
     container.querySelector('[aria-label="Loading harnesses"]'),
   ).toBeNull();
   rpc.profiles.mockResolvedValue([harnessProfile()]);
   await act(async () => button('Retry harnesses').click());
-  expect(button('Edit defaults')).toBeDefined();
+  expect(button('Advanced settings for Codex')).toBeDefined();
 });
 it('shows effective workflow permissions for a node-specific executor without another override', async () => {
   const definition = {
@@ -704,10 +668,12 @@ it('hides managed model controls for connected nodes and removes manual capabili
   );
   expect(container.querySelector('button[aria-haspopup="listbox"]')).toBeNull();
   rpc.profiles.mockResolvedValue([harnessProfile()]);
-  await act(async () => root.render(h(DesignSystemProvider, {}, h(Harnesses))));
-  await act(async () => button('Edit defaults').click());
-  expect(container.textContent).not.toContain('Available tools');
-  expect(container.textContent).not.toContain('Available skills');
+  await act(async () =>
+    root.render(h(DesignSystemProvider, { env: 'test' }, h(Harnesses))),
+  );
+  await act(async () => button('Advanced settings for Codex').click());
+  expect(document.body.textContent).not.toContain('Available tools');
+  expect(document.body.textContent).not.toContain('Available skills');
 });
 
 it('keeps existing node execution settings until an executor is deliberately changed', async () => {
@@ -757,27 +723,27 @@ it('keeps cached harness rows visible when returning while their background read
       root.render(h(DesignSystemProvider, {}, visible ? h(Harnesses) : null));
     });
   await renderHarnesses(true);
-  expect(button('Edit defaults')).toBeTruthy();
+  expect(button('Advanced settings for Codex')).toBeTruthy();
   await renderHarnesses(false);
   rpc.profiles.mockImplementationOnce(() => new Promise(() => {}));
   await renderHarnesses(true);
-  expect(button('Edit defaults')).toBeTruthy();
+  expect(button('Advanced settings for Codex')).toBeTruthy();
   expect(
     container.querySelector('[aria-label="Loading harnesses"]'),
   ).toBeNull();
 });
 
-it('updates an unedited open harness from refreshed data without marking it dirty', async () => {
+it('opens the latest saved values after dismissing an advanced popover without marking the route dirty', async () => {
   const onDirty = vi.fn();
   const original = harnessProfile();
   rpc.profiles.mockResolvedValue([original]);
   await act(async () =>
-    root.render(h(DesignSystemProvider, {}, h(Harnesses, { onDirty }))),
+    root.render(
+      h(DesignSystemProvider, { env: 'test' }, h(Harnesses, { onDirty })),
+    ),
   );
-  await act(async () => button('Edit defaults').click());
-  const input = container.querySelector<HTMLInputElement>(
-    'input[placeholder="Use Interlock’s working directory"]',
-  )!;
+  await act(async () => button('Advanced settings for Codex').click());
+  const input = workingDirectory();
   const updated = {
     ...original,
     revision: original.revision + 1,
@@ -786,14 +752,17 @@ it('updates an unedited open harness from refreshed data without marking it dirt
   rpc.profiles.mockResolvedValue([updated]);
   rpc.manage.mockResolvedValue([]);
   await act(async () => button('Check installations').click());
-  expect(input.value).toBe('/updated');
+  expect(input.value).toBe('/project');
+  await act(async () => button('Cancel').click());
+  await act(async () => button('Advanced settings for Codex').click());
+  expect(workingDirectory().value).toBe('/updated');
   expect(onDirty).toHaveBeenLastCalledWith(false);
-  await act(async () => setInput(input, '/local-edit'));
+  await act(async () => setInput(workingDirectory(), '/local-edit'));
   rpc.manage.mockImplementation(async (q) => {
     if (q.action === 'save') throw new Error('Save blocked for this check');
     return [];
   });
-  await act(async () => button('Save defaults').click());
+  await act(async () => button('Save').click());
   expect(rpc.manage).toHaveBeenLastCalledWith(
     expect.objectContaining({
       profile: expect.objectContaining({
@@ -834,43 +803,28 @@ it('shows built-ins, named profiles, and custom integrations without losing an o
   rpc.settings.mockResolvedValue({ defaultPermissions: 'standard' });
   const onDirty = vi.fn();
   await act(async () =>
-    root.render(h(DesignSystemProvider, {}, h(Harnesses, { onDirty }))),
+    root.render(
+      h(DesignSystemProvider, { env: 'test' }, h(Harnesses, { onDirty })),
+    ),
   );
   const names = () =>
-    [
-      ...container.querySelectorAll('#harnesses tbody th[scope="row"] strong'),
-    ].map((heading) => heading.textContent);
-  expect(names()).toEqual(['Codex', 'Team service', 'Review Codex', 'Pi']);
-  const editDefaults = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="Edit defaults for Codex"]',
-  )!;
-  await act(async () => editDefaults.click());
-  const editor = document.getElementById(
-    editDefaults.getAttribute('aria-controls')!,
-  )!;
-  const editorCell = editor.closest('td')!;
-  const codexHeader = editDefaults.closest('tr')!.querySelector('th')!;
-  expect(editorCell.getAttribute('headers')).toBe(codexHeader.id);
-  expect(editorCell.colSpan).toBe(4);
-  const draft = editor.querySelector<HTMLInputElement>(
-    'input[placeholder="Use Interlock’s working directory"]',
-  )!;
-  await act(async () => setInput(draft, '/unsaved'));
-  expect(onDirty).toHaveBeenLastCalledWith(true);
-  rpc.manage.mockResolvedValue({});
+    [...container.querySelectorAll('#harnesses strong')].map(
+      (el) => el.textContent,
+    );
+  expect(names()).toEqual([
+    'Review Codex',
+    'Codex',
+    'Team service',
+    'Pi',
+    'Custom integration',
+  ]);
+  await act(async () => button('Advanced settings for Codex').click());
+  await act(async () => setInput(workingDirectory(), '/unsaved'));
+  expect(onDirty).toHaveBeenLastCalledWith(false);
+  rpc.manage.mockResolvedValue([]);
   rpc.profiles.mockResolvedValue([...source].reverse());
-  const toggle = container.querySelector<HTMLInputElement>(
-    'input[aria-label="Enable Team service"]',
-  )!;
-  await act(async () => toggle.click());
-  expect(rpc.manage).toHaveBeenCalledWith(
-    expect.objectContaining({
-      action: 'save',
-      profile: expect.objectContaining({ id: 'team', enabled: true }),
-    }),
-  );
-  expect(names()).toEqual(['Codex', 'Team service', 'Review Codex', 'Pi']);
-  expect(draft.value).toBe('/unsaved');
+  await act(async () => button('Check installations').click());
+  expect(workingDirectory().value).toBe('/unsaved');
 });
 it('shares cached harness reads across selector remounts and retains them after a background error', async () => {
   let visible = true;

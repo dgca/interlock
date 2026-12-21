@@ -221,7 +221,9 @@ describe('Harnesses hosted vs local mode', () => {
     expect(container.textContent).toContain(
       'Hosted instances run agents through MCP connections or custom pull and HTTP integrations.',
     );
-    expect(container.textContent).toContain('Add integration');
+    expect(
+      container.querySelector('a[aria-label="Add integration"]'),
+    ).toBeTruthy();
   });
 
   it('shows custom integrations and enabled built-in profiles in hosted mode', async () => {

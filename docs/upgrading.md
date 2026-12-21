@@ -173,7 +173,7 @@ Custom integrations whose profile sets no level now receive `full-access` where 
 To keep approvals, do one of these:
 
 - Select **Standard** in **AI Settings → Execution settings → Default agent permissions** and save. **Not set (Full access)** there means no default is chosen yet.
-- Set **Standard** on a harness in **Edit defaults → Default permissions**.
+- Set **Standard** on a harness in **AI Settings → Harnesses → Permissions**.
 - Set **Standard** in a workflow's **Agent permissions**.
 
 Explicit levels keep winning: a workflow's or harness's **Standard** or **Read only**, and Agent preset permissions. Work that already captured a level keeps it.

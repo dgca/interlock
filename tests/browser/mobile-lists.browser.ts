@@ -53,6 +53,15 @@ it('stacks active and completed run details and keeps distinct harness actions r
     await expectAccessible(page, 'mobile-runs@320', {
       include: 'table[aria-label="Runs"]',
     });
+    for (const harness of ['codex', 'claude-code', 'pi'] as const) {
+      app.engine.executors.saveProfile({
+        id: harness,
+        harness,
+        name: harness,
+        enabled: true,
+        expectedRevision: 0,
+      });
+    }
     await page.goto(app.url + '/settings/ai');
     const harnesses = page.getByRole('table', {
       name: 'Harnesses',
@@ -72,14 +81,14 @@ it('stacks active and completed run details and keeps distinct harness actions r
       include: 'table[aria-label="Harnesses"]',
     });
     const defaults = harnesses.getByRole('button', {
-      name: 'Edit defaults for Codex',
+      name: 'Advanced settings for Codex',
     });
     await defaults.press('Enter');
-    await harnesses.getByRole('form', { name: 'Codex defaults' }).waitFor();
+    await page
+      .getByRole('form', { name: 'Advanced settings for Codex' })
+      .waitFor();
     await expectFits(harnesses);
-    await harnesses
-      .getByRole('button', { name: 'Cancel', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect
       .poll(() => defaults.evaluate((el) => el === document.activeElement))
       .toBe(true);

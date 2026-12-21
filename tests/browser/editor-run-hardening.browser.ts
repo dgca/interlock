@@ -42,30 +42,24 @@ it.each([1440, 900])(
       );
       await page.goto(`${app.url}${paths.harnesses}`);
       const opener = page.getByRole('button', {
-        name: 'Edit defaults for Codex',
+        name: 'Advanced settings for Codex',
       });
       await opener.click();
-      const form = page.getByRole('form', { name: 'Codex defaults' });
-      await form.getByText('Advanced settings', { exact: true }).click();
+      const form = page.getByRole('form', {
+        name: 'Advanced settings for Codex',
+      });
+
       const cwd = form.getByRole('textbox', { name: 'Working directory' });
       await cwd.fill('/tmp/local-edit');
       const confirm = page.getByRole('dialog', {
         name: 'Discard unsaved changes?',
       });
-      const keep = confirm.getByRole('button', { name: 'Keep editing' });
-      await form.getByLabel('Default model', { exact: true }).click();
-      const modelSearch = page.getByPlaceholder('Find or enter a model ID');
-      await modelSearch.press('Escape');
-      await modelSearch.waitFor({ state: 'hidden' });
-      expect(await confirm.isVisible()).toBe(false);
-      expect(await cwd.inputValue()).toBe('/tmp/local-edit');
-
       await client.executors.manage.mutate({
         action: 'save',
         profile: { ...profile, cwd: '/tmp/latest', expectedRevision: revision },
       });
 
-      await form.getByRole('button', { name: 'Save defaults' }).click();
+      await form.getByRole('button', { name: 'Save' }).click();
       await expect.poll(() => writes).toBe(1);
       for (const name of ['Boards', 'Agent presets']) {
         await page.getByRole('link', { name, exact: true }).click();
@@ -81,21 +75,13 @@ it.each([1440, 900])(
         expect(await form.isVisible()).toBe(true);
       }
       releaseWrite();
-      const reload = form.getByRole('button', { name: 'Reload defaults' });
+      const reload = form.getByRole('button', { name: 'Load latest' });
       await reload.waitFor();
       expect(await cwd.inputValue()).toBe('/tmp/local-edit');
       await reload.click();
-      await keep.click();
-      expect(await cwd.inputValue()).toBe('/tmp/local-edit');
-      await reload.click();
-      await confirm.getByRole('button', { name: 'Discard changes' }).click();
       await expect.poll(() => cwd.inputValue()).toBe('/tmp/latest');
       await cwd.fill('/tmp/cancel-edit');
       await form.getByRole('button', { name: 'Cancel' }).click();
-      await keep.click();
-      expect(await cwd.inputValue()).toBe('/tmp/cancel-edit');
-      await form.getByRole('button', { name: 'Cancel' }).click();
-      await confirm.getByRole('button', { name: 'Discard changes' }).click();
       await form.waitFor({ state: 'hidden' });
       await expect
         .poll(() =>
@@ -114,14 +100,14 @@ it.each([1440, 900])(
       const failedRefresh = (route: Route) => route.abort();
       await page.route(profilesRead, failedRefresh);
       await opener.click();
-      await form.getByText('Advanced settings', { exact: true }).click();
+
       await cwd.fill('/tmp/acknowledged');
-      await form.getByRole('button', { name: 'Save defaults' }).click();
+      await form.getByRole('button', { name: 'Save' }).click();
       await form.waitFor({ state: 'hidden' });
       const retry = page.getByRole('button', { name: 'Retry harnesses' });
       await retry.waitFor();
       await opener.click();
-      await form.getByText('Advanced settings', { exact: true }).click();
+
       expect(await cwd.inputValue()).toBe('/tmp/acknowledged');
       await cwd.press('Escape');
       await form.waitFor({ state: 'hidden' });

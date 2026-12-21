@@ -193,14 +193,14 @@ it.each([1440, 390])(
       );
       expect(launcherPoll.status).toBe(200);
 
-      // Refresh to observe the Online badge and inspect Edit defaults.
+      // Refresh to observe the Online badge and inspect Advanced settings.
       await page.reload();
       const onlineRow = page.getByRole('row', { name: /Studio Laptop/ });
       await onlineRow.waitFor();
       await onlineRow.getByText('Online', { exact: true }).waitFor();
 
       await page
-        .getByRole('button', { name: 'Edit defaults for Studio Laptop' })
+        .getByRole('button', { name: 'Advanced settings for Studio Laptop' })
         .click();
       const defaultHarness = page.getByLabel('Default harness');
       await defaultHarness.waitFor();

@@ -1005,7 +1005,7 @@ it('guards integration routes and retains an acknowledged save when refreshing f
   expect(warnsBeforeUnload()).toBe(false);
 
   await act(async () => router.navigate('/settings/ai?tab=harnesses'));
-  await click('Edit defaults for Test integration');
+  await click('Advanced settings for Test integration');
   await openLink(paths.integration(profile.id));
   await fill('Status command', 'local-status');
   const failedSave = deferred<never>();

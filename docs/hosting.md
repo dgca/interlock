@@ -116,9 +116,9 @@ To execute scheduled or remote workflow assignments on a local workstation (usin
 
    The daemon long-polls outbound over HTTPS, validates every requested working directory against `--root` (blocking path traversal and symlink escapes), claims and renews assignments, streams transcripts and usage back to the engine, and persists bounded idempotency state (`<config>.state.json`) across restarts.
 
-   Paired runners appear in **AI Settings → Harnesses** with live **Online** / **Offline** status, reported harnesses, working-directory root, an enable/disable switch, and a **Default harness** selector under **Edit defaults**. Enabled runners stay selectable in workflow and Agent node executor pickers even while offline (marked `offline`), queueing work until the runner reconnects.
+   Paired runners appear in **AI Settings → Harnesses** with live **Online** / **Offline** status, reported harnesses, working-directory root, an enable/disable switch, and a **Default harness** selector under **Advanced settings**. Enabled runners stay selectable in workflow and Agent node executor pickers even while offline (marked `offline`), queueing work until the runner reconnects.
 
-4. **Revoke a runner immediately** at any time by revoking its `execute` token in **Tokens** (`/settings/tokens`, also linked from the runner's **Edit defaults** panel) or via:
+4. **Revoke a runner immediately** at any time by revoking its `execute` token in **Tokens** (`/settings/tokens`, also linked from the runner's **Advanced settings** panel) or via:
 
    ```sh
    interlock tokens list
