@@ -21,6 +21,11 @@ export type ProgressState =
   | 'failed'
   | 'cancelled';
 export type VisibleWork = Omit<WorkRequest, 'token'>;
+export function isConnectedClaim(work: VisibleWork) {
+  return (
+    !work.executor && work.status === 'claimed' && work.workerId !== 'manual-ui'
+  );
+}
 export type ItemExecution = {
   run: Run;
   execution?: NodeExecution;

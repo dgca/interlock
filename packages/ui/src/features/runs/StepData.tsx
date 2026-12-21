@@ -3,7 +3,7 @@ import { Copy } from 'lucide-react';
 import type { NodeExecution, Run } from '@interlock/core';
 import { ActionError, Button, JsonEditor } from '../../design-system';
 import { errorMessage } from '../../lib/api';
-import type { VisibleWork } from './runProgress';
+import { isConnectedClaim, type VisibleWork } from './runProgress';
 import styles from './RunInspector.module.css';
 
 function AssignmentCopy({
@@ -44,7 +44,11 @@ export function StepData({
   return (
     <details
       className={styles.stepData}
-      open={assignments.some((w) => w.executor) ? undefined : true}
+      open={
+        assignments.some((w) => w.executor || isConnectedClaim(w))
+          ? undefined
+          : true
+      }
     >
       <summary>Step data</summary>
       <div className={styles.dataContainer}>

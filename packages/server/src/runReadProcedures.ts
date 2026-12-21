@@ -21,6 +21,6 @@ export const runReadProcedures = {
   get: p
     .input(runGetSchema)
     .query(({ ctx, input }) =>
-      boundRunInspection(ctx.engine.inspect(input.id), input.full),
+      boundRunInspection(ctx.engine.inspect(input.id, input.full), input.full),
     ),
 };
