@@ -1,9 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { once } from 'node:events';
+import { serve } from '@hono/node-server';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Engine } from '@interlock/runtime';
-import { Store } from '@interlock/storage';
+import { createClient } from '@interlock/client';
+import {
+  Store,
+  scriptApprovalId,
+  type ScriptApproval,
+} from '@interlock/storage';
 import {
   blankDefinition,
   definitionSchema,
@@ -17,6 +24,9 @@ import {
   importWorkflows,
 } from '../packages/runtime/src/transfer';
 import { appRouter } from '../packages/server/src/router';
+import { createApp } from '../packages/server/src/app';
+import { developmentConnection } from '../packages/server/src/connection';
+import { runCommand } from '../packages/cli/src/commands';
 
 const engines: Engine[] = [];
 const dirs: string[] = [];
@@ -364,6 +374,272 @@ it('applies an imported or agent-written permission policy only after a person a
   await vi.waitFor(() =>
     expect(latest(engine, agentRun.id).scriptApproval).toBeDefined(),
   );
+});
+
+function confirmReview({
+  workflowId,
+  version,
+  hash,
+}: {
+  workflowId: string;
+  version: number;
+  hash: string;
+}) {
+  return { workflowId, expectedVersion: version, expectedHash: hash };
+}
+
+it('preapproves only a published policy and its actual hooks before any run', async () => {
+  const { engine, person, agent } = setup();
+  const definition = definitionSchema.parse({
+    ...scriptDefinition(),
+    agentPermissions: 'standard',
+    permissionPolicy: { allow: [{ kind: 'command', pattern: 'git status' }] },
+    workspace: {
+      repository: '/srv/app',
+      baseRef: 'main',
+      branch: 'test/{runId}',
+      hooks: {
+        afterCreate: { command: 'echo setup', environmentMode: 'minimal' },
+        beforeRemove: { command: 'return true', language: 'javascript' },
+      },
+    },
+  });
+  const workflowId = imported(engine, [definition]);
+  const target = { workflowId };
+  const review = await person.scripts.inspectPolicy(target);
+  expect(review).toMatchObject({
+    workflowId,
+    version: 1,
+    state: 'pending',
+    source: 'import',
+    workflowPermissions: 'standard',
+    scope: {
+      allow: [{ kind: 'command', pattern: 'git status' }],
+      workspace: {
+        repository: '/srv/app',
+        baseRef: 'main',
+        branch: 'test/{runId}',
+        hooks: definition.workspace!.hooks,
+      },
+    },
+  });
+  expect(review.description).toContain('Run: git status');
+  expect(review.description).toContain('After create hook (bash)');
+  expect(review.description).toContain('Before remove hook (javascript)');
+  const confirmation = confirmReview(review);
+  await expect(agent.scripts.inspectPolicy(target)).rejects.toThrow('A person');
+  await expect(agent.scripts.approvePolicy(confirmation)).rejects.toThrow(
+    'A person',
+  );
+  const draft = definitionSchema.parse({
+    ...definition,
+    workspace: { ...definition.workspace, repository: '/srv/other' },
+  });
+  await agent.workflows.update({
+    id: workflowId,
+    draft,
+    draftRevision: engine.workflow(workflowId).draftRevision,
+  });
+  expect(await person.scripts.inspectPolicy(target)).toEqual(review);
+  const hook = definition.workspace!.hooks!.afterCreate!;
+  const hookHash = engine.scriptApprovals.required(workflowId, hook)!;
+  const pendingHook = engine.store.get<ScriptApproval>(
+    'scriptApprovals',
+    scriptApprovalId(workflowId, hookHash),
+  )!;
+  const approved = await person.scripts.approvePolicy(confirmation);
+  expect(approved.state).toBe('approved');
+  expect(await person.scripts.approvePolicy(confirmation)).toEqual(approved);
+  expect(await person.scripts.inspectPolicy(target)).toMatchObject(approved);
+  for (const hook of Object.values(definition.workspace!.hooks!))
+    expect(engine.scriptApprovals.required(workflowId, hook)).toBeUndefined();
+  // Even with an approved policy, a separately pending hook needs approval.
+  engine.store.put('scriptApprovals', pendingHook);
+  expect(
+    engine.scriptApprovals.pendingPolicy(workflowId, definition),
+  ).toBeUndefined();
+  expect((await person.scripts.inspectPolicy(target)).state).toBe('pending');
+  await person.scripts.approvePolicy(confirmation);
+  expect(engine.scriptApprovals.required(workflowId, hook)).toBeUndefined();
+  expect(
+    engine.scriptApprovals.required(workflowId, {
+      command: writes(),
+      language: 'javascript',
+    }),
+  ).toBeDefined();
+  expect(engine.scriptApprovals.pendingPolicy(workflowId, draft)).toBeDefined();
+  expect(engine.store.list('runs')).toHaveLength(0);
+  expect(await person.scripts.settings()).toEqual({ mode: 'imports' });
+});
+
+it('cannot authorize anything in an empty Full access setup', async () => {
+  const { engine, person } = setup();
+  const workflowId = imported(engine, [
+    { ...scriptDefinition(), agentPermissions: 'full-access' },
+  ]);
+  const review = await person.scripts.inspectPolicy({ workflowId });
+  expect(review.state).toBe('not_required');
+  expect(review.description).toContain('No permission rules.');
+  expect(review.description).toContain('No workspace hooks.');
+  expect(review.description).not.toContain('every action asks');
+  await expect(
+    person.scripts.approvePolicy(confirmReview(review)),
+  ).rejects.toThrow('does not require approval');
+});
+
+it('rejects changed confirmation inputs and a new publication with identical scope', async () => {
+  const { engine, person, agent } = setup();
+  const definition = {
+    ...blankDefinition(),
+    permissionPolicy: { allow: [{ kind: 'read' as const }] },
+  };
+  const { id: workflowId } = await agent.workflows.create({
+    name: 'Review',
+    definition,
+  });
+  await expect(person.scripts.inspectPolicy({ workflowId })).rejects.toThrow(
+    'no published version',
+  );
+  engine.publish(workflowId);
+  const review = await person.scripts.inspectPolicy({ workflowId });
+  expect(review.description).toContain(
+    'Rules can still apply in a caller’s managed worktree.',
+  );
+  const confirmation = confirmReview(review);
+  await expect(
+    person.scripts.approvePolicy({
+      ...confirmation,
+      expectedHash: '0'.repeat(64),
+    }),
+  ).rejects.toThrow('policy hash changed');
+  engine.publish(workflowId);
+  await expect(person.scripts.approvePolicy(confirmation)).rejects.toThrow(
+    'Published version',
+  );
+  const newReview = await person.scripts.inspectPolicy({ workflowId });
+  expect(newReview).toMatchObject({
+    version: 2,
+    state: 'pending',
+  });
+  expect(newReview.hash).not.toBe(review.hash);
+  await expect(
+    person.scripts.approvePolicy({ ...confirmation, expectedVersion: 2 }),
+  ).rejects.toThrow('policy hash changed');
+  await person.scripts.saveSettings({ mode: 'off' });
+  await expect(
+    person.scripts.approvePolicy(confirmReview(newReview)),
+  ).rejects.toThrow('does not require approval');
+  expect(await person.scripts.inspectPolicy({ workflowId })).toMatchObject({
+    state: 'disabled',
+  });
+});
+
+it('requires a person with admin access for hook-only setup over the CLI and browser', async () => {
+  const { engine } = setup();
+  const hook = { command: 'echo setup' };
+  const definition = definitionSchema.parse({
+    ...scriptDefinition(),
+    workspace: {
+      repository: '/srv/repo',
+      baseRef: 'main',
+      branch: 'test/{runId}',
+      hooks: { afterCreate: hook },
+    },
+  });
+  const workflowId = imported(engine, [definition]);
+  const token = 'test-admin-token';
+  const connection = {
+    ...developmentConnection(),
+    requireToken: true,
+    hosted: true,
+    token,
+  };
+  const app = createApp(engine, connection);
+  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
+  try {
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('No listener');
+    const url = `http://127.0.0.1:${address.port}`;
+    connection.engineUrl = url;
+    vi.stubEnv('INTERLOCK_URL', url);
+    vi.stubEnv('INTERLOCK_API_TOKEN', token);
+    const inspect = ['policy', 'inspect', workflowId];
+    const review = (await runCommand(inspect)) as {
+      workflowId: string;
+      version: number;
+      hash: string;
+    };
+    expect(review).toMatchObject({
+      state: 'pending',
+      version: 1,
+      workflowPermissions: 'inherited',
+      scope: {
+        allow: [],
+        workspace: {
+          repository: '/srv/repo',
+          baseRef: 'main',
+          branch: 'test/{runId}',
+          hooks: { afterCreate: hook },
+        },
+      },
+    });
+    const approve = [
+      'policy',
+      'approve',
+      workflowId,
+      String(review.version),
+      review.hash,
+    ];
+    await expect(runCommand(approve.slice(0, -1))).rejects.toThrow('Usage');
+    const remoteAgent = createClient(url, {
+      token,
+      headers: { 'x-interlock-author': 'agent' },
+    });
+    const confirmation = confirmReview(review);
+    await expect(
+      remoteAgent.scripts.approvePolicy.mutate(confirmation),
+    ).rejects.toThrow('A person');
+    const author = engine.tokens.create({ name: 'Author', scope: 'author' });
+    vi.stubEnv('INTERLOCK_API_TOKEN', author.secret);
+    await expect(runCommand(inspect)).rejects.toThrow(
+      'cannot call scripts.inspectPolicy',
+    );
+    await expect(runCommand(approve)).rejects.toThrow(
+      'cannot call scripts.approvePolicy',
+    );
+    const signIn = await fetch(`${url}/auth/sign-in`, {
+      method: 'POST',
+      headers: { origin: url, 'content-type': 'application/json' },
+      body: JSON.stringify({ token: author.secret }),
+    });
+    expect(signIn.status).toBe(200);
+    const browser = createClient(url, {
+      headers: {
+        origin: url,
+        cookie: signIn.headers.get('set-cookie')!.split(';')[0],
+      },
+    });
+    await expect(
+      browser.scripts.approvePolicy.mutate(confirmation),
+    ).rejects.toThrow('cannot call scripts.approvePolicy');
+    vi.stubEnv('INTERLOCK_API_TOKEN', token);
+    expect(await runCommand(approve)).toMatchObject({
+      state: 'approved',
+      hash: review.hash,
+    });
+    expect(await runCommand(inspect)).toMatchObject({ state: 'approved' });
+    expect(engine.scriptApprovals.required(workflowId, hook)).toBeUndefined();
+    expect(
+      engine.scriptApprovals.required(workflowId, {
+        language: 'javascript',
+        command: writes(),
+      }),
+    ).toBeDefined();
+  } finally {
+    vi.unstubAllEnvs();
+    server.close();
+  }
 });
 
 it('asks again after an agent changes the worktree an approved policy covers', async () => {

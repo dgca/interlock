@@ -5,17 +5,35 @@ import {
   type DraftLayout,
   type WorkflowDefinition,
 } from '@interlock/core';
+import { z } from 'zod';
 import { p, t, type Context } from './trpc.js';
 
 /** Agents can read approval state but only a person approves or changes the gate. */
 function person(ctx: Context) {
   if (ctx.author === 'agent')
     throw new InterlockError(
-      'A person must approve Scripts or change Script approval in the Interlock UI or CLI',
+      'A person must review permission policies, approve Scripts or change Script approval in the Interlock UI or CLI',
     );
 }
 
+const policyTarget = z.object({ workflowId: z.string().min(1) }).strict();
+
 export const scriptRouter = t.router({
+  inspectPolicy: p.input(policyTarget).query(({ ctx, input }) => {
+    person(ctx);
+    return ctx.engine.scriptApprovals.inspectPolicy(input.workflowId);
+  }),
+  approvePolicy: p
+    .input(
+      policyTarget.extend({
+        expectedVersion: z.number().int().positive(),
+        expectedHash: z.string().regex(/^[a-f0-9]{64}$/),
+      }),
+    )
+    .mutation(({ ctx, input }) => {
+      person(ctx);
+      return ctx.engine.scriptApprovals.approvePolicy(input);
+    }),
   settings: p.query(({ ctx }) => ctx.engine.scriptApprovals.settings()),
   saveSettings: p
     .input(scriptApprovalSettingsSchema)

@@ -142,13 +142,15 @@ Keep the setup's `requestId` and arguments when retrying. See [Set up a board du
 
 ### Approve imported Scripts
 
-| Command                                        | Purpose                                                                |
-| ---------------------------------------------- | ---------------------------------------------------------------------- |
-| `interlock approve-script RUN_ID EXECUTION_ID` | Approve the imported Script, or permission policy, a waiting step runs |
-| `interlock script-approval`                    | Show which Scripts need approval                                       |
-| `interlock script-approval MODE`               | Set it to `imports`, `imports_and_agents` or `off`                     |
+| Command                                             | Purpose                                                                      |
+| --------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `interlock policy inspect WORKFLOW_ID`              | Review the latest published policy, worktree, hooks, state, version and hash |
+| `interlock policy approve WORKFLOW_ID VERSION HASH` | Approve the reviewed policy or pending worktree hooks before a run starts    |
+| `interlock approve-script RUN_ID EXECUTION_ID`      | Approve the imported Script, or permission policy, a waiting step runs       |
+| `interlock script-approval`                         | Show which Scripts need approval                                             |
+| `interlock script-approval MODE`                    | Set it to `imports`, `imports_and_agents` or `off`                           |
 
-Review the code in the run's request before approving. When `requireAgentScriptApproval` is active (the default in hosted mode), `imports_and_agents` is enforced and `interlock script-approval MODE` cannot loosen it. See [Approve imported Scripts](reuse-work.md#approve-imported-scripts).
+Both `policy` commands require administrator access. [Review the published scope](reuse-work.md#permission-policies) before approving. For `approve-script`, review the code in the run’s request. When `requireAgentScriptApproval` is active (the default in hosted mode), `imports_and_agents` is enforced and `interlock script-approval MODE` cannot loosen it. See [Approve imported Scripts](reuse-work.md#approve-imported-scripts).
 
 ## Start runs
 

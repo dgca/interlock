@@ -13,6 +13,7 @@ import { runProposalsCommand } from './proposals.js';
 import { runMemoryCommand } from './memory.js';
 import { runStartCommand } from './start.js';
 import { runTokensCommand } from './tokens.js';
+import { runPolicyCommand } from './policy.js';
 import { runRunnerAdminCommand } from './runner.js';
 import { parseTags, runQuery, runsCommand } from './runsCommand.js';
 import {
@@ -155,6 +156,8 @@ export async function runCommand(argv: string[]) {
       );
     case 'workflow':
       return client.workflows.get.query({ id: args[0] });
+    case 'policy':
+      return runPolicyCommand(client, args);
     case 'update':
       if (args.length !== 2)
         throw new Error('Usage: update <workflow-id> <json|@file>');

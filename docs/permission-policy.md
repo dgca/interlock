@@ -1,6 +1,6 @@
 # Allow routine Agent actions with a permission policy
 
-A managed Agent session with **Standard** permissions asks before it edits a file or runs a command. Set `permissionPolicy` on a workflow to let its managed sessions take routine actions without asking. The policy applies only in the run's own [Git worktree](https://github.com/dgca/interlock/blob/main/docs/managed-workspaces.md), so the workflow must also set `workspace`. Workflows without a policy behave as before. Under **Full access**, whether set as the default, on the harness or on the workflow, agents do not ask, so the policy has nothing to answer. A policy only matters under **Standard**. Full access is also the level when no default agent permissions are chosen, so set **Standard** on the workflow, the harness or the default for a policy to take effect.
+A managed Agent session with **Standard** permissions asks before it edits a file or runs a command. Set `permissionPolicy` on a workflow to let its managed sessions take routine actions without asking. The policy applies only in a [managed Git worktree](https://github.com/dgca/interlock/blob/main/docs/managed-workspaces.md). Set `workspace` on the workflow or invoke it from a workflow that provides the worktree. A helper uses its own rules in the shared checkout. Workflows without a policy behave as before. Under **Full access**, whether set as the default, on the harness or on the workflow, agents do not ask, so the policy has nothing to answer. A policy only matters under **Standard**. Full access is also the level when no default agent permissions are chosen, so set **Standard** on the workflow, the harness or the default for a policy to take effect.
 
 In the editor, open **Workflow settings** and fill in **Permission policy**. In a definition:
 
@@ -27,7 +27,7 @@ In the editor, open **Workflow settings** and fill in **Permission policy**. In 
 
 ## The policy never reaches outside the workspace
 
-The run workspace is the run's managed Git worktree. A rule allows an action only inside it. Without a managed worktree, or while it is unavailable, the policy does not apply and every action asks. An action the policy does not allow still asks, and the request appears in **Review request** as before. **Read only** and **Full access** profiles are unchanged: a policy never widens **Read only** (Claude Code and Pi forbid shell commands even when a workflow policy allows commands such as `git diff *`, and execution details report the policy as `unavailable` under **Read only**; Codex runs inside its read-only sandbox without approval escalation).
+The run workspace is the run's managed Git worktree. A rule allows an action only inside it. Without a managed worktree, or while it is unavailable, the harness handles permissions as usual. An action the policy does not allow still asks, and the request appears in **Review request** as before. **Read only** and **Full access** profiles are unchanged: a policy never widens **Read only** (Claude Code and Pi forbid shell commands even when a workflow policy allows commands such as `git diff *`, and execution details report the policy as `unavailable` under **Read only**; Codex runs inside its read-only sandbox without approval escalation).
 
 Command patterns are plain words. A final `*` allows further arguments; without it the command must match exactly. `git status *` matches `git status --short` but not `git push`. Interlock matches conservatively and asks whenever it is unsure:
 
@@ -64,6 +64,10 @@ Each managed execution keeps the count of actions the policy allowed and its lat
 ## Imported and agent-written policies wait for a person
 
 A policy grants an Agent actions, so it is reviewed like a Script. Import review lists each workflow's policy next to its Scripts, worktree settings and the agent permission level its Agents would run with here. A policy that arrives in an import, or that an agent writes over MCP, does not apply until a person approves it: a new run waits at its entry with an **Approve permission policy** request in Review. A run already past its entry keeps going and its Agents keep asking. Approval applies to that exact policy in that workflow. A person's own edit applies without approval. With Script approval set to **Off**, policies apply without approval too.
+
+You can [review a published policy before starting automation](reuse-work.md#permission-policies). Run `interlock policy inspect WORKFLOW_ID` and check the scope. For a pending approval, an administrator can run `interlock policy approve WORKFLOW_ID VERSION HASH` with the values reviewed. This also works for pending workspace hooks when the workflow has no allow rules.
+
+**Full access** permits commands without matching an allow rule. A pending imported or agent-written policy can still pause a run at entry. If every Agent in the workflow uses Full access and you no longer need a policy, remove its rules and publish. Check the actual permissions of each Agent first. Workspace hooks and imported Scripts still have their own approval requirements.
 
 Under a policy, an Agent that can edit workflows over MCP can still add Script nodes. Set Script approval to **Imports and agents** to make those Scripts wait for a person as well.
 

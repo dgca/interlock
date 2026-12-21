@@ -149,7 +149,17 @@ Only a person can approve Scripts or change this setting; MCP callers are refuse
 
 A workflow [permission policy](permission-policy.md) from an import, or one an agent writes over MCP, waits the same way under any setting except **Off**. A new run holds at its entry with an **Approve permission policy** request. `interlock approve-script` approves it too.
 
+To review a published policy or workspace hooks **before enabling automation**, use the CLI with administrator access to the engine that will run it. MCP callers cannot perform this approval.
+
+1. Run `interlock policy inspect WORKFLOW_ID` for the workflow that owns the policy. Check the latest published version, permission level, rules, repository, base ref, branch template, and hook code and environment in `scope`. Review each helper separately. Its rules can apply in a caller’s managed worktree. Allow rules apply only under Standard permissions. Hooks can require approval at any permission level. Check inherited settings and Agent overrides too.
+2. If the state is `pending` and you accept that scope, run `interlock policy approve WORKFLOW_ID VERSION HASH` with the exact version and hash you reviewed. If either changed, inspect again. The command never publishes a draft.
+3. Inspect again to confirm `approved`. A policy that needs no approval shows `not_required`. With approval switched off, the state is `disabled`.
+
+Approval covers the policy and included hooks in this workflow. Identical Script content shares the same approval within a workflow. Other Scripts keep their own approval state. Matching holds in existing runs can resume on the next engine tick. No new run starts.
+
 ### Workspace hooks
+
+An agent-written hook on its own requires approval under **Imported and agent Scripts**. A review of a pending policy also covers its included hooks.
 
 Hooks of a [managed Git workspace](https://github.com/dgca/interlock/blob/main/docs/managed-workspaces.md#hooks) are Scripts for approval too. An imported hook that is not yet approved holds the run at its entry with an **Approve workspace hook** request, and no worktree is created until a person approves it.
 

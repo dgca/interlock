@@ -54,7 +54,7 @@ mcp       Stdio MCP bridge to the running engine. Set INTERLOCK_URL to override
           --profile or INTERLOCK_MCP_PROFILE limits the tools served (default
           all). HTTP clients use /mcp/<profile>.
 
-Workflow commands: workflows, workflow, starters, import-starter, import, update, edit, export, publish, archive, restore, delete, start, simulation, test-suite
+Workflow commands: workflows, workflow, starters, import-starter, import, update, edit, export, publish, policy, archive, restore, delete, start, simulation, test-suite
 Run commands: runs, run, run-history, run-version, context-group, handoff-context, work, claim, preflight, submit, fail, renew, assignment-size, external-input, work-hold, work-resources, script, approve-script, script-approval, cancel-tree, cancel, retry
 Usage and budget commands: usage, report-usage, budget, set-budget, prices
 Local harness configuration and execution: executors, launcher
@@ -185,6 +185,7 @@ Commands and the mcp bridge read INTERLOCK_API_TOKEN when set (useful with INTER
       'import',
       'export',
       'publish',
+      'policy',
       'start',
       'board',
       'proposals',

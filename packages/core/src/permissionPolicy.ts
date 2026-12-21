@@ -110,32 +110,30 @@ type PolicyScope = {
     hooks?: object;
   };
 };
-/**
- * Approval content for a policy and its scope: the worktree's repository,
- * start ref, branch template and hooks. Changing either needs a new approval.
- */
-export function policyApprovalContent(definition: PolicyScope) {
+/** Exact review scope, including worktree hooks even without any allow rules. */
+export function policyApprovalScope(definition: PolicyScope) {
   const { permissionPolicy: policy, workspace } = definition;
-  return policy?.allow.length
+  return {
+    ...(policy ?? { allow: [] }),
+    ...(workspace
+      ? {
+          workspace: {
+            repository: workspace.repository,
+            baseRef: workspace.baseRef,
+            branch: workspace.branch,
+            ...(workspace.hooks ? { hooks: workspace.hooks } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+/** Only an actual policy has a policy approval record. Preserve its stored format. */
+export function policyApprovalContent(definition: PolicyScope) {
+  return definition.permissionPolicy?.allow.length
     ? {
         language: 'permission-policy' as const,
-        command: JSON.stringify(
-          {
-            ...policy,
-            ...(workspace
-              ? {
-                  workspace: {
-                    repository: workspace.repository,
-                    baseRef: workspace.baseRef,
-                    branch: workspace.branch,
-                    ...(workspace.hooks ? { hooks: workspace.hooks } : {}),
-                  },
-                }
-              : {}),
-          },
-          null,
-          2,
-        ),
+        command: JSON.stringify(policyApprovalScope(definition), null, 2),
       }
     : undefined;
 }
@@ -212,7 +210,9 @@ export function describePolicyContent(command: string) {
   if (!details) return command;
   const lines = [...details.rules];
   if (!details.workspace) {
-    lines.push('No managed worktree: every action asks');
+    lines.push(
+      'No worktree configured here. Rules can still apply in a caller’s managed worktree.',
+    );
     return lines.join('\n');
   }
   lines.push(

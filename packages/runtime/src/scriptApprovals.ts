@@ -1,9 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   definitionScripts,
+  describePolicyContent,
   InterlockError,
   parsePolicyApproval,
   policyApprovalContent,
+  policyApprovalScope,
   type NodeExecution,
   type Run,
   type ScriptApprovalMode,
@@ -361,47 +363,142 @@ export class ScriptApprovals {
     };
   }
 
+  private hookRecords(workflowId: string, definition: WorkflowDefinition) {
+    const hooks = Object.values(definition.workspace?.hooks ?? {});
+    return [...new Set(hooks.map(scriptContentHash))].flatMap(
+      (hash) =>
+        this.store.get<ScriptApproval>(
+          collection,
+          scriptApprovalId(workflowId, hash),
+        ) ?? [],
+    );
+  }
+
+  private publishedPolicy(workflowId: string) {
+    const workflow = this.store.get<Workflow>('workflows', workflowId);
+    if (!workflow) throw new InterlockError('Workflow not found');
+    const version = this.store.getVersion(workflowId, workflow.latestVersion);
+    if (!version) throw new InterlockError('Workflow has no published version');
+    const scope = policyApprovalScope(version.definition);
+    // The review hash pins this publication. Persisted approvals still use the
+    // original per-workflow content hashes shared with the execution gates.
+    const hash = createHash('sha256')
+      .update(JSON.stringify({ workflowId, version: version.version, scope }))
+      .digest('hex');
+    const records = this.hookRecords(workflowId, version.definition);
+    const policy = policyApprovalContent(version.definition);
+    if (policy) {
+      const record = this.store.get<ScriptApproval>(
+        collection,
+        scriptApprovalId(workflowId, scriptContentHash(policy)),
+      );
+      if (record) records.unshift(record);
+    }
+    // A previously approved policy must not hide a hook awaiting review.
+    const current =
+      records.find((record) => record.state === 'pending') ??
+      records.sort((a, b) =>
+        (b.approvedAt ?? '').localeCompare(a.approvedAt ?? ''),
+      )[0];
+    return { version, scope, hash, records, current };
+  }
+
+  inspectPolicy(workflowId: string) {
+    const { version, scope, hash, current } = this.publishedPolicy(workflowId);
+    return {
+      workflowId,
+      version: version.version,
+      hash,
+      state:
+        this.settings().mode === 'off'
+          ? 'disabled'
+          : (current?.state ?? 'not_required'),
+      source: current?.source,
+      approvedAt: current?.approvedAt,
+      workflowPermissions: version.definition.agentPermissions ?? 'inherited',
+      permissionsNote:
+        'Permission rules apply only under Standard permissions. Check inherited settings and Agent overrides. Full access skips Agent prompts but hooks may still require approval.',
+      description: [
+        ...(!scope.allow.length ? ['No permission rules.'] : []),
+        describePolicyContent(JSON.stringify(scope)),
+        ...(!Object.keys(scope.workspace?.hooks ?? {}).length
+          ? ['No workspace hooks.']
+          : []),
+      ].join('\n'),
+      scope,
+    };
+  }
+
+  approvePolicy(target: {
+    workflowId: string;
+    expectedVersion: number;
+    expectedHash: string;
+  }) {
+    return this.store.transaction(() => {
+      const { version, hash, records, current } = this.publishedPolicy(
+        target.workflowId,
+      );
+      if (
+        version.version !== target.expectedVersion ||
+        hash !== target.expectedHash
+      )
+        throw new InterlockError(
+          'Published version or policy hash changed. Inspect the policy again before approving.',
+        );
+      if (!current || this.settings().mode === 'off')
+        throw new InterlockError(
+          'This workflow setup does not require approval',
+        );
+      const approvedAt =
+        current.state === 'approved'
+          ? current.approvedAt
+          : this.approvePending(records);
+      return {
+        workflowId: target.workflowId,
+        version: version.version,
+        hash,
+        state: 'approved' as const,
+        approvedAt,
+      };
+    });
+  }
+
   approve(target: { runId: string; executionId: string }) {
     const run = this.store.get<Run>('runs', target.runId);
     const execution = run?.executions.find((e) => e.id === target.executionId);
     const script = run && execution && this.step(run, execution);
     if (!run || !execution || !script?.record)
       throw new InterlockError('Script approval request not found');
-    if (script.record.state === 'approved') return script.record;
-    const approvedAt = new Date().toISOString();
-    const approved: ScriptApproval = {
-      ...script.record,
-      state: 'approved',
-      approvedAt,
-    };
-    this.store.transaction(() => {
-      this.store.put(collection, approved);
-      if (script.language === 'permission-policy') {
-        const version = this.store.getVersion(
-          run.workflowId,
-          execution.version ?? run.version,
-        );
-        const hooks = version
-          ? definitionScripts(version.definition).filter((item) =>
-              item.nodeId.startsWith('workspace.'),
-            )
-          : [];
-        for (const hook of hooks) {
-          const hookRecord = this.store.get<ScriptApproval>(
-            collection,
-            scriptApprovalId(run.workflowId, scriptContentHash(hook)),
-          );
-          if (hookRecord?.state === 'pending') {
-            this.store.put<ScriptApproval>(collection, {
-              ...hookRecord,
-              state: 'approved',
-              approvedAt,
-            });
-          }
-        }
-      }
+    const record = script.record;
+    if (record.state === 'approved') return record;
+    return this.store.transaction(() => {
+      const definition =
+        script.language === 'permission-policy'
+          ? this.store.getVersion(
+              run.workflowId,
+              execution.version ?? run.version,
+            )?.definition
+          : undefined;
+      const hooks = definition
+        ? this.hookRecords(run.workflowId, definition)
+        : [];
+      const approvedAt = this.approvePending([record, ...hooks]);
       this.store.touchRun(target.runId);
+      return { ...record, state: 'approved' as const, approvedAt };
     });
-    return approved;
+  }
+
+  private approvePending(records: ScriptApproval[]) {
+    const approvedAt = new Date().toISOString();
+    for (const record of records) {
+      if (record.state === 'pending') {
+        this.store.put<ScriptApproval>(collection, {
+          ...record,
+          state: 'approved',
+          approvedAt,
+        });
+      }
+    }
+    return approvedAt;
   }
 }

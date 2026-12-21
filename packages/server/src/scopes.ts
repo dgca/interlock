@@ -25,6 +25,8 @@ export const procedureScopes: Readonly<
   'scripts.settings': ADMIN,
   'scripts.saveSettings': ADMIN,
   'scripts.approve': ADMIN,
+  'scripts.inspectPolicy': ADMIN,
+  'scripts.approvePolicy': ADMIN,
 
   // Proposals
   'proposals.create': EXECUTE_AUTHOR,

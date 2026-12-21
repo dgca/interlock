@@ -23,6 +23,8 @@ export const usage = [
   'import-starter <starter-id> [--copy] [--request-id key] [--board-setup json|@file] (publishes a new copy without starting a run; board setup requires a new copy)',
   'export <id>',
   'publish <id> [--cascade]',
+  'policy inspect <workflow-id> (admin only, review the latest published worktree, hooks, permission rules, version and hash. Hooks can be reviewed even without a permission policy.)',
+  'policy approve <workflow-id> <version> <hash> (admin only, approve pending hooks and permission policy if still current. Matching holds in this workflow can resume on the next engine tick.)',
   'work-resources <json|@file> (inspect by workId or runId+executionId; release exact uncertain attempt after stop confirmation)',
   'start <workflow-id> <json|@file> [version] [--title TEXT] [--summary] [--budget json|@file] [--request-id key] [--external-task json|@file] [--tag KEY=VALUE ...] [--priority N] [--after json|@file] [--on-active-external-task allow|reuse|reject|cancel_previous] [--version-policy pinned|latest-compatible] [--hold REASON] (--hold keeps the run queued until board release)',
   'runs [--tag KEY=VALUE ...] [--request-id KEY] [--external-task json|@file] [--workflow ID] [--chain ROOT_RUN_ID] [--status STATUS] [--root-only] [--limit N] [--after-run RUN_ID] [--input-path PATH --equals JSON] (without filters: full runs, newest first, 1000 per page; filters: summaries)',
