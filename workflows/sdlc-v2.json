@@ -66,7 +66,7 @@
               "type": "boolean",
               "default": false,
               "title": "Open a pull request",
-              "description": "Open or update a pull request after the change passes review. Omission finishes locally."
+              "description": "Push the reviewed branch and open a pull request ready for review, or reuse an open one. Request a draft explicitly in the change request. Omit to finish locally."
             },
             "commitArtifacts": {
               "type": "boolean",
@@ -233,7 +233,7 @@
             "prompt": "Write root.taskDir/spec.md for root.request. Reference the request and define the outcome, scope, exclusions, observable behavior and relevant failure cases. Give each testable acceptance criterion a stable ID (AC1, AC2, ...). Leave implementation and verification methods to the plan.\n\nFor visible changes, sketch the user journey and layout using existing screens and components. Cover affected states, keyboard and focus behavior, and narrow screens.\n\nKeep workflow routing details out of artifacts. Apply previous.feedback without renumbering criteria or reopening settled decisions. Return the repository-relative artifactPath, a summary and only open human decisions with recommendations. Use [] if none.",
             "context": {
               "mode": "current",
-              "instructions": "Work only inside root.repoPath. Follow repository instructions over workflow defaults. Preserve unrelated changes.\nKeep notes and scratch files in root.taskDir. Commit planning artifacts only if root.commitArtifacts or repository rules require it.\nResolve routine questions from the repository. Ask only about unsettled scope, public behavior, compatibility, consequential design or authorization.\nUse file tools or plain commands from the repository root. Read with cat, head, tail, rg or git show. Do not use sed, awk, cd, bash -c, heredocs, shell variables, command substitution, background jobs or paths outside the checkout.",
+              "instructions": "Work only inside root.repoPath. Follow repository instructions over workflow defaults. Preserve unrelated changes.\nKeep notes and scratch files in root.taskDir. Commit planning artifacts only if root.commitArtifacts or repository rules require it.\nResolve routine questions from the repository. Ask only about unsettled scope, public behavior, compatibility, consequential design or authorization.",
               "tools": [],
               "skills": [],
               "tier": "max",
@@ -316,7 +316,7 @@
             "prompt": "Ground root.request in the affected code. Write a proportionate root.taskDir/plan.md. For small changes include the problem, outcome and testable acceptance criteria (AC1, AC2, ...). For standard changes reference the criteria in the adjacent spec.md by ID.\n\nExplain the approach. Map stable task IDs and verification to criteria, including expected behavior at risky boundaries. For UI work name components to reuse and a journey to exercise through real controls. Apply previous.feedback, preserve IDs and settled decisions, and explain any necessary criterion correction.\n\nReturn the repository-relative artifactPath, summary and unresolved human decisions with recommendations ([] if none). Use root.checkCommands when supplied. Otherwise propose up to six repository checks, [] only if none exist. Interlock executes them automatically before review.",
             "context": {
               "mode": "current",
-              "instructions": "Work only inside root.repoPath. Follow repository instructions over workflow defaults. Preserve unrelated changes.\nKeep notes and scratch files in root.taskDir. Commit planning artifacts only if root.commitArtifacts or repository rules require it.\nResolve routine questions from the repository. Ask only about unsettled scope, public behavior, compatibility, consequential design or authorization.\nUse file tools or plain commands from the repository root. Read with cat, head, tail, rg or git show. Do not use sed, awk, cd, bash -c, heredocs, shell variables, command substitution, background jobs or paths outside the checkout.",
+              "instructions": "Work only inside root.repoPath. Follow repository instructions over workflow defaults. Preserve unrelated changes.\nKeep notes and scratch files in root.taskDir. Commit planning artifacts only if root.commitArtifacts or repository rules require it.\nResolve routine questions from the repository. Ask only about unsettled scope, public behavior, compatibility, consequential design or authorization.",
               "tools": [],
               "skills": [],
               "tier": "max",
@@ -348,7 +348,7 @@
             "stage": "Planning",
             "stageId": "planning",
             "language": "javascript",
-            "command": "const plan = input.plan;\nconst root = input.root;\nconst open = [...(input.planCount === 1 ? input.spec?.decisions ?? [] : []), ...(plan.decisions ?? [])];\nconst route = open.length ? 'ask' : root.size === 'standard' ? 'review' : root.reviewPolicy === 'always' ? 'ask' : 'build';\nconst clean = (s) => String(s ?? '').replace(/\\s+/g, ' ').trim();\nconst list = open.map((d, n) => (n + 1) + '. **' + clean(d.question) + '**\\n   - **Why it matters:** ' + clean(d.whyItMatters) + '\\n   - **Recommended:** ' + clean(d.recommendation)).join('\\n\\n');\n// Commands pinned in the run input win over the plan's.\nconst checkCommands = root.checkCommands ?? plan.checkCommands ?? [];\nconst commandsBlock = checkCommands.length ? checkCommands.map((c) => '- `' + clean(c) + '`').join('\\n') : '(none)';\nconst contextParts = [plan.summary];\nif (open.length) contextParts.push('## Open decisions (approving accepts each recommendation)\\n\\n' + list);\ncontextParts.push('## Check commands before review\\n\\n' + commandsBlock);\nreturn { route, checkCommands, decisions: open, summary: plan.summary,\n  question: open.length ? (open.length === 1 ? 'Approve this plan and accept 1 recommended decision?' : 'Approve this plan and accept ' + open.length + ' recommended decisions?') : 'Approve this plan before any code is written?',\n  context: contextParts.join('\\n\\n').slice(0, 32000) };\n",
+            "command": "const plan = input.plan;\nconst root = input.root;\nconst open = [...(input.planCount === 1 ? input.spec?.decisions ?? [] : []), ...(plan.decisions ?? [])];\nconst route = open.length ? 'ask' : root.size === 'standard' ? 'review' : root.reviewPolicy === 'always' ? 'ask' : 'build';\nconst clean = (s) => String(s ?? '').replace(/\\s+/g, ' ').trim();\nconst list = open.map((d, n) => (n + 1) + '. **' + clean(d.question) + '**\\n   - **Why it matters:** ' + clean(d.whyItMatters) + '\\n   - **Recommended:** ' + clean(d.recommendation)).join('\\n\\n');\n// Commands pinned in the run input win over the plan's.\nconst checkCommands = root.checkCommands ?? plan.checkCommands ?? [];\nconst contextParts = [plan.summary];\nif (open.length) contextParts.push('## Open decisions (approving accepts each recommendation)\\n\\n' + list);\nreturn { route, checkCommands, decisions: open, summary: plan.summary,\n  question: open.length ? (open.length === 1 ? 'Approve this plan and accept 1 recommended decision?' : 'Approve this plan and accept ' + open.length + ' recommended decisions?') : 'Approve this plan before any code is written?',\n  context: contextParts.join('\\n\\n').slice(0, 32000) };\n",
             "timeoutMs": 10000,
             "inputBindings": {
               "root": {
@@ -489,7 +489,7 @@
             "stage": "Planning",
             "stageId": "planning",
             "language": "javascript",
-            "command": "const fs = await import('node:fs/promises');\nconst path = await import('node:path');\nconst { createHash } = await import('node:crypto');\nconst root = input.root;\nconst repo = await fs.realpath(root.repoPath);\nconst file = await fs.realpath(path.resolve(repo, input.plan.artifactPath));\nconst rel = path.relative(repo, file);\nif (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('The plan must be a file inside the repository');\nconst text = await fs.readFile(file, 'utf8');\nreturn { question: input.ask.question, context: input.ask.context, feedback: input.ask.feedback ?? '',\n  file, revision: createHash('sha256').update(text).digest('hex'),\n  evidence: text.length > 32000 ? text.slice(0, 31900) + '\\n\\n[Plan truncated here; open ' + rel + ' for the rest.]' : text };\n",
+            "command": "const fs = await import('node:fs/promises');\nconst path = await import('node:path');\nconst { createHash } = await import('node:crypto');\nconst root = input.root;\nconst repo = await fs.realpath(root.repoPath);\nconst file = await fs.realpath(path.resolve(repo, input.plan.artifactPath));\nconst rel = path.relative(repo, file);\nif (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('The plan must be a file inside the repository');\nconst text = await fs.readFile(file, 'utf8');\n// Show exactly what Change review receives, even after independent plan review.\n// JSON escapes newlines and controls. Escape backticks, bidi controls and other\n// non-ASCII characters so commands cannot alter the fence or text direction.\nconst commands = JSON.stringify(input.checkCommands, null, 2).replace(/[^\\x20-\\x7e\\n]|`/g,\n  (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));\nconst context = '## Check commands before review\\n\\nThese commands run outside the Agent sandbox with Interlock’s permissions.\\n\\n```json\\n' + commands + '\\n```\\n\\n' + input.ask.context;\nif (context.length > 32000) throw new Error('The plan approval and check commands exceed 32000 characters. Shorten the commands or the approval text before continuing.');\nreturn { question: input.ask.question, context, feedback: input.ask.feedback ?? '',\n  file, revision: createHash('sha256').update(text).digest('hex'),\n  evidence: text.length > 32000 ? text.slice(0, 31900) + '\\n\\n[Plan truncated here; open ' + rel + ' for the rest.]' : text };\n",
             "timeoutMs": 10000,
             "inputBindings": {
               "root": {
@@ -505,6 +505,11 @@
               "ask": {
                 "source": "input",
                 "path": ""
+              },
+              "checkCommands": {
+                "source": "node",
+                "nodeId": "planGate",
+                "path": "checkCommands"
               }
             },
             "position": {
@@ -701,7 +706,7 @@
             "prompt": "Implement root.taskDir/plan.md and, for standard changes, spec.md. Respect human answers in previous. Approval accepts recommended options unless the response says otherwise. Flag a mistaken plan instead of silently changing scope.\n\nUse root.branch if root.dedicatedBranch, otherwise create or reuse a task branch from root.baseCommit. Never commit to the base branch, push, merge or deploy.\n\nOn repair, inspect changes since review.reviewedCommit. Return resolutions by ID for every implementation finding. Fix failures caused by the change, including rule-checks. Explain anything not_fixed. Leave unrelated environment failures alone. Never weaken criteria or tests.\n\nReuse existing patterns, update affected docs and add regression coverage. Run only focused checks. Interlock runs root.checkCommands when supplied, otherwise plan.checkCommands, before review. For visible changes exercise the planned journey using real controls and save rendered evidence under root.taskDir.\n\nCommit intended changes and leave tracked files clean. Return the branch, full HEAD hash as headCommit, summary and actual check results. If a decision blocks progress, commit work so far and return status question with recommendations. Otherwise return done with questions [].",
             "context": {
               "mode": "current",
-              "instructions": "Work only inside root.repoPath. Follow repository instructions over workflow defaults. Preserve unrelated changes.\nKeep notes and scratch files in root.taskDir. Commit planning artifacts only if root.commitArtifacts or repository rules require it.\nResolve routine questions from the repository. Ask only about unsettled scope, public behavior, compatibility, consequential design or authorization.\nUse file tools or plain commands from the repository root. Read with cat, head, tail, rg or git show. Do not use sed, awk, cd, bash -c, heredocs, shell variables, command substitution, background jobs or paths outside the checkout.",
+              "instructions": "Work only inside root.repoPath. Follow repository instructions over workflow defaults. Preserve unrelated changes.\nKeep notes and scratch files in root.taskDir. Commit planning artifacts only if root.commitArtifacts or repository rules require it.\nResolve routine questions from the repository. Ask only about unsettled scope, public behavior, compatibility, consequential design or authorization.",
               "tools": [],
               "skills": [],
               "tier": "balanced",
@@ -1115,10 +1120,10 @@
             },
             "stage": "Delivery",
             "stageId": "delivery",
-            "prompt": "Draft the PR for review.reviewedCommit on deliver.branch. Interlock handles delivery. Stay offline. Do not run gh, edit, commit, switch branches, push or wait for CI.\n\nFollow repository conventions and template sections. Explain what changed, why, evidence per criterion, checks, open minor findings and review.limitations marked “For delivery:”. Link root.issue if present. Describe evidence directly because the worktree and root.taskDir are temporary.\n\nReturn the title and complete Markdown description. Set draft only if required by the repository. Include only requested, existing labels and reviewers. Use the repository's specified baseBranch or the branch behind root.baseCommit, null for the default.",
+            "prompt": "Write the PR title and description for review.reviewedCommit on deliver.branch. Interlock handles delivery. Stay offline. Do not run gh, edit, commit, switch branches, push or wait for CI.\n\nFollow repository conventions and template sections. Explain what changed, why, evidence per criterion, checks, open minor findings and review.limitations marked “For delivery:”. Link root.issue if present. Describe evidence directly because the worktree and root.taskDir are temporary.\n\nReturn the title and complete Markdown description. Set draft to false for a ready pull request unless root.request explicitly asks for a draft or the repository requires one. Include only requested, existing labels and reviewers. Use the repository's specified baseBranch or the branch behind root.baseCommit, null for the default.",
             "context": {
               "mode": "current",
-              "instructions": "Work only inside root.repoPath. Follow repository instructions over workflow defaults. Preserve unrelated changes.\nUse file tools or plain commands from the repository root. Read with cat, head, tail, rg or git show. Do not use sed, awk, cd, bash -c, heredocs, shell variables, command substitution, background jobs or paths outside the checkout.",
+              "instructions": "Work only inside root.repoPath. Follow repository instructions over workflow defaults. Preserve unrelated changes.",
               "tools": [],
               "skills": [],
               "tier": "fast"
@@ -1271,7 +1276,7 @@
             "prompt": "Automatic PR delivery failed (publish.reason). Use repository tooling to push deliver.branch at review.reviewedCommit and open the PR using describe, including its draft flag, labels, reviewers and baseBranch (default if null). Reuse an existing open PR for the branch.\n\nNever force-push, push to the base or default branch, change reviewed code, rewrite an existing PR, merge or wait for CI. If delivery requires a branch change or is blocked, return prUrl null and explain why. Otherwise return the actual URL and summary.",
             "context": {
               "mode": "current",
-              "instructions": "Work only inside root.repoPath. Follow repository instructions over workflow defaults. Preserve unrelated changes.\nUse file tools or plain commands from the repository root. Read with cat, head, tail, rg or git show. Do not use sed, awk, cd, bash -c, heredocs, shell variables, command substitution, background jobs or paths outside the checkout.",
+              "instructions": "Work only inside root.repoPath. Follow repository instructions over workflow defaults. Preserve unrelated changes.",
               "tools": [],
               "skills": [],
               "tier": "fast"
@@ -2079,113 +2084,7 @@
             "target": "stopOutput",
             "port": "stop"
           }
-        ],
-        "permissionPolicy": {
-          "allow": [
-            {
-              "kind": "read"
-            },
-            {
-              "kind": "edit"
-            },
-            {
-              "kind": "command",
-              "pattern": "git status"
-            },
-            {
-              "kind": "command",
-              "pattern": "git status *"
-            },
-            {
-              "kind": "command",
-              "pattern": "git diff"
-            },
-            {
-              "kind": "command",
-              "pattern": "git diff *"
-            },
-            {
-              "kind": "command",
-              "pattern": "git log"
-            },
-            {
-              "kind": "command",
-              "pattern": "git log *"
-            },
-            {
-              "kind": "command",
-              "pattern": "git show *"
-            },
-            {
-              "kind": "command",
-              "pattern": "git blame *"
-            },
-            {
-              "kind": "command",
-              "pattern": "git rev-parse *"
-            },
-            {
-              "kind": "command",
-              "pattern": "git ls-files *"
-            },
-            {
-              "kind": "command",
-              "pattern": "git merge-base *"
-            },
-            {
-              "kind": "command",
-              "pattern": "git branch --show-current"
-            },
-            {
-              "kind": "command",
-              "pattern": "git add *"
-            },
-            {
-              "kind": "command",
-              "pattern": "git commit *"
-            },
-            {
-              "kind": "command",
-              "pattern": "ls"
-            },
-            {
-              "kind": "command",
-              "pattern": "ls *"
-            },
-            {
-              "kind": "command",
-              "pattern": "pwd"
-            },
-            {
-              "kind": "command",
-              "pattern": "cat *"
-            },
-            {
-              "kind": "command",
-              "pattern": "head *"
-            },
-            {
-              "kind": "command",
-              "pattern": "tail *"
-            },
-            {
-              "kind": "command",
-              "pattern": "wc *"
-            },
-            {
-              "kind": "command",
-              "pattern": "rg *"
-            },
-            {
-              "kind": "command",
-              "pattern": "grep *"
-            },
-            {
-              "kind": "command",
-              "pattern": "find *"
-            }
-          ]
-        }
+        ]
       },
       "draftRevision": 1,
       "versions": []
@@ -2801,7 +2700,8 @@
             "target": "done",
             "port": "default"
           }
-        ]
+        ],
+        "agentPermissions": "standard"
       },
       "draftRevision": 1,
       "versions": [
@@ -3413,7 +3313,8 @@
                 "target": "done",
                 "port": "default"
               }
-            ]
+            ],
+            "agentPermissions": "standard"
           }
         }
       ]
@@ -4420,7 +4321,8 @@
               "pattern": "find *"
             }
           ]
-        }
+        },
+        "agentPermissions": "standard"
       },
       "draftRevision": 1,
       "versions": [
@@ -5429,7 +5331,8 @@
                   "pattern": "find *"
                 }
               ]
-            }
+            },
+            "agentPermissions": "standard"
           }
         }
       ]
