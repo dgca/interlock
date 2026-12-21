@@ -147,8 +147,7 @@ it('treats sdlc-v2 as the SDLC starter, for listing, importing and board setup',
     created: false,
     workflow: { id: added.workflow.id },
   });
-  // A bundled starter is not an import: neither the root's policy nor its
-  // reviewers' policies need approval.
+  // The bundled reviewer policies need no separate approval.
   const copies = e.store
     .list<{ id: string }>('starterCopies')
     .filter(
@@ -156,7 +155,13 @@ it('treats sdlc-v2 as the SDLC starter, for listing, importing and board setup',
     );
   for (const id of [added.workflow.id, ...copies.map((copy) => copy.id)]) {
     const definition = e.store.getVersion(id, 1)!.definition;
-    expect(definition.permissionPolicy?.allow.length).toBeGreaterThan(0);
+    if (id === added.workflow.id) {
+      expect(definition.agentPermissions).toBeUndefined();
+      expect(definition.permissionPolicy).toBeUndefined();
+    } else {
+      expect(definition.agentPermissions).toBe('standard');
+      expect(definition.permissionPolicy?.allow.length).toBeGreaterThan(0);
+    }
     expect(e.scriptApprovals.pendingPolicy(id, definition)).toBeFalsy();
   }
   expect(copies).toHaveLength(2);
@@ -232,6 +237,17 @@ it('gives each SDLC copy its own published Plan review and Change review, tracke
   const first = add(e, 'a');
   const second = add(e, 'b', true);
   for (const { workflow } of [first, second]) {
+    const { nodes } = e.store.getVersion(workflow.id, 1)!.definition;
+    for (const id of ['planAsk', 'changeReview'])
+      expect(nodes.find((node) => node.id === id)).toMatchObject({
+        inputBindings: {
+          checkCommands: {
+            source: 'node',
+            nodeId: 'planGate',
+            path: 'checkCommands',
+          },
+        },
+      });
     const calls = helpers(workflow.id);
     expect(calls).toHaveLength(2);
     for (const [id, version] of calls) {

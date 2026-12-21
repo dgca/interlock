@@ -63,37 +63,34 @@ async function simulate(e: Engine, suite: TestSuite, caseId: string) {
   );
 }
 
-// Every starter workflow inherits the shared default, so one choice covers
-// them all. Both reviewers carry the same read-only policy, so under Standard
-// they read without asking and still ask before any edit.
-it('ships every workflow without a permission level and reviewers with a read-only policy', () => {
-  const levels = (b: { workflows: unknown[] }) =>
-    (
-      b.workflows as {
-        name: string;
-        draft: { agentPermissions?: string };
-        versions: { definition: { agentPermissions?: string } }[];
-      }[]
-    ).map((w) => [
-      w.name,
-      [w.draft, ...w.versions.map((v) => v.definition)].map(
-        (d) => d.agentPermissions ?? null,
-      ),
-    ]);
-  expect(levels(bundle)).toEqual([
-    ['SDLC workflow', [null]],
-    ['Plan review', [null, null]],
-    ['Change review', [null, null]],
-  ]);
-  const [, plan, change] = bundle.workflows;
-  for (const definition of [plan.draft, plan.versions[0].definition])
-    expect(definition.permissionPolicy).toEqual(change.draft.permissionPolicy);
-  const rules = change.draft.permissionPolicy.allow.map((rule) =>
+it('inherits author permissions and gives Standard reviewers read and inspection rules', () => {
+  const [root, plan, change] = bundle.workflows;
+  expect(root.draft).not.toHaveProperty('agentPermissions');
+  expect(root.draft).not.toHaveProperty('permissionPolicy');
+  for (const node of root.draft.nodes.filter((n) => n.kind === 'agent')) {
+    expect(node).not.toHaveProperty('permissions');
+    expect(node.context?.instructions).not.toContain('plain commands');
+  }
+  for (const helper of [plan, change]) {
+    for (const definition of [helper.draft, helper.versions[0].definition]) {
+      expect(definition.agentPermissions).toBe('standard');
+      expect(definition.permissionPolicy).toEqual(
+        change.draft.permissionPolicy,
+      );
+    }
+  }
+  const rules = change.draft.permissionPolicy!.allow.map((rule) =>
     'pattern' in rule ? rule.pattern : rule.kind,
   );
+  expect(rules).toEqual(expect.arrayContaining(['read', 'git diff *']));
   for (const write of ['edit', 'git add *', 'git commit *'])
     expect(rules).not.toContain(write);
-  expect(levels(prWatcher).flatMap(([, l]) => l)).not.toContain('standard');
+  for (const workflow of prWatcher.workflows)
+    for (const d of [
+      workflow.draft,
+      ...workflow.versions.map((v) => v.definition),
+    ])
+      expect(d).not.toHaveProperty('agentPermissions');
 });
 
 it('ships the same fresh reviewer in each helper draft and its pinned version', () => {
@@ -157,6 +154,7 @@ const scripts = (id: string) =>
   ) as Record<string, string>;
 type Output = {
   taskDir: string;
+  checkCommands?: string[];
   context?: string;
   route: string;
   verdict: string;
@@ -177,20 +175,46 @@ const run = (command: string, input: unknown) =>
     (name) => import(name),
   );
 
-it('presents the effective check commands for approval, including an explicitly empty list', async () => {
-  const { planGate } = scripts(bundle.rootId);
-  const plan = { summary: 'Fix the importer', checkCommands: ['npm test'] };
-  for (const checkCommands of [null, [], ['npm run verify']]) {
-    const gate = await run(planGate, {
-      root: { size: 'small', reviewPolicy: 'always', checkCommands },
-      plan,
-      planCount: 1,
-    });
-    const expected = checkCommands ?? plan.checkCommands;
-    expect(gate).toMatchObject({ route: 'ask', checkCommands: expected });
-    expect(gate.context).toContain(expected[0] ?? '(none)');
-  }
-});
+it.each(['small', 'standard'])(
+  'shows the exact checks at %s plan approval',
+  async (size) => {
+    const { planGate, planReviewRoute, planAsk } = scripts(bundle.rootId);
+    const repoPath = mkdtempSync(join(tmpdir(), 'plan-approval-'));
+    dirs.push(repoPath);
+    const artifactPath = 'plan.md';
+    writeFileSync(join(repoPath, artifactPath), '# Plan');
+    const tricky = ' echo  "a  b"\t\n```\r\n\u202e*hidden* ';
+    const plan = {
+      artifactPath,
+      summary: 'Plan',
+      checkCommands: ['npm test', tricky],
+    };
+    const review = { verdict: 'ready', findings: [], summary: 'Reviewed' };
+    for (const checkCommands of [null, [], ['verify', tricky]]) {
+      const root = { repoPath, size, reviewPolicy: 'always', checkCommands };
+      const gate = await run(planGate, { root, plan, planCount: 1 });
+      const expected = checkCommands ?? plan.checkCommands;
+      expect(gate.checkCommands).toEqual(expected);
+      const ask =
+        gate.route === 'review'
+          ? await run(planReviewRoute, { root, review, count: 1 })
+          : gate;
+      expect(ask.route).toBe('ask');
+      const input = { root, plan, ask, checkCommands: gate.checkCommands };
+      const { context } = await run(planAsk, input);
+      expect(context).toContain(
+        size === 'small' ? plan.summary : review.summary,
+      );
+      expect(context).toContain('outside the Agent sandbox');
+      const block = context!.split('```')[1].slice('json\n'.length);
+      expect(block).not.toContain('\u202e');
+      expect(JSON.parse(block)).toEqual(expected);
+      await expect(
+        run(planAsk, { ...input, checkCommands: ['x'.repeat(32000)] }),
+      ).rejects.toThrow(/exceed 32000/);
+    }
+  },
+);
 
 it('never promotes a request for changes to an approval', async () => {
   const plan = scripts(`${bundle.rootId}-plan-review`);
@@ -385,6 +409,7 @@ it('runs the setup, check, verdict, routing and delivery Scripts on a real repos
   const capture = await run(S.planAsk, {
     root,
     plan,
+    checkCommands: [],
     ask: { question: 'q', context: 'c' },
   });
   writeFileSync(join(repo, planPath), '# changed');
@@ -597,7 +622,7 @@ esac
   const describe = {
     title: '-Fix: reimport',
     description: 'What changed',
-    draft: true,
+    draft: false,
     labels: ['bug'],
     reviewers: [],
     baseBranch: 'main',
@@ -723,18 +748,23 @@ esac
         '--title=-Fix: reimport',
         '--body-file=-',
         '--base=main',
-        '--draft',
         '--label=bug',
       ]),
     );
     expect(args.some((a) => a.startsWith('--repo'))).toBe(false);
+    expect(args).not.toContain('--draft');
     expect(readFileSync(join(gh, 'body'), 'utf8')).toBe('What changed');
+
+    expect(await publish({ draft: true })).toMatchObject({ route: 'opened' });
+    expect(readFileSync(join(gh, 'args'), 'utf8').split('\n')).toContain(
+      '--draft',
+    );
 
     // An open pull request for the branch is reused, not created again, and
     // differences from what was asked for are noted.
     rmSync(join(gh, 'args'));
     flag('existing', true);
-    expect(await publish()).toMatchObject({
+    expect(await publish({ draft: true })).toMatchObject({
       route: 'opened',
       prUrl: 'https://ghe.example.test/o/r/pull/7',
       existing: true,

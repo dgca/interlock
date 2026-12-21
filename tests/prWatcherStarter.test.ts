@@ -102,12 +102,13 @@ it('simulates the pull request watcher routes', async () => {
   });
   e.publish(workflowId);
   await check(entries[1]);
-  // The fix is reviewed by SDLC v2's own Change review, not a variant of it.
+  // Both starters use the same Change review. Only SDLC pins its permissions.
   const review = (b: typeof bundle | typeof sdlcV2, id: string) =>
     b.workflows.find((w) => w.id === id)!.versions[0].definition;
-  expect(review(bundle, `${bundle.rootId}-change-review`)).toEqual(
-    review(sdlcV2, `${sdlcV2.rootId}-change-review`),
-  );
+  expect(review(sdlcV2, `${sdlcV2.rootId}-change-review`)).toEqual({
+    ...review(bundle, `${bundle.rootId}-change-review`),
+    agentPermissions: 'standard',
+  });
 });
 
 // One check of the real Scripts against temporary Git repositories, with a

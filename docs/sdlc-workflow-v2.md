@@ -10,7 +10,7 @@ Each import publishes a new SDLC copy and its own copies of Plan review and Chan
 
 The steps need a coding agent with file access, Git and the repository's tools: a [managed executor](managed-executors.md) or a [connected agent](connect-harness.md). The plan and change reviewers need fresh context: a new session or an isolated subagent. Pull requests need the [GitHub CLI](https://cli.github.com/) signed in, or an agent with the repository's own tooling and credentials. See [Open the pull request](#open-the-pull-request).
 
-To run it unattended, open the SDLC workflow's **Workflow settings**, choose a harness as **Default Agent executor**, and publish. Plan review and Change review set no executor of their own, so they use the SDLC workflow's harness; you do not need to set it on them or re-pin them.
+For managed execution, choose **Default Agent executor** in **Workflow settings** and publish. Plan review and Change review inherit the harness and use their own [reviewer permissions](#reviewer-access).
 
 ## Start a change
 
@@ -38,7 +38,7 @@ To run it unattended, open the SDLC workflow's **Workflow settings**, choose a h
 
 1. **Setup.** A Script resolves the checkout, the base commit and the task folder. No agent is needed.
 2. **Spec and plan.** One author session (`author` continuity group) writes the acceptance criteria in the plan for small changes and in the spec for standard changes. The plan links each task and its verification to those criteria by ID. The author proposes checks if you omitted `checkCommands`. Open decisions go to a person.
-3. **Plan approval.** A plan without open decisions goes to the build (small, `auto`) or to **Plan review** (standard). A request for changes goes back to planning even if the reviewer lists no major findings. At the review limit a person decides. Approval covers only the plan text shown.
+3. **Plan approval.** A plan without open decisions goes to the build (small, `auto`) or to **Plan review** (standard). A request for changes goes back to planning even if the reviewer lists no major findings. At the review limit a person decides. Each approval shows the effective check commands as a JSON array, preserving whitespace and line breaks. If the commands and approval context exceed 32,000 characters, the step fails before the build.
 4. **Build.** The author session implements and commits. It runs only focused tests, because Change review runs the full checks. If it needs a decision on scope, public behavior, compatibility or authorization, it returns its questions and a person answers in a text field.
 5. **Change review.** The `checks` Script runs the selected commands at the built commit and retries each failure once. A fresh reviewer checks the diff and the evidence for each criterion, flags passes on retry as flaky, and reports concrete defects. On later rounds the reviewer verifies earlier fixes by finding ID and can focus on the changed areas when fixes are local. A Script applies the verdict rules. Each finding has an owner:
    - `implementation` findings go back to the build, which reports a resolution for each.
@@ -78,9 +78,9 @@ Review rounds and question rounds share one checkpoint, **Continue past the limi
 
 ## Open the pull request
 
-With `createPr: true`, delivery takes three steps after the reviewed commit is confirmed:
+Set `createPr: true` to open a pull request **ready for review** after the change passes. For a draft, ask for one explicitly in `request`. The agent also selects a draft if the repository requires it. Reusing a pull request preserves its existing draft state.
 
-1. **Write the pull request.** An agent reads the repository's pull request template and returns a title and description, and optionally draft, labels, reviewers and a base branch. It is told not to push, run `gh` or use the network.
+1. **Write the pull request.** An agent reads the repository's pull request template and returns a title, description, draft flag, labels, reviewers and base branch. It is told not to push, run `gh` or use the network.
 2. **Push and open the pull request.** A Script checks again that the checkout is at the reviewed commit with no uncommitted changes to tracked files. It pushes the branch and runs `gh pr create` in the checkout, so `gh` finds the repository from its Git remote, on github.com or a GitHub Enterprise host. If the branch already has an open pull request, the Script pushes to it and returns that one, leaving its title and description as they were.
 3. **Fallback.** When the Script cannot deliver, the agent opens the pull request as earlier versions did, and the result's `limitations` say why. The agent is told never to force-push and never to push to the base or default branch.
 
@@ -144,45 +144,29 @@ Each workflow can be checked with [fixture simulation](workflow-simulation.md), 
 
 ## Run with few approvals
 
-The quickest way is **Full access**. It is the level when no default agent permissions are chosen; you can also choose it in **AI Settings → Execution settings → Default agent permissions**, or when you first enable a harness. SDLC, **Plan review** and **Change review** set no level of their own, so they follow it and run without asking. Full access removes the harness sandbox and approval prompts, so use it only on a repository you trust. Copies imported before this change set **Standard** on the workflow; switch their **Agent permissions** to **Use default** to follow the default.
+The author in a new SDLC copy inherits the harness's permission setting, then **AI Settings → Execution settings → Default agent permissions**. When neither is set, the author gets **Full access**. This turns off the harness sandbox and routine approval prompts, so use it only with trusted repositories. A worktree separates checkouts but does not restrict what the author can access.
 
-To keep approvals but skip routine ones, choose **Standard** as the default (or on the workflow) and use the permission policy below.
+The starter sets no author permission rules. If you selected **Standard**, the harness can still ask before running commands or editing files. **Read only** prevents the author from implementing the change. To choose a different level just for SDLC, set **Agent permissions** in **Workflow settings** and publish. Connected agents retain their own permissions.
 
-Under **Standard**, every Agent action asks a person, but the check commands Interlock runs before each review do not: they run as a Script with your permissions, not as an Agent action. When the plan chooses them and `reviewPolicy` is `auto` on a small change, nobody sees them before they run. Pin them with the `checkCommands` input, or use `reviewPolicy: "always"` to approve each plan first; plan approval lists the commands.
+**Check commands run outside the Agent sandbox.** The Change review Script runs them with Interlock's permissions before each review. On a small change with `reviewPolicy: "auto"`, the plan can choose commands that run without anyone seeing them first. Pin the commands with `checkCommands` or set `reviewPolicy: "always"` to inspect each plan before the build. Git hooks can also run repository code, including during a push with your credentials.
 
-A managed Agent session with **Standard** permissions asks a person before it edits a file or runs a command. The starter ships a conservative [permission policy](permission-policy.md) on **SDLC workflow** and a narrower, read-only one on **Plan review** and **Change review**. SDLC's allows routine reading, editing and Git bookkeeping without asking; the reviewers' allow reading and read-only Git commands (`git status`, `git diff *`, `git log *`) under **Standard** so a reviewer still asks before it edits anything. Setting **Agent permissions: Read only** forbids shell commands on Claude Code and Pi (even commands in the workflow's permission policy), so keep **Standard** when you want the reviewers' policy to run Git inspection commands. A policy applies only inside a run's own [Git worktree](managed-workspaces.md), so turn that on first:
+### Reviewer access
+
+Plan review and Change review each start fresh in the author's checkout. New copies explicitly set both helpers to **Standard**, overriding the harness and global defaults for these steps. Reviewers are instructed to inspect without editing. Their [permission policies](permission-policy.md) let them read, search and inspect Git history and diffs in a managed worktree. The rules do not authorize editing, staging or committing. Standard can still allow a reviewer to request additional actions. Claude Code and Pi block shell commands such as `git diff` under **Read only**, even with these rules.
+
+To use the reviewer policies, enable a [managed worktree](managed-workspaces.md).
 
 1. Open **SDLC workflow**, then **Workflow settings**.
 2. Turn on **Give each run its own Git worktree** and enter the absolute path of your repository. Keep the branch template's `{runId}`.
 3. Publish.
 
-Each run then works on its own `interlock/<run id>` branch in a worktree under the Interlock data folder, and the builder commits on that branch. Plan review and Change review run in the same worktree, because invoked workflows share their caller's. `repoPath` is not needed while the setting is on. Without it, supply `repoPath`; every Agent action then asks, as before.
+Each run works on its own `interlock/<run id>` branch. The worktree takes precedence over `repoPath`. Without a worktree, supply `repoPath` and expect routine reviewer approval requests.
 
-When the run finishes, Interlock removes the worktree and keeps the branch. Planning notes in the task folder are untracked unless `commitArtifacts` is on; if the repository does not ignore that folder, Interlock keeps the worktree instead of deleting them. Ignore the folder (for example `.tasks/`) or remove the kept worktree yourself.
+When the run finishes, Interlock removes a clean worktree and keeps the branch. Planning notes are normally untracked. If the repository does not ignore the task folder, Interlock keeps the worktree to preserve those files. Ignore the folder (for example `.tasks/`), use `commitArtifacts` when appropriate, or remove the kept worktree yourself.
 
 ### First run
 
-The bundled starter's policies apply on its first run without an approval step. Approval is needed when a policy arrives another way: a run of a copy imported from `workflows/sdlc-v2.json`, or a run after an agent changed a policy or the worktree setting over MCP, waits at its entry with an **Approve permission policy** request in **Review**. Your own edit in **Workflow settings** applies without approval.
-
-### What the policies allow
-
-| Rule                                                                                                                                                                               | SDLC | Plan review and Change review | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `read`                                                                                                                                                                             | Yes  | Yes                           | Agents read files only inside the worktree.                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `edit`                                                                                                                                                                             | Yes  | No                            | The author writes the spec, plan and code. A reviewer must not change what it reviews. Interlock always asks before anything under `.git` is edited.                                                                                                                                                                                                                                                                                                                     |
-| `git status`, `git diff`, `git log` (with or without arguments), `git show *`, `git blame *`, `git rev-parse *`, `git ls-files *`, `git merge-base *`, `git branch --show-current` | Yes  | Yes                           | Read-only Git. They run a program only if your own Git configuration names one (an external diff or text conversion), which an agent cannot edit under this policy. Interlock asks for `--ext-diff`, `-c` and `-C`.                                                                                                                                                                                                                                                      |
-| `git add *`, `git commit *`                                                                                                                                                        | Yes  | No                            | The builder commits its work for review. Reviewers do not commit. `git commit` runs the repository's commit hooks. If your hooks live in the tree (for example `core.hooksPath` set to `.husky`), an agent can edit them and they run on its next commit: that is code execution. Remove `git commit *` for such repositories, or accept it. The delivery Script's `git push` runs pre-push hooks the same way, with your Git and GitHub credentials in its environment. |
-| `ls`, `pwd`, `cat *`, `head *`, `tail *`, `wc *`, `rg *`, `grep *`, `find *`                                                                                                       | Yes  | Yes                           | Reading and searching. Every path argument must stay inside the worktree. Interlock asks for `find -exec`, `-delete` and `-fprint`, and `rg --pre`.                                                                                                                                                                                                                                                                                                                      |
-
-None of the policies has a rule for package managers, test runners, `node`, `sed`, `awk` or `git push`: each can run arbitrary code (`pnpm test` runs whatever the repository's test script does, `sed` has an `e` command). `git grep` is also left out, because its `-O` option opens files with a program you name. When an agent runs a focused test, it asks. No agent needs to push: a Script opens the pull request, and an agent pushes only when that Script falls back to it.
-
-The workflows avoid most of those requests by design:
-
-- Change review's `checks` Script runs your supplied commands or, if omitted, the plan's commands. Scripts run with Interlock's permissions without asking for approval. The builder runs focused tests. The reviewer needs a concrete reason to rerun a passing check.
-- Every agent is told to run plain commands: no heredocs, `$` variables or command substitution, `cd`, `bash -c` or background jobs, and no files outside the repository such as `/tmp`. Interlock asks for all of those. Agents read with `cat`, `head`, `tail`, `rg` or `git show` rather than `sed` or `awk`.
-- Every file the workflow writes stays in the worktree: notes and scratch files go in the task folder.
-
-To allow your repository's own commands, add rules such as `{ "kind": "command", "pattern": "pnpm test *" }` in **Workflow settings → Permission policy**. Treat each as code execution: an agent that can edit files can change what the command runs. See [the policy's limits](permission-policy.md#limits).
+The bundled reviewer policies and your own edits in **Workflow settings** need no separate approval. With the default settings, importing `workflows/sdlc-v2.json` as a file or changing a reviewer's policy over MCP makes the affected workflow wait at its entry. Open **Approve permission policy** in **Review**, inspect the rules and choose **Approve and run** if you trust them. File imports also require [approval for each imported Script](reuse-work.md#approve-imported-scripts) when the run first reaches it.
 
 Without the worktree setting, a run must start from a checkout with no uncommitted changes to tracked files, so the checks test what was committed; the setup step refuses otherwise. A review round whose check commands were skipped cannot pass, and the result never reports `verification: "passed"` for it.
 
@@ -246,6 +230,6 @@ A run that reaches its budget waits and appears in **Runs → Needs attention** 
 
 ## Existing libraries
 
-Existing copies keep their prompts and delivery steps when you upgrade Interlock. In copies added before Script delivery, an agent pushes and opens the pull request, and its description may still point reviewers at the task folder. To use the shorter agent instructions and current delivery steps, choose **Add another copy** and move your edits to it.
+Existing copies keep their permissions, prompts and delivery steps when you upgrade Interlock. In copies added before Script delivery, an agent pushes and opens the pull request, and its description may still point reviewers at the task folder. To use the current permission settings and delivery steps, choose **Add another copy** and move your edits to it.
 
 Adding this starter never changes copies of the original SDLC workflow. The picker does not count an original copy as a copy of this starter, so it offers **Add to library**; a copy added earlier as SDLC workflow v2 shows **Open workflow**. See [starter workflows](starter-workflows.md).

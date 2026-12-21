@@ -70,7 +70,7 @@ const catalog = [
     summary:
       'Plan, build, and review a change, with its own Plan and Change review.',
     requirements:
-      'Coding agent and fresh reviewer. Agents ask until its Git worktree is on. Plan check commands run unprompted; pin them with checkCommands.',
+      'The coding agent inherits your permissions (Full access by default). Fresh reviewers use Standard with Git inspection in a managed worktree. Checks run without prompting. Pin them with checkCommands.',
   },
   {
     id: 'pr-watcher',
