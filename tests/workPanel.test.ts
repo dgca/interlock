@@ -297,3 +297,21 @@ it.each([
   expect(container.textContent).toContain('Managed session requires attention');
   expect(container.textContent).not.toContain('Claim for manual completion');
 });
+it('shows an external claim and its guidance channel without managed messaging or manual controls', async () => {
+  work = engine.claim(
+    work.id,
+    { workerId: 'codex-desktop', freshContext: false, tools: [], skills: [] },
+    10,
+  );
+  await render();
+  expect(container.textContent).toContain('Connected agent · Attempt 1');
+  expect(container.textContent).toContain('codex-desktop');
+  expect(container.querySelector('time')?.dateTime).toBe(work.leaseUntil);
+  expect(container.textContent).toContain(
+    'conversation where it claimed the work',
+  );
+  expect(container.textContent).toContain(work.prompt);
+  expect(container.textContent).not.toContain('Renew claim');
+  expect(container.textContent).not.toContain('Message agent');
+  expect(container.querySelector('textarea')).toBeNull();
+});

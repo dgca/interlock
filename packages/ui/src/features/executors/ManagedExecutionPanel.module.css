@@ -15,16 +15,15 @@
 }
 .heading > div:first-child {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
+  color: var(--text-secondary);
 }
-.heading span {
+.heading > div:first-child > span {
   font-size: 12px;
 }
-.heading > div > span {
-  color: var(--muted);
-}
+
 .reason,
 .explanation {
   color: var(--text-secondary);
@@ -160,9 +159,6 @@
   color: var(--muted);
   flex-shrink: 0;
 }
-.stop {
-  margin: 0;
-}
 .heading > div:first-child {
   margin-right: auto;
 }
@@ -171,32 +167,26 @@
   margin-top: 12px;
 }
 .attention {
-  min-height: 0;
-  flex-shrink: 1;
-  max-height: 45%;
-  overflow: auto;
-  scrollbar-color: var(--border-strong) transparent;
+  flex-shrink: 0;
 }
 .views {
   margin-top: 16px;
-  min-height: 260px;
+  min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
 }
-.views > :global(.mantine-SegmentedControl-root) {
+.views > :global(.mantine-Tabs-list) {
   flex-shrink: 0;
 }
 .viewPanel {
-  padding-top: 16px;
   min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
 }
 .views .detailBody {
-  overflow: auto;
-  scrollbar-color: var(--border-strong) transparent;
+  flex: none;
 }
 .detailBody > details {
   margin-top: 24px;
@@ -331,8 +321,4 @@
   .details dd + dt {
     margin-top: 10px;
   }
-}
-
-.viewPanel[hidden] {
-  display: none;
 }

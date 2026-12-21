@@ -184,10 +184,9 @@ it('keeps single-choice questions within their native options', async () => {
 });
 
 async function chooseView(view: string) {
-  const input = container.querySelector<HTMLInputElement>(
-    `input[type="radio"][value="${view}"]`,
-  )!;
-  await act(async () => input.click());
+  await act(async () =>
+    button(view === 'conversation' ? 'Conversation' : 'Details').click(),
+  );
 }
 function button(text: string) {
   const result = [...container.querySelectorAll('button')].find(
@@ -431,7 +430,7 @@ it('keeps the conversation draft through the Details view and isolates historica
   });
   await chooseView('details');
   const detailPanel = container.querySelector<HTMLElement>(
-    'section[aria-label="Execution details"]',
+    '[role="tabpanel"][id$="-panel-details"]',
   )!;
   expect(detailPanel.textContent).toContain('Harness');
   expect(detailPanel.hidden).toBe(false);

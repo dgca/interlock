@@ -2,16 +2,19 @@ import {
   Badge,
   Checkbox,
   NativeSelect,
+  Menu,
   Skeleton,
   Textarea,
   Button,
-  SegmentedControl,
+  Tabs,
 } from '../../design-system';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   ArrowUpRight,
+  Bot,
+  MoreHorizontal,
   Check,
   Copy,
   MessageSquare,
@@ -42,16 +45,19 @@ export function ManagedExecutionPanel({
   work,
   onRefresh,
   children,
+  linkedRequests,
 }: {
   work: Omit<WorkRequest, 'token'>;
   onRefresh: () => void;
   children?: ReactNode;
+  linkedRequests?: Pick<ExecutorRequest, 'id'>[];
 }) {
   // A new attempt must never inherit a previous attempt's confirmation or feedback.
   return (
     <Execution
       key={`${work.id}:${work.attempt}`}
       work={work}
+      linkedRequests={linkedRequests}
       onRefresh={onRefresh}
       children={children}
     />
@@ -61,10 +67,12 @@ function Execution({
   work,
   onRefresh,
   children,
+  linkedRequests,
 }: {
   work: Omit<WorkRequest, 'token'>;
   onRefresh: () => void;
   children?: ReactNode;
+  linkedRequests?: Pick<ExecutorRequest, 'id'>[];
 }) {
   const generation = useRef(0);
   const inFlight = useRef(false);
@@ -194,9 +202,13 @@ function Execution({
     <div className={styles.panel}>
       <div className={styles.heading}>
         <div>
+          <Bot size={16} aria-hidden />
           <strong>
             {viewingCurrent ? record.profile.name : 'Recorded session'}
           </strong>
+          {!inspection?.history.length && (
+            <span>· Attempt {record.attempt}</span>
+          )}
         </div>
         <Badge
           tt="none"
@@ -221,40 +233,49 @@ function Execution({
               : stateLabels[viewed.state]}
         </Badge>
         {active && viewingCurrent && (
-          <div className={styles.stop}>
-            <Button
-              variant="danger"
-              disabled={!!busy}
-              aria-busy={busy === 'stop'}
-              onClick={() =>
-                void perform(
-                  'stop',
-                  () =>
-                    api.executors.manage.mutate({
-                      action: 'stop',
-                      executionId: record.id,
-                    }),
-                  'Stop requested. Check that the agent and its commands have stopped before retrying.',
-                )
-              }
-            >
-              <Square size={14} aria-hidden="true" />
-              {busy === 'stop' ? 'Stopping…' : 'Stop agent'}
-            </Button>
-          </div>
+          <Menu withinPortal position="bottom-end">
+            <Menu.Target>
+              <Button aria-label="Agent actions" variant="ghost">
+                <MoreHorizontal size={16} aria-hidden />
+              </Button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item
+                color="red"
+                leftSection={<Square size={14} aria-hidden />}
+                disabled={!!busy}
+                aria-busy={busy === 'stop'}
+                onClick={() =>
+                  void perform(
+                    'stop',
+                    () =>
+                      api.executors.manage.mutate({
+                        action: 'stop',
+                        executionId: record.id,
+                      }),
+                    'Stop requested. Check that the agent and its commands have stopped before retrying.',
+                  )
+                }
+              >
+                {busy === 'stop' ? 'Stopping…' : 'Stop agent'}
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
         )}
       </div>
-      <div className={styles.attemptRow}>
-        <NativeSelect
-          aria-label="Execution attempt"
-          value={selectedAttempt ?? record.id}
-          onChange={(event) => setSelectedAttempt(event.currentTarget.value)}
-          data={[record, ...(inspection?.history ?? [])].map((attempt) => ({
-            value: attempt.id,
-            label: `Attempt ${attempt.attempt}${attempt.id === record.id ? ' · current' : ' · ' + (stateLabels[attempt.state as keyof typeof stateLabels] ?? attempt.state)}`,
-          }))}
-        />
-      </div>
+      {!!inspection?.history.length && (
+        <div className={styles.attemptRow}>
+          <NativeSelect
+            aria-label="Execution attempt"
+            value={selectedAttempt ?? record.id}
+            onChange={(event) => setSelectedAttempt(event.currentTarget.value)}
+            data={[record, ...(inspection?.history ?? [])].map((attempt) => ({
+              value: attempt.id,
+              label: `Attempt ${attempt.attempt}${attempt.id === record.id ? ' · current' : ' · ' + (stateLabels[attempt.state as keyof typeof stateLabels] ?? attempt.state)}`,
+            }))}
+          />
+        </div>
+      )}
       <div className={styles.attention}>
         <div role="status" aria-live="polite" className={styles.feedback}>
           {feedback && (
@@ -266,35 +287,41 @@ function Execution({
         </div>
         {!viewingCurrent && pending.length > 0 && (
           <p className={styles.explanation}>
-            The current attempt is waiting for your response below.
+            The current attempt is waiting for your response.
           </p>
         )}
-        {pending.map((request) => (
-          <ManagedRequestControls
-            key={request.id}
-            request={request}
-            busy={!!busy}
-            sending={busy === request.id}
-            onAnswer={(answer) =>
-              perform(
-                request.id,
-                () =>
-                  api.executors.manage.mutate({
-                    action: 'respond',
-                    executionId: record.id,
-                    requestId: request.id,
-                    answer,
-                  }),
-                request.kind === 'permission'
-                  ? answer.allow
-                    ? 'Allowed once. The agent can continue with this action.'
-                    : 'Denied. The agent will receive your decision.'
-                  : 'Answers sent. The agent can continue.',
-                request.id,
-              )
-            }
-          />
-        ))}
+        {pending
+          .filter(
+            (r) =>
+              work.managedExecution?.executionId !== record.id ||
+              !linkedRequests?.some((item) => item.id === r.id),
+          )
+          .map((request) => (
+            <ManagedRequestControls
+              key={request.id}
+              request={request}
+              busy={!!busy}
+              sending={busy === request.id}
+              onAnswer={(answer) =>
+                perform(
+                  request.id,
+                  () =>
+                    api.executors.manage.mutate({
+                      action: 'respond',
+                      executionId: record.id,
+                      requestId: request.id,
+                      answer,
+                    }),
+                  request.kind === 'permission'
+                    ? answer.allow
+                      ? 'Allowed once. The agent can continue with this action.'
+                      : 'Denied. The agent will receive your decision.'
+                    : 'Answers sent. The agent can continue.',
+                  request.id,
+                )
+              }
+            />
+          ))}
         {record.state === 'needs_model' && work.status === 'held' && (
           <section
             className={styles.recovery}
@@ -380,32 +407,32 @@ function Execution({
             <p className={styles.reason}>{record.error}</p>
           )}
       </div>
-      <div className={styles.views}>
-        <SegmentedControl
-          aria-label="Agent execution view"
-          value={view}
-          onChange={setView}
-          data={[
-            { value: 'conversation', label: 'Conversation' },
-            { value: 'details', label: 'Details' },
-          ]}
-          fullWidth
-        />
-        <section
-          className={styles.viewPanel}
-          hidden={view !== 'conversation'}
-          aria-label="Conversation"
-        >
+      <Tabs
+        className={styles.views}
+        value={view}
+        onChange={(value) => value && setView(value)}
+        variant="outline"
+      >
+        <Tabs.List aria-label="Agent execution view">
+          <Tabs.Tab value="conversation">Conversation</Tabs.Tab>
+          <Tabs.Tab value="details">Details</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="conversation" className={styles.viewPanel}>
           <ManagedTranscript
             key={selectedAttempt ?? record.id}
+            agentName={viewingCurrent ? record.profile.name : undefined}
+            latestRequest={
+              viewingCurrent
+                ? (pending.at(-1) ?? record.requests.at(-1))
+                : undefined
+            }
             executionId={selectedAttempt ?? record.id}
             current={!selectedAttempt || selectedAttempt === record.id}
             opened={view === 'conversation'}
           />
-        </section>
-        <section
-          hidden={view !== 'details'}
-          aria-label="Execution details"
+        </Tabs.Panel>
+        <Tabs.Panel
+          value="details"
           className={`${styles.viewPanel} ${styles.detailBody}`}
         >
           {(viewed.resumeCommand || viewed.deepLink) && (
@@ -622,8 +649,8 @@ function Execution({
             opened={view === 'details'}
           />
           {viewingCurrent && children}
-        </section>
-      </div>
+        </Tabs.Panel>
+      </Tabs>
       {error && (
         <div role="alert">
           <p className="error-text">{error}</p>

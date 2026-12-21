@@ -72,7 +72,7 @@ The sidebar counts individual requests from `requests.list`, while the tab count
 
 Run pages cover at most 100 runs. In the Needs attention list, each open request has its own row and review link. Show up to five requests per run at a time, with local paging for additional requests. The parent title opens the inspector. Schedule alert pages show 20 items and refresh their current offset after engine events; a vanished last page clamps to the last available page. Workflow scope changes reset schedule paging. Run tab/filter and run page persist in the URL, and run inspection retains that return destination. Schedule links open inspection using the stable trigger ID. Counts include all matching run and schedule items, independently of which page is visible.
 
-On ordinary run rows and cards, the run title links to the inspector across the full row or card. The link outlines the row or card on hover and keyboard focus. Request and external task links have their own targets. Separate attention actions name what the user can do, including **Review request**, **Review recovery**, **Choose a model**, and **Resolve stall**. Request links target one request. **Switch request** lists other exact requests for that run. Inspector review actions select managed assignments or open the Human input request. Multiple items use a menu. Attention in an owned child belongs to the parent run. Detached runs retain their own attention state.
+On ordinary run rows and cards, the run title links to the inspector across the full row or card. The link outlines the row or card on hover and keyboard focus. Request and external task links have their own targets. Separate attention actions name what the user can do, including **Review request**, **Review recovery**, **Choose a model**, and **Resolve stall**. Request links target one request. **Switch request** lists other exact requests for that run. Inspector review actions open the exact pending request when the engine supplies its identity. Multiple items use a menu. Keep controls in the selected assignment for work without a direct link. Attention in an owned child belongs to the parent run. Detached runs retain their own attention state.
 
 The selected step appears beside the graph on wide screens and before the graph on narrow screens. On narrow screens, selecting a graph node or timeline row moves focus to the details. Keep **Copy instructions for agent** with the run status, including when an attached child has available work. Manual claim actions precede the prompt and context disclosure. **Copy assignment JSON** belongs in the selected step’s **Step data**. Pending graph nodes use a subdued surface and dashed border while their labels stay at full opacity. A manual result remains in the inspector while its claim is active, including when another step is selected.
 
@@ -92,7 +92,7 @@ Submission disables the request's controls and shows a pending label. Successful
 
 ## Recovery
 
-**Stop agent** is visible without opening execution details. Recovery separates checking the previous attempt from starting another:
+Keep **Stop agent** in **Agent actions** in the managed session header. Recovery separates checking the previous attempt from starting another:
 
 1. Check the agent session and commands it started.
 2. Inspect changes that retrying might repeat.

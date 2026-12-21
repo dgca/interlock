@@ -46,7 +46,7 @@
   flex: 1;
   min-height: 0;
 }
-.managed > :global(.actions):empty {
+.workPanel > :global(.actions):empty {
   display: none;
 }
 
@@ -78,4 +78,63 @@
 .connected > details > summary:focus-visible {
   outline: 2px solid var(--field-focus);
   outline-offset: 4px;
+}
+
+.claim {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.claim > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.claim dl {
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+  margin: 20px 0 16px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px 20px;
+}
+.claim dd {
+  margin: 0;
+  color: var(--text);
+}
+.claim p {
+  line-height: 1.6;
+  margin: 0 0 20px;
+}
+.assignment {
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.assignment h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 20px 0 8px;
+}
+.assignment p {
+  line-height: 1.7;
+  margin: 0 0 20px;
+  white-space: pre-wrap;
+}
+.assignment > details {
+  border-top: 1px solid var(--border);
+}
+.assignment > details > summary {
+  padding: 16px 0;
+  cursor: pointer;
+  font-weight: 500;
+}
+.assignment > details[open] {
+  padding-bottom: 16px;
+}
+
+.claim code {
+  font: 13px var(--mono);
+}
+.assignment > details > summary {
+  color: var(--text);
+  font-size: 14px;
 }

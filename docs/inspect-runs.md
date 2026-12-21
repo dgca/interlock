@@ -42,9 +42,13 @@ Open a request to review what the agent wants to do. **Allow once** covers only 
 
 After a decision, check the receipt or open the next request for that run. Reopening an answered request shows the recorded decision. Use **Open run** for the execution timeline. See [Run agents](agents.md).
 
+## Inspect a connected Agent
+
+When an external agent claims the assignment, open the step to see who claimed it, the lease end time, and the assignment. Send guidance in the conversation where the agent claimed the work. Messaging depends on how the step runs, regardless of who started the workflow.
+
 ## Inspect a managed Agent
 
-Select the Agent step and open **Conversation** to read the captured messages and tool activity. The history controls stay at the bottom of the conversation. Use the attempt selector to read earlier attempts.
+Select the Agent step and open **Conversation** to read the captured messages and tool activity. History controls appear when there are more messages. Use the attempt selector to read earlier attempts. Open **Agent actions** to stop the current agent.
 
 **Details** shows the session, the prompt and context, execution data, and transcript storage limits.
 

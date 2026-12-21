@@ -831,8 +831,8 @@ export class Engine {
   projectRuns<T extends { id: string }>(runs: T[]) {
     return this.inspection.projectRuns(runs);
   }
-  inspect(id: string) {
-    return this.inspection.inspect(id);
+  inspect(id: string, includePendingRequests = false) {
+    return this.inspection.inspect(id, includePendingRequests);
   }
   private definition(
     run: Pick<Run, 'workflowId' | 'version'>,

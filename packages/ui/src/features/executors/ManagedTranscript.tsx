@@ -6,8 +6,8 @@ import {
   Skeleton,
   Textarea,
 } from '../../design-system';
-import { ChevronRight } from 'lucide-react';
-import type { MessageReceipt } from '@interlock/core';
+import { CheckCircle2, Clock, ChevronRight } from 'lucide-react';
+import type { ExecutorRequest, MessageReceipt } from '@interlock/core';
 import { api, errorMessage } from '../../lib/api';
 import { trpc, useQuery } from '../../lib/query';
 import styles from './ManagedTranscript.module.css';
@@ -16,10 +16,14 @@ export function ManagedTranscript({
   executionId,
   current,
   opened = true,
+  agentName,
+  latestRequest,
 }: {
   executionId: string;
   current: boolean;
   opened?: boolean;
+  agentName?: string;
+  latestRequest?: ExecutorRequest;
 }) {
   const [cursor, setCursor] = useState<{ before?: number; after?: number }>({});
   const scroll = useRef<HTMLDivElement>(null);
@@ -41,6 +45,11 @@ export function ManagedTranscript({
   });
   const page = query.data,
     loading = query.isFetching;
+  const command =
+    latestRequest?.kind === 'permission' &&
+    latestRequest.title.endsWith('requests a command')
+      ? latestRequest
+      : undefined;
   const latest = () => {
     following.current = true;
     setCursor({});
@@ -105,7 +114,8 @@ export function ManagedTranscript({
                 {page.items.map((entry) => (
                   <li key={entry.sequence} data-kind={entry.kind}>
                     {entry.kind === 'tool_call' ||
-                    entry.kind === 'tool_result' ? (
+                    entry.kind === 'tool_result' ||
+                    entry.kind === 'user' ? (
                       <details className={styles.tool}>
                         <summary>
                           <ChevronRight
@@ -114,10 +124,18 @@ export function ManagedTranscript({
                             aria-hidden="true"
                           />
                           <span className={styles.toolName}>
-                            {entry.tool ?? 'Tool'}
-                            <span>
-                              {entry.kind === 'tool_call' ? 'Call' : 'Result'}
-                            </span>
+                            {entry.kind === 'user' ? (
+                              'Assignment prompt'
+                            ) : (
+                              <>
+                                {entry.tool ?? 'Tool'}
+                                <span>
+                                  {entry.kind === 'tool_call'
+                                    ? 'Call'
+                                    : 'Result'}
+                                </span>
+                              </>
+                            )}
                           </span>
                           <time dateTime={entry.at}>
                             {new Date(entry.at).toLocaleTimeString()}
@@ -133,12 +151,10 @@ export function ManagedTranscript({
                         <div className={styles.entryHeading}>
                           <strong>
                             {entry.kind === 'assistant'
-                              ? 'Assistant'
+                              ? (agentName ?? 'Assistant')
                               : entry.kind === 'operator'
                                 ? 'You'
-                                : entry.kind === 'user'
-                                  ? 'User'
-                                  : 'Activity'}
+                                : 'Activity'}
                           </strong>
                           <time dateTime={entry.at}>
                             {new Date(entry.at).toLocaleTimeString()}
@@ -168,6 +184,23 @@ export function ManagedTranscript({
                       : 'Waiting for the agent’s first message…'}
                 </p>
               )}
+              {!page.newer && command && command.state !== 'cancelled' && (
+                <div className={styles.command}>
+                  {command.state === 'pending' ? (
+                    <>
+                      <Clock size={14} aria-hidden /> Waiting for command
+                      approval
+                    </>
+                  ) : command.answer?.allow ? (
+                    <>
+                      <CheckCircle2 size={14} aria-hidden />
+                      Command allowed once
+                    </>
+                  ) : (
+                    'Command denied'
+                  )}
+                </div>
+              )}
               {(!current || !page.messageAvailable) && (
                 <p className={styles.metadata}>
                   {current
@@ -178,7 +211,17 @@ export function ManagedTranscript({
             </>
           )}
         </div>
-        <nav className={styles.navigation} aria-label="Transcript history">
+        <nav
+          hidden={
+            !!page &&
+            !page.older &&
+            !page.newer &&
+            cursor.before === undefined &&
+            cursor.after === undefined
+          }
+          className={styles.navigation}
+          aria-label="Transcript history"
+        >
           {/* Cursor reads have no numbered pages. Server cursors drive each control. */}
           <Pagination.Root
             total={1}
@@ -226,6 +269,7 @@ export function ManagedTranscript({
       {current && (
         <Composer
           executionId={executionId}
+          agentName={agentName}
           enabled={page?.messageAvailable ?? false}
           onRecorded={latest}
         />
@@ -275,11 +319,13 @@ export function TranscriptRecordingDetails({
 }
 function Composer({
   executionId,
+  agentName,
   enabled,
   onRecorded,
 }: {
   executionId: string;
   enabled: boolean;
+  agentName?: string;
   onRecorded: () => void;
 }) {
   const [text, setText] = useState('');
@@ -372,12 +418,12 @@ function Composer({
     <div className={styles.composer}>
       {(enabled || receipt || pending.current || text) && (
         <Textarea
-          label="Message agent"
+          aria-label="Message agent"
           value={text}
           maxLength={4000}
           minRows={2}
           maxRows={5}
-          placeholder="Send guidance to this agent…"
+          placeholder={`Message ${agentName ?? 'agent'}…`}
           autosize
           disabled={!enabled || busy || !!pending.current}
           onChange={(e) => setText(e.currentTarget.value)}

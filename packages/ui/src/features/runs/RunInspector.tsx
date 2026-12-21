@@ -3,7 +3,6 @@ import {
   Placeholder,
   CopyButton,
   Menu,
-  ScrollArea,
   Button,
   JsonEditor,
   Group,
@@ -25,11 +24,13 @@ import {
 import type { Action } from '../../lib/useActionFeedback';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { useMediaQuery } from '@mantine/hooks';
 import { paths } from '../../routes/paths';
 import { ExternalTaskLink } from '../../components/ExternalTaskLink';
 import { needsManagedAttention } from '../executors/managedStatus';
 import {
   ArrowLeft,
+  ShieldCheck,
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
@@ -50,7 +51,7 @@ import {
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { RunWorkspace } from './RunWorkspace';
 import { RunGraph } from './RunGraph';
-import { runProgress, statusLabels } from './runProgress';
+import { runProgress, statusLabels, isConnectedClaim } from './runProgress';
 import { ExecutionProposals } from '../proposals/ExecutionProposals';
 import { detachedBoundary } from './runScope';
 import { AgentHandoff } from './AgentHandoff';
@@ -67,6 +68,11 @@ import { runDisplayStatus, runProjectionLabels } from './runProjectionText';
 import { RunTags } from './RunTags';
 import { ChildRunLinks, ToolCallLinks } from './LinkedRuns';
 import { nodeTypeLabel } from '../workflows/nodePresentation';
+import {
+  agentReviews,
+  InspectorReviews,
+  type InspectorTarget,
+} from './InspectorReviews';
 import { requestActionLabel } from './runAttention';
 const stallLabels = {
   unclaimedStallMs: 'Unclaimed stall',
@@ -75,17 +81,6 @@ const stallLabels = {
   runStallMs: 'Run transition stall',
 };
 type RunReturn = { executionId: string; label: string };
-
-function managedReviewLabel(work: WorkRequest) {
-  const state = work.managedExecution?.state;
-  return requestActionLabel(
-    state === 'needs_model'
-      ? 'model'
-      : state === 'interrupted'
-        ? 'recovery'
-        : 'question',
-  );
-}
 
 function TimelineStep({
   step,
@@ -161,10 +156,11 @@ export function RunInspector({
   const [retrying, setRetrying] = useState(false);
   const [retryRequested, setRetryRequested] = useState(false);
   const [retryError, setRetryError] = useState('');
+  const narrow = useMediaQuery('(max-width: 1100px)');
+  const [timelineOpen, setTimelineOpen] = useState(false);
   const [versionDialog, setVersionDialog] = useState(false);
   const runActions = useRef<HTMLButtonElement>(null);
   const [cancellationDialog, setCancellationDialog] = useState(false);
-  const [returnMenuFocus, setReturnMenuFocus] = useState(true);
   const client = useQueryClient();
   const detailOptions = trpc.runs.get.queryOptions({ id, full: true });
   const workOptions = trpc.work.list.queryOptions({ runId: id });
@@ -312,25 +308,13 @@ export function RunInspector({
     (w) =>
       needsManagedAttention(w) && !detachedBoundary(w.runId, run.id, runIndex),
   );
-  const humanRequests = [run, ...descendants].flatMap((owner) =>
-    detachedBoundary(owner.id, run.id, runIndex)
-      ? []
-      : owner.executions.flatMap((execution) =>
-          execution.status === 'waiting' &&
-          execution.humanInput &&
-          !execution.externalInput?.acceptedAt
-            ? [{ runId: owner.id, execution }]
-            : [],
-        ),
-  );
-  const humanReviewHref = (ownerId: string, executionId: string) => {
-    const target = { kind: 'human', runId: ownerId, executionId } as const;
+  const reviewHref = (target: InspectorTarget) => {
+    const { executionId } = target;
     return (
       requestHref?.(target, executionId) ??
       paths.request(target, paths.run(run.id, { executionId }))
     );
   };
-  const reviewCount = attention.length + humanRequests.length;
   const independent = descendants.filter(
     (r) =>
       r.parentMode === 'detached' &&
@@ -463,21 +447,35 @@ export function RunInspector({
     (work.runId !== run.id
       ? `${runIndex.get(work.runId)?.workflowName ?? 'Child run'} · ${work.runId.slice(0, 8)}`
       : undefined);
-  const humanReviewItems = humanRequests.map(({ runId, execution }) => {
-    const scope =
-      executionScope(runId, execution.nodeId) ??
-      (runId !== run.id ? runIndex.get(runId)?.workflowName : undefined);
-    return {
-      runId,
-      executionId: execution.id,
-      label: [requestActionLabel('human'), execution.label, scope]
-        .filter(Boolean)
-        .join(' · '),
-    };
-  });
-  const reviewLabelCounts = new Map<string, number>();
-  for (const { label } of humanReviewItems)
-    reviewLabelCounts.set(label, (reviewLabelCounts.get(label) ?? 0) + 1);
+  const reviews = attention.flatMap((work) =>
+    agentReviews(work, assignmentScope(work)),
+  );
+  for (const source of [run, ...descendants]) {
+    if (detachedBoundary(source.id, run.id, runIndex)) continue;
+    for (const step of source.executions) {
+      if (step.status !== 'waiting') continue;
+      const kind = step.scriptApproval
+        ? 'script'
+        : step.humanInput && !step.externalInput?.acceptedAt
+          ? 'human'
+          : undefined;
+      if (!kind) continue;
+      const scope =
+        executionScope(source.id, step.nodeId) ??
+        (source.id !== run.id ? source.workflowName : undefined);
+      reviews.push({
+        key: step.id,
+        target: { kind, runId: source.id, executionId: step.id },
+        label: requestActionLabel(
+          kind,
+          kind === 'script' ? 'approval' : undefined,
+          step.kind === 'entry' ? undefined : step.label,
+        ),
+        context: [step.label, scope].filter(Boolean).join(' · '),
+      });
+    }
+  }
+  const command = reviews.length === 1 ? reviews[0].command : undefined;
   const reviewWork = (w: (typeof allWork)[number]) => {
     const owner = runIndex.get(w.runId);
     if (
@@ -490,7 +488,6 @@ export function RunInspector({
       return;
     }
     // Choosing a request moves focus to its details after the menu releases its trap.
-    setReturnMenuFocus(false);
     select(
       {
         nodeId: w.nodeId,
@@ -545,6 +542,11 @@ export function RunInspector({
   const managedSelection = selectedWork.some(
     (work) => work.executor && work.managedExecution?.executionId,
   );
+  const connectedClaim = selectedWork.some(isConnectedClaim);
+  const collapsible =
+    narrow &&
+    (connectedClaim || managedSelection) &&
+    ['running', 'waiting'].includes(run.status);
   const stepState =
     execution &&
     !nodeProgress?.items.some((item) => item.execution?.id === execution.id)
@@ -723,11 +725,21 @@ export function RunInspector({
       )}
       <PauseBanner workflowId={run.workflowId} run />
       <div className={styles.liveSummary} role="status" aria-live="polite">
-        <strong>
-          {hasHandoff && summaryTitle === 'Waiting'
-            ? 'Waiting for an agent'
-            : summaryTitle}
-        </strong>
+        {command ? (
+          <div className={styles.requestContext}>
+            <ShieldCheck size={20} aria-hidden />
+            <div>
+              <strong>{command.agent} needs permission to run a command</strong>
+              <span>{command.context}</span>
+            </div>
+          </div>
+        ) : (
+          <strong>
+            {hasHandoff && summaryTitle === 'Waiting'
+              ? 'Waiting for an agent'
+              : summaryTitle}
+          </strong>
+        )}
         {run.chain && data.chain && (
           <span>
             Chain run {run.chain.index} · {data.chain.maxRuns} run limit
@@ -736,8 +748,8 @@ export function RunInspector({
         {data.handledFailure && (
           <span>Failure handled by parent recovery.</span>
         )}
-        <span>{summaryContext}</span>
-        {attentionStatus && attentionStatus !== summaryTitle && (
+        {!command && <span>{summaryContext}</span>}
+        {!command && attentionStatus && attentionStatus !== summaryTitle && (
           <span>{attentionStatus}</span>
         )}
         {run.cancellationReason && (
@@ -747,69 +759,11 @@ export function RunInspector({
         )}
         {progress.detail && <span>{progress.detail}</span>}
         {retryRequested && <span>Retry requested.</span>}
-        {reviewCount > 0 && (
-          <div className={styles.attentionActions}>
-            {reviewCount === 1 ? (
-              attention.length ? (
-                <Button
-                  variant="primary"
-                  onClick={() => reviewWork(attention[0])}
-                >
-                  {managedReviewLabel(attention[0])}
-                </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  component={Link}
-                  to={humanReviewHref(
-                    humanRequests[0].runId,
-                    humanRequests[0].execution.id,
-                  )}
-                >
-                  {requestActionLabel('human')}
-                </Button>
-              )
-            ) : (
-              <Menu
-                position="bottom-end"
-                withinPortal
-                returnFocus={returnMenuFocus}
-                onOpen={() => setReturnMenuFocus(true)}
-              >
-                <Menu.Target>
-                  <Button variant="primary">Review {reviewCount} items</Button>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <ScrollArea.Autosize mah={280}>
-                    {attention.map((work) => {
-                      const scope = assignmentScope(work);
-                      return (
-                        <Menu.Item
-                          key={work.id}
-                          onClick={() => reviewWork(work)}
-                        >
-                          {managedReviewLabel(work)} · {work.label}
-                          {scope ? ` · ${scope}` : ''}
-                        </Menu.Item>
-                      );
-                    })}
-                    {humanReviewItems.map(({ runId, executionId, label }) => (
-                      <Menu.Item
-                        key={executionId}
-                        component={Link}
-                        to={humanReviewHref(runId, executionId)}
-                      >
-                        {label}
-                        {(reviewLabelCounts.get(label) ?? 0) > 1 &&
-                          ` · ${executionId}`}
-                      </Menu.Item>
-                    ))}
-                  </ScrollArea.Autosize>
-                </Menu.Dropdown>
-              </Menu>
-            )}
-          </div>
-        )}
+        <InspectorReviews
+          items={reviews}
+          href={reviewHref}
+          onSelect={reviewWork}
+        />
         {hasWorkflowResult && <a href="#workflow-result">View result</a>}
         {hasHandoff && (
           <AgentHandoff key={run.id} runId={run.id} onConnect={onConnect} />
@@ -871,8 +825,11 @@ export function RunInspector({
           className={`${styles.detail} ${managedSelection ? styles.managedDetail : ''}`}
         >
           <div className="inspector-heading">
-            <h2>{stepTitle}</h2>
-            {!managedSelection && (
+            <div className={styles.stepTitle}>
+              <h2>{stepTitle}</h2>
+              {connectedClaim && <StatusBadge status="claimed" />}
+            </div>
+            {!managedSelection && !connectedClaim && (
               <div className={styles.stepMeta}>
                 {kindLabel !== stepTitle && <span>{kindLabel}</span>}
                 <StatusBadge status={stepStatus} />
@@ -908,6 +865,9 @@ export function RunInspector({
                 <WorkPanel
                   key={w.id}
                   work={w}
+                  linkedRequests={
+                    attention.includes(w) ? w.pendingAgentRequests : undefined
+                  }
                   details={
                     <StepData
                       execution={execution}
@@ -1048,11 +1008,15 @@ export function RunInspector({
                 <p>{execution.humanInput.question}</p>
                 <Button
                   component={Link}
-                  to={humanReviewHref(owner.id, execution.id)}
+                  to={reviewHref({
+                    kind: 'human',
+                    runId: owner.id,
+                    executionId: execution.id,
+                  })}
                 >
                   {execution.externalInput?.acceptedAt
                     ? 'View answer and evidence'
-                    : requestActionLabel('human')}
+                    : requestActionLabel('human', undefined, execution.label)}
                 </Button>
               </section>
             )}
@@ -1231,7 +1195,26 @@ export function RunInspector({
             )}
           </div>
         </aside>
-        <section className={styles.overview}>
+        {collapsible && (
+          <button
+            className={styles.toggleTimeline}
+            aria-controls="run-timeline"
+            aria-expanded={timelineOpen}
+            onClick={() => setTimelineOpen((open) => !open)}
+          >
+            {timelineOpen ? (
+              <ChevronDown size={16} aria-hidden />
+            ) : (
+              <ChevronRight size={16} aria-hidden />
+            )}
+            Execution timeline
+          </button>
+        )}
+        <section
+          id="run-timeline"
+          hidden={!!collapsible && !timelineOpen}
+          className={styles.overview}
+        >
           <div
             className={`${styles.graph} ${!definition ? styles.unavailableGraph : ''}`}
           >

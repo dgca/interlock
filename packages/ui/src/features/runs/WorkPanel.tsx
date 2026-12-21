@@ -18,7 +18,9 @@ import {
 } from 'react';
 
 import { api, errorMessage } from '../../lib/api';
-import type { WorkRequest } from '@interlock/core';
+import { Plug } from 'lucide-react';
+import type { WorkRequest, ExecutorRequest } from '@interlock/core';
+import { isConnectedClaim } from './runProgress';
 import { manualClaims } from './manualClaims';
 import styles from './RunForms.module.css';
 export function WorkPanel({
@@ -27,11 +29,13 @@ export function WorkPanel({
   draft,
   onDraftChange,
   details,
+  linkedRequests,
 }: {
   work: Omit<WorkRequest, 'token'>;
   onRefresh: () => void;
   draft?: string;
   details?: ReactNode;
+  linkedRequests?: Pick<ExecutorRequest, 'id'>[];
   onDraftChange: (value?: string) => void;
 }) {
   const stored = useSyncExternalStore(manualClaims.subscribe, () =>
@@ -105,13 +109,15 @@ export function WorkPanel({
     !work.context.continuityGroup &&
     !work.context.tools.length &&
     !work.context.skills.length;
-  const assignmentDetails = (
-    <details>
-      <summary>Prompt and context</summary>
+  const connected = isConnectedClaim(work);
+  const assignment = (
+    <>
       {work.executionInstructions && (
-        <p className="assignment-prompt">{work.executionInstructions}</p>
+        <details>
+          <summary>Execution instructions</summary>
+          <p className="assignment-prompt">{work.executionInstructions}</p>
+        </details>
       )}
-      <p className="assignment-prompt">{work.prompt}</p>
       {!!work.savedPrompts?.length && (
         <ul>
           {work.savedPrompts.map((prompt) => (
@@ -121,13 +127,43 @@ export function WorkPanel({
           ))}
         </ul>
       )}
-      <JsonEditor label="Context policy" value={work.context} rows={6} />
-      <JsonEditor label="Assignment input" value={work.input} rows={6} />
-      <JsonEditor
-        label="Expected output schema"
-        value={work.outputSchema}
-        rows={6}
-      />
+      {work.context.continuityGroup && (
+        <p className="hint">
+          Continuity group: {work.context.continuityGroup}.{' '}
+          {work.continuity?.session
+            ? `Expected session: ${work.continuity.session.executorId} / ${work.continuity.session.sessionId}.`
+            : 'The first executor claim binds a session.'}{' '}
+          {work.status === 'available' &&
+            'The manual UI cannot claim grouped work.'}
+        </p>
+      )}
+      {[
+        { label: 'Context policy', value: work.context },
+        { label: 'Assignment input', value: work.input },
+        { label: 'Expected output schema', value: work.outputSchema },
+      ].map(({ label, value }) =>
+        connected ? (
+          <details key={label}>
+            <summary>{label}</summary>
+            <JsonEditor label={label} value={value} rows={6} />
+          </details>
+        ) : (
+          <JsonEditor key={label} label={label} value={value} rows={6} />
+        ),
+      )}
+    </>
+  );
+  const assignmentDetails = connected ? (
+    <div className={styles.assignment}>
+      <h3>Assignment</h3>
+      <p>{work.prompt}</p>
+      {assignment}
+    </div>
+  ) : (
+    <details>
+      <summary>Prompt and context</summary>
+      <p className="assignment-prompt">{work.prompt}</p>
+      {assignment}
     </details>
   );
   return (
@@ -136,6 +172,33 @@ export function WorkPanel({
     >
       {work.status === 'available' && claimBlocker ? (
         <p className="hint">{claimBlocker}</p>
+      ) : connected ? (
+        <div className={styles.claim}>
+          <div>
+            <Plug size={16} aria-hidden />
+            Connected agent · Attempt {work.attempt}
+          </div>
+          <dl>
+            <dt>Claimed by</dt>
+            <dd>
+              <code>{work.workerId}</code>
+            </dd>
+            {work.leaseUntil && (
+              <>
+                <dt>Lease ends</dt>
+                <dd>
+                  <time dateTime={work.leaseUntil}>
+                    {new Date(work.leaseUntil).toLocaleTimeString()}
+                  </time>
+                </dd>
+              </>
+            )}
+          </dl>
+          <p>
+            To guide this agent, send a message in the conversation where it
+            claimed the work.
+          </p>
+        </div>
       ) : !hasManagedExecution ? (
         <p className="hint">
           {work.status === 'available'
@@ -170,7 +233,11 @@ export function WorkPanel({
         )
       )}
       {hasManagedExecution && (
-        <ManagedExecutionPanel work={work} onRefresh={onRefresh}>
+        <ManagedExecutionPanel
+          linkedRequests={linkedRequests}
+          work={work}
+          onRefresh={onRefresh}
+        >
           {assignmentDetails}
           {details}
         </ManagedExecutionPanel>
@@ -317,15 +384,6 @@ export function WorkPanel({
         )}
       </div>
       {!hasManagedExecution && assignmentDetails}
-      {work.context.continuityGroup && (
-        <p className="hint">
-          Continuity group: {work.context.continuityGroup}.{' '}
-          {work.continuity?.session
-            ? `Expected session: ${work.continuity.session.executorId} / ${work.continuity.session.sessionId}.`
-            : 'The first executor claim binds a session.'}{' '}
-          The manual UI cannot claim grouped work.
-        </p>
-      )}
       {work.status === 'available' &&
         !work.context.continuityGroup &&
         (work.context.mode === 'fresh' ||

@@ -1,6 +1,7 @@
 import {
   InterlockError,
   previewRunCancellationSchema,
+  type ManagedExecution,
   type ManagedWorkspace,
   type RunCancellationPreview,
   type Run,
@@ -9,6 +10,7 @@ import {
 } from '@interlock/core';
 import type { ProjectionState, Store } from '@interlock/storage';
 import { assignmentInstructions } from './agentInstructions.js';
+import { attemptsCollection } from './executors/supervision.js';
 import type { ExecutorManager } from './executors/manager.js';
 import {
   type sourceQuiescence,
@@ -70,7 +72,7 @@ export class RunInspection {
     );
     return runs.map((run) => ({ ...run, ...project(run.id) }));
   }
-  inspect(id: string) {
+  inspect(id: string, includePendingRequests = false) {
     const run = this.run(id);
     const handledFailure = this.handledWorkflowFailure(run);
     if (run.batchNodeId && run.parentRunId && !run.parentExecutionId) {
@@ -91,8 +93,20 @@ export class RunInspection {
       .forRuns<WorkRequest>('work', ids)
       .map((work) => {
         const { token, ...visible } = this.describeWork(work);
+        // Full inspectors need exact request links, never the action payload or answers.
+        const managed = visible.managedExecution;
+        const pending =
+          includePendingRequests &&
+          managed?.executionId &&
+          managed.pendingRequests
+            ? this.store
+                .get<ManagedExecution>(attemptsCollection, managed.executionId)
+                ?.requests.filter((request) => request.state === 'pending')
+                .map(({ id, kind, title }) => ({ id, kind, title }))
+            : undefined;
         return {
           ...visible,
+          ...(pending?.length ? { pendingAgentRequests: pending } : {}),
           ...(work.holdRevision
             ? { holdHistory: this.holds.history(work.id) }
             : {}),
@@ -175,11 +189,10 @@ export class RunInspection {
     const reservations = work.resources?.length
       ? this.resources.forWork(work.id)
       : [];
+    const managedExecution = this.executors.describe(work);
     work = {
       ...work,
-      ...(this.executors.describe(work)
-        ? { managedExecution: this.executors.describe(work) }
-        : {}),
+      ...(managedExecution ? { managedExecution } : {}),
       ...(reservations.length ? { resourceReservations: reservations } : {}),
     };
     const instructions = assignmentInstructions(work, {
