@@ -34,11 +34,7 @@ import {
   AttentionNotificationTracker,
   createAttachedSnapshotProvider,
   createOwnedSnapshot,
-  getAttentionRequestKey,
-  type AttentionRequestItem,
   type AttentionSnapshot,
-  type AttentionTarget,
-  type FailedRunItem,
   type NotificationItem,
 } from '../packages/desktop/src/notifications.js';
 import {
@@ -53,6 +49,7 @@ import {
   buildAppMenuTemplate,
   buildTrayMenuTemplate,
 } from '../packages/desktop/src/menu.js';
+import { paths } from '../packages/ui/src/routes/paths';
 import { VERSION } from '@interlock/core/version';
 import {
   DESKTOP_TITLEBAR_CSS,
@@ -410,17 +407,24 @@ describe('lifecycle', () => {
 });
 
 describe('notifications & dock badge', () => {
+  const request = {
+    cardId: 'parent',
+    label: 'Codex requests a command',
+    since: '2026-01-01T00:00:00Z',
+    target: {
+      kind: 'permission',
+      runId: 'child',
+      executionId: 'exec-1',
+      managedExecutionId: 'attempt-1',
+      requestId: 'req-1?foo&bar',
+    },
+  } as const;
   it('sets initial baseline on first evaluation without firing notifications', async () => {
     const setDockBadge = vi.fn();
     const notify = vi.fn();
 
     const snapshot: AttentionSnapshot = {
-      attentionRequests: [
-        {
-          target: { kind: 'permission', runId: 'run-1', executionId: 'exec-1' },
-          reason: 'Need approval',
-        },
-      ],
+      attentionRequests: [request],
       failedRuns: [{ id: 'run-fail-1', error: 'boom' }],
     };
 
@@ -457,17 +461,14 @@ describe('notifications & dock badge', () => {
     await tracker.evaluate();
     expect(setDockBadge).toHaveBeenCalledWith('');
 
-    snapshot.attentionRequests.push({
-      target: { kind: 'permission', runId: 'run-2', executionId: 'exec-2' },
-      reason: 'Approval needed',
-    });
+    snapshot.attentionRequests.push(request);
     snapshot.failedRuns.push({ id: 'run-3', error: 'Process exited 1' });
 
     await tracker.evaluate();
     expect(setDockBadge).toHaveBeenCalledWith('1');
     expect(notify).toHaveBeenCalledTimes(2);
     expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ runId: 'run-2', kind: 'attention' }),
+      expect.objectContaining({ target: request.target, kind: 'attention' }),
     );
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({ runId: 'run-3', kind: 'failed' }),
@@ -479,43 +480,110 @@ describe('notifications & dock badge', () => {
     expect(notify).toHaveBeenCalledTimes(2);
   });
 
-  it('invokes onNavigateToRun when notification click is handled', () => {
-    const onNavigateToRun = vi.fn();
+  it('opens the exact child request even when the same step has a newer attempt', async () => {
+    const notifications: NotificationItem[] = [];
+    const setDockBadge = vi.fn();
     const tracker = new AttentionNotificationTracker({
       snapshotProvider: () => ({ attentionRequests: [], failedRuns: [] }),
-      setDockBadge: vi.fn(),
+      setDockBadge,
       isWindowFocused: () => false,
-      notify: vi.fn(),
-      onNavigateToRun,
+      notify: (item) => notifications.push(item),
     });
-
-    tracker.handleClick('run-navigate-123');
-    expect(onNavigateToRun).toHaveBeenCalledWith('run-navigate-123');
+    await tracker.evaluate();
+    const newer = {
+      ...request,
+      target: { ...request.target, managedExecutionId: 'attempt-2' },
+    };
+    const runs = [
+      ...Array.from({ length: 1000 }, (_, i) => ({
+        id: `unrelated-${i}`,
+        status: 'completed',
+        get executions() {
+          throw new Error('Unrelated history accessed');
+        },
+      })),
+      { id: 'parent', title: 'org/app#42', workflowName: 'Intake' },
+      {
+        id: 'child',
+        workflowName: 'SDLC',
+        executions: [
+          { id: 'exec-1', label: 'Write the spec', input: 'do not include' },
+        ],
+      },
+    ];
+    const owned = createOwnedSnapshot(
+      { requests: { current: () => [request, newer] } } as never,
+      { runs: () => runs } as never,
+    );
+    await tracker.evaluate(owned);
+    await tracker.evaluate(owned);
+    expect(setDockBadge).toHaveBeenLastCalledWith('1');
+    expect(notifications).toEqual(
+      [request, newer].map(({ target }) => ({
+        kind: 'attention',
+        target,
+        title: request.label,
+        body: 'org/app#42 · SDLC · Write the spec',
+      })),
+    );
+    const win = {
+      isVisible: () => false,
+      show: vi.fn(),
+      hide: vi.fn(),
+      focus: vi.fn(),
+      loadURL: vi.fn().mockResolvedValue(undefined),
+      webContents: {
+        getURL: () => 'http://127.0.0.1:4310/runs',
+        executeJavaScript: vi.fn().mockResolvedValue(undefined),
+      },
+      on: vi.fn(),
+    };
+    const origin = 'http://127.0.0.1:4310';
+    const first = notifications[0];
+    if (first.kind !== 'attention')
+      throw new Error('Missing attention notification');
+    await navigateToRun(win, origin, first.target);
+    const path = paths.request(request.target, paths.runs('attention'));
+    expect(win.show).toHaveBeenCalled();
+    expect(win.webContents.executeJavaScript).toHaveBeenCalledWith(
+      expect.stringContaining(path),
+    );
+    win.webContents.getURL = () => origin + '0/';
+    await navigateToRun(win, origin, first.target);
+    expect(win.webContents.executeJavaScript).toHaveBeenCalledTimes(1);
+    expect(win.loadURL).toHaveBeenCalledWith(origin + path);
   });
 
-  it('generates attention request keys and supports attached provider', async () => {
-    const target: AttentionTarget = {
-      kind: 'permission',
-      runId: 'run-k',
-      executionId: 'exec-k',
-      requestId: 'req-k',
+  it('retains full resource targets even outside the attached engine’s recent runs page', async () => {
+    const resource = {
+      ...request,
+      target: {
+        kind: 'resource',
+        runId: 'child',
+        executionId: 'exec-1',
+        workId: 'work-1',
+        attempt: 3,
+      },
     };
-    const reqItem: AttentionRequestItem = { target };
-    expect(getAttentionRequestKey(reqItem)).toBe(
-      'permission:run-k:exec-k:req-k',
-    );
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        Response.json([
+          { result: { data: { items: [resource], total: 1 } } },
+          { result: { data: [] } },
+        ]),
+      );
+    try {
+      const attached = await createAttachedSnapshotProvider(
+        'http://127.0.0.1:4310',
+      )();
+      expect(attached.attentionRequests[0].target).toEqual(resource.target);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
 
-    const notifItem: NotificationItem = {
-      title: 'T',
-      body: 'B',
-      runId: 'run-k',
-      kind: 'attention',
-    };
-    expect(notifItem.kind).toBe('attention');
-
-    const failedItem: FailedRunItem = { id: 'fail-x', error: 'err' };
-    expect(failedItem.id).toBe('fail-x');
-
+  it('retains failed runs in owned mode and tolerates an unreachable attached engine', async () => {
     const provider = createAttachedSnapshotProvider('http://127.0.0.1:99999');
     const snapshot = await provider();
     expect(snapshot.failedRuns).toEqual([]);
@@ -523,18 +591,7 @@ describe('notifications & dock badge', () => {
     const ownedSnap = createOwnedSnapshot(
       {
         requests: {
-          current: () => [
-            {
-              cardId: 'card-1',
-              target: {
-                kind: 'permission',
-                runId: 'run-1',
-                executionId: 'exec-1',
-              },
-              label: 'Allow bash',
-              since: '2026-01-01T00:00:00Z',
-            },
-          ],
+          current: () => [request],
         },
       } as never,
       {
@@ -548,7 +605,7 @@ describe('notifications & dock badge', () => {
         ],
       } as never,
     );
-    expect(ownedSnap.attentionRequests[0].label).toBe('Allow bash');
+    expect(ownedSnap.attentionRequests[0].label).toBe(request.label);
     expect(ownedSnap.failedRuns[0].id).toBe('run-fail-1');
   });
 });

@@ -1,21 +1,13 @@
 import type { Engine } from '@interlock/runtime';
 import type { Store } from '@interlock/storage';
 import { createClient } from '@interlock/client';
-
-export interface AttentionTarget {
-  kind: string;
-  runId: string;
-  executionId?: string;
-  requestId?: string;
-}
-
-export interface AttentionRequestItem {
-  target: AttentionTarget;
-  cardId?: string;
-  label?: string;
-  reason?: string;
-  title?: string;
-}
+import {
+  requestKey,
+  runDisplayTitle,
+  type RequestSummary,
+  type RequestTarget,
+  type Run,
+} from '@interlock/core';
 
 export interface FailedRunItem {
   id: string;
@@ -24,84 +16,72 @@ export interface FailedRunItem {
 }
 
 export interface AttentionSnapshot {
-  attentionRequests: AttentionRequestItem[];
+  attentionRequests: (RequestSummary & { context?: string })[];
   failedRuns: FailedRunItem[];
 }
 
-export interface NotificationItem {
-  title: string;
-  body: string;
-  runId: string;
-  kind: 'attention' | 'failed';
-}
+export type NotificationItem = { title: string; body: string } & (
+  | { kind: 'attention'; target: RequestTarget }
+  | { kind: 'failed'; runId: string }
+);
 
 export interface AttentionTrackerOptions {
   snapshotProvider: () => Promise<AttentionSnapshot> | AttentionSnapshot;
   setDockBadge: (badge: string) => void;
   isWindowFocused: () => boolean;
   notify: (item: NotificationItem) => void;
-  onNavigateToRun?: (runId: string) => void;
 }
 
-export function getAttentionRequestKey(req: AttentionRequestItem): string {
-  const kind = req.target.kind ?? '';
-  const runId = req.target.runId ?? '';
-  const executionId = req.target.executionId ?? '';
-  const requestId = req.target.requestId ?? '';
-  return `${kind}:${runId}:${executionId}:${requestId}`;
+// Both providers already read runs for failure notifications. Use that same
+// snapshot for context, without fetching inspections or retaining run payloads.
+function snapshot(requests: RequestSummary[], runs: Run[]): AttentionSnapshot {
+  const active = new Map<string, Run>();
+  const needed = new Set(
+    requests.flatMap(({ cardId, target }) => [cardId, target.runId]),
+  );
+  const failedRuns: FailedRunItem[] = [];
+  for (const run of runs) {
+    if (needed.has(run.id)) active.set(run.id, run);
+    if (run.status === 'failed') {
+      failedRuns.push({
+        id: run.id,
+        title: run.title ?? run.workflowName,
+        error: run.error,
+      });
+    }
+  }
+  const attentionRequests = requests.map((request) => {
+    const { cardId, target, label } = request;
+    const run = active.get(target.runId);
+    const parent = active.get(cardId) ?? run;
+    const step = run?.executions.find(({ id }) => id === target.executionId);
+    const context = [
+      parent && runDisplayTitle(parent),
+      run?.workflowName,
+      step?.label,
+    ]
+      .filter(
+        (part, index, parts) =>
+          part && part !== label && parts.indexOf(part) === index,
+      )
+      .join(' · ');
+    return { ...request, context };
+  });
+  return { attentionRequests, failedRuns };
 }
 
 export function createOwnedSnapshot(
   engine?: Engine,
   store?: Store,
 ): AttentionSnapshot {
-  const requests: AttentionRequestItem[] = [];
-  if (engine?.requests?.current) {
-    const rawRequests = engine.requests.current();
-    for (const req of rawRequests) {
-      const target = req.target as {
-        kind?: unknown;
-        runId?: unknown;
-        executionId?: unknown;
-        requestId?: unknown;
-      };
-      requests.push({
-        target: {
-          kind: typeof target.kind === 'string' ? target.kind : '',
-          runId: typeof target.runId === 'string' ? target.runId : '',
-          executionId:
-            typeof target.executionId === 'string'
-              ? target.executionId
-              : undefined,
-          requestId:
-            typeof target.requestId === 'string' ? target.requestId : undefined,
-        },
-        cardId: req.cardId,
-        label: req.label,
-        reason: req.reason,
-      });
-    }
+  const requests = engine?.requests.current() ?? [];
+  let runs: Run[] = [];
+  try {
+    runs = store?.runs() ?? [];
+  } catch {
+    // Keep attention notifications available if failure history is unavailable.
   }
-
-  const failedRuns: FailedRunItem[] = [];
-  if (store) {
-    try {
-      const runs = store.runs();
-      for (const run of runs) {
-        if (run.status === 'failed') {
-          failedRuns.push({
-            id: run.id,
-            title: run.title ?? run.workflowName,
-            error: run.error,
-          });
-        }
-      }
-    } catch {
-      // ignore query error
-    }
-  }
-
-  return { attentionRequests: requests, failedRuns };
+  return snapshot(requests, runs);
 }
 
 export function createAttachedSnapshotProvider(
@@ -115,44 +95,7 @@ export function createAttachedSnapshotProvider(
         client.requests.list.query({ limit: 100, offset: 0 }),
         client.runs.list.query(),
       ]);
-      const attentionRequests: AttentionRequestItem[] = requestList.items.map(
-        (req) => {
-          const target = req.target as {
-            kind?: unknown;
-            runId?: unknown;
-            executionId?: unknown;
-            requestId?: unknown;
-          };
-          return {
-            target: {
-              kind: typeof target.kind === 'string' ? target.kind : '',
-              runId: typeof target.runId === 'string' ? target.runId : '',
-              executionId:
-                typeof target.executionId === 'string'
-                  ? target.executionId
-                  : undefined,
-              requestId:
-                typeof target.requestId === 'string'
-                  ? target.requestId
-                  : undefined,
-            },
-            cardId: req.cardId,
-            label: req.label,
-            reason: req.reason,
-          };
-        },
-      );
-      const failedRuns: FailedRunItem[] = [];
-      for (const run of runs) {
-        if (run.status === 'failed') {
-          failedRuns.push({
-            id: run.id,
-            title: run.title ?? run.workflowName,
-            error: run.error,
-          });
-        }
-      }
-      return { attentionRequests, failedRuns };
+      return snapshot(requestList.items, runs);
     } catch {
       return { attentionRequests: [], failedRuns: [] };
     }
@@ -192,10 +135,6 @@ export class AttentionNotificationTracker {
     }
   }
 
-  handleClick(runId: string): void {
-    this.options.onNavigateToRun?.(runId);
-  }
-
   async evaluate(providedSnapshot?: AttentionSnapshot): Promise<void> {
     const snapshot =
       providedSnapshot ?? (await this.options.snapshotProvider());
@@ -213,7 +152,7 @@ export class AttentionNotificationTracker {
 
     if (!this.initialized) {
       for (const req of snapshot.attentionRequests) {
-        this.seenRequestKeys.add(getAttentionRequestKey(req));
+        this.seenRequestKeys.add(requestKey(req.target));
       }
       for (const run of snapshot.failedRuns) {
         this.seenFailedRunIds.add(run.id);
@@ -225,21 +164,15 @@ export class AttentionNotificationTracker {
     const focused = this.options.isWindowFocused();
 
     for (const req of snapshot.attentionRequests) {
-      const key = getAttentionRequestKey(req);
+      const key = requestKey(req.target);
       if (!this.seenRequestKeys.has(key)) {
         this.seenRequestKeys.add(key);
         if (!focused) {
-          const runId = req.target.runId || req.cardId || '';
-          const title = req.title ?? 'Run Requires Attention';
-          const detail = req.label ?? req.reason;
-          const body = detail
-            ? `Run ${runId}: ${detail}`
-            : `Run ${runId} is waiting for user action.`;
           this.options.notify({
-            title,
-            body,
-            runId,
             kind: 'attention',
+            target: req.target,
+            title: req.label || 'Run needs attention',
+            body: req.context || `Run ${req.target.runId}`,
           });
         }
       }
