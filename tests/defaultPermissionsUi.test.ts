@@ -147,13 +147,19 @@ it('asks once for the shared default when a harness is first enabled', async () 
     Promise.resolve(
       q.action === 'save_settings'
         ? { revision: 1, concurrency: 3, defaultPermissions: 'full-access' }
-        : { ...q.profile, revision: 1 },
+        : executorProfileSchema.parse({
+            id: 'codex',
+            name: 'Codex',
+            harness: 'codex',
+            enabled: true,
+            revision: 1,
+          }),
     ),
   );
   await render(h(MemoryRouter, {}, h(Harnesses)));
   const toggle = () =>
-    container.querySelector<HTMLInputElement>(
-      'input[aria-label="Enable Codex"]',
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Enable Codex"]',
     )!;
   const dialog = () => document.querySelector('[role="dialog"]');
   const dialogButton = (text: string) =>
@@ -165,12 +171,13 @@ it('asks once for the shared default when a harness is first enabled', async () 
   await settle(() => dialogButton('Cancel').click());
   expect(dialog()).toBeNull();
   expect(rpc.manage).not.toHaveBeenCalled();
-  expect(toggle().checked).toBe(false);
+  expect(toggle().disabled).toBe(false);
   await settle(() => toggle().click());
   expect(
     dialog()!.querySelector<HTMLInputElement>('input[value="full-access"]')!
       .checked,
   ).toBe(true);
+  rpc.profiles.mockResolvedValue([codex(undefined, true)]);
   await settle(() => dialogButton('Enable Codex').click());
   expect(rpc.manage.mock.calls.map(([q]) => q)).toEqual([
     {
@@ -187,16 +194,11 @@ it('asks once for the shared default when a harness is first enabled', async () 
     permissions: undefined,
   });
   expect(dialog()).toBeNull();
-  await settle(() =>
-    container
-      .querySelector<HTMLButtonElement>(
-        'button[aria-label="Edit defaults for Codex"]',
-      )!
-      .click(),
-  );
+
   expect(
-    [...container.querySelectorAll('option')].map((o) => o.textContent),
-  ).toContain('Use default · Full access');
+    container.querySelector('[aria-label^="Permissions for Codex"]')
+      ?.textContent,
+  ).toContain('Inherited');
 });
 
 it('keeps a harness from being enabled until the shared default can be read', async () => {
@@ -204,8 +206,8 @@ it('keeps a harness from being enabled until the shared default can be read', as
   rpc.settings.mockRejectedValue(new Error('Settings offline'));
   await render(h(MemoryRouter, {}, h(Harnesses)));
   expect(
-    container.querySelector<HTMLInputElement>(
-      'input[aria-label="Enable Codex"]',
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Enable Codex"]',
     )!.disabled,
   ).toBe(true);
   expect(container.textContent).toContain('Could not load execution settings.');
@@ -222,13 +224,19 @@ it('rereads settings and retries once when the first-enable save is stale', asyn
       Promise.resolve(
         q.action === 'save_settings'
           ? { revision: 5, concurrency: 2, defaultPermissions: 'standard' }
-          : { ...q.profile, revision: 1 },
+          : executorProfileSchema.parse({
+              id: 'codex',
+              name: 'Codex',
+              harness: 'codex',
+              enabled: true,
+              revision: 1,
+            }),
       ),
     );
   await render(h(MemoryRouter, {}, h(Harnesses)));
   await settle(() =>
     container
-      .querySelector<HTMLInputElement>('input[aria-label="Enable Codex"]')!
+      .querySelector<HTMLButtonElement>('button[aria-label="Enable Codex"]')!
       .click(),
   );
   const dialog = document.querySelector('[role="dialog"]')!;

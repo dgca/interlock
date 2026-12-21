@@ -146,19 +146,19 @@ it('keeps unexposed configuration when renaming an API-created integration', asy
     });
     await page.goto(`${app.url}/settings/ai`);
     await page
-      .getByRole('button', { name: 'Edit defaults for Original integration' })
+      .getByRole('button', {
+        name: 'Advanced settings for Original integration',
+      })
       .click();
-    const defaults = page.getByRole('combobox', {
-      name: 'Default permissions',
-    });
-    await defaults.selectOption('read-only');
+    const defaults = page.getByLabel('Custom model ID');
+    await defaults.fill('temporary-model');
     expect(
       await page.getByRole('button', { name: 'Edit integration' }).isDisabled(),
     ).toBe(true);
     expect(
       await page.getByRole('link', { name: 'Edit integration' }).count(),
     ).toBe(0);
-    await defaults.selectOption('__default');
+    await defaults.fill('');
     const link = page.getByRole('link', { name: 'Edit integration' });
     expect(await link.getAttribute('aria-haspopup')).toBeNull();
     await link.click();

@@ -127,13 +127,15 @@ describe('Named harness profiles on Harnesses screen (#556)', () => {
       permissions: 'standard',
     });
     rpc.profiles.mockResolvedValue([builtIn, named]);
-    rpc.manage.mockResolvedValue({ ...named, enabled: false, revision: 1 });
+    const { detection, ...profile } = named;
+    const disabled = { ...profile, enabled: false, revision: 1 };
+    rpc.manage.mockResolvedValue(disabled);
 
     await act(async () => {
       root!.render(
         h(
           UiTestProvider,
-          {},
+          { env: 'test' },
           h(
             MemoryRouter,
             { initialEntries: ['/settings/ai'] },
@@ -148,18 +150,22 @@ describe('Named harness profiles on Harnesses screen (#556)', () => {
       ...container!.querySelectorAll('#harnesses tbody th[scope="row"]'),
     ];
     expect(rows.map((r) => r.querySelector('strong')?.textContent)).toEqual([
-      'Codex',
       'SDLC Codex',
     ]);
-    expect(rows[1].textContent).toContain(
-      'Codex profile · sdlc-codex · gpt-5.3-codex',
-    );
-
+    expect(rows[0].textContent).toContain('Codex profile · sdlc-codex');
+    expect(
+      container!.querySelector('[aria-label^="Model for SDLC Codex"]')
+        ?.textContent,
+    ).toContain('gpt-5.3-codex');
+    expect(
+      container!.querySelector('li [aria-label="Enable Codex"]'),
+    ).toBeTruthy();
     // Can toggle a named profile directly on the Harnesses screen
     const toggle = container!.querySelector<HTMLInputElement>(
       'input[aria-label="Enable SDLC Codex"]',
     )!;
     expect(toggle.checked).toBe(true);
+    rpc.profiles.mockResolvedValue([builtIn, { ...disabled, detection }]);
     await act(async () => {
       toggle.click();
       await new Promise((resolve) => setTimeout(resolve));
@@ -173,15 +179,15 @@ describe('Named harness profiles on Harnesses screen (#556)', () => {
     expect(saveArg.profile.id).toBe('sdlc-codex');
     expect(saveArg.profile.enabled).toBe(false);
 
-    // Can open Edit defaults for the named profile
+    // Can open Advanced settings for the named profile
     const editBtn = container!.querySelector<HTMLButtonElement>(
-      'button[aria-label="Edit defaults for SDLC Codex"]',
+      'button[aria-label="Advanced settings for SDLC Codex"]',
     )!;
     act(() => {
       editBtn.click();
     });
-    const form = container!.querySelector<HTMLFormElement>(
-      'form[aria-label="SDLC Codex defaults"]',
+    const form = document.querySelector<HTMLFormElement>(
+      'form[aria-label="Advanced settings for SDLC Codex"]',
     );
     expect(form).not.toBeNull();
   });

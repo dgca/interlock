@@ -1,4 +1,4 @@
-import { Laptop, Cpu, Terminal } from 'lucide-react';
+import { Laptop, Cpu } from 'lucide-react';
 import { RunnerIdentityDetails } from './RunnerProfileDetails';
 import {
   harnessLabel,
@@ -8,7 +8,12 @@ import {
   runnerHarnessLabel,
   type HarnessProfile,
 } from './harnessProfiles';
+import codex from './icons/openai-icon.svg';
+import claude from './icons/claude.svg';
+import pi from './icons/pi-code.svg';
 import styles from './Harnesses.module.css';
+
+const icons = { codex, 'claude-code': claude, pi };
 
 export function HarnessIdentity({ profile }: { profile: HarnessProfile }) {
   const label = harnessLabel(profile);
@@ -16,13 +21,15 @@ export function HarnessIdentity({ profile }: { profile: HarnessProfile }) {
   const client = isRunner ? runnerClientInfo(profile) : undefined;
   return (
     <div className={styles.profileIdentity}>
-      {isRunner ? (
-        <Laptop size={21} className={styles.runnerIcon} />
-      ) : profile.harness === 'custom' ? (
-        <Cpu size={21} className={styles.customIcon} />
-      ) : (
-        <Terminal size={21} className={styles.icon} />
-      )}
+      <span className={styles.logo} data-harness={profile.harness}>
+        {isRunner ? (
+          <Laptop size={21} className={styles.runnerIcon} />
+        ) : profile.harness === 'custom' ? (
+          <Cpu size={21} className={styles.customIcon} />
+        ) : (
+          <img src={icons[profile.harness]} alt="" width="23" height="23" />
+        )}
+      </span>
       <div className={styles.identity}>
         <strong>{label}</strong>
         {isRunner ? (
@@ -32,12 +39,14 @@ export function HarnessIdentity({ profile }: { profile: HarnessProfile }) {
             {profile.harness === 'custom'
               ? `Custom integration · ${profile.mode === 'launcher' ? 'Delegated launcher' : 'Direct turn'}${profile.transport === 'http' ? ' over HTTP' : profile.transport === 'pull' ? ' polled by a client' : ' over subprocess'}`
               : isPrimaryHarness(profile)
-                ? 'Local executable'
-                : [
-                    `${runnerHarnessLabel(profile.harness)} profile`,
-                    profile.id,
-                    profile.model,
-                  ]
+                ? profile.enabled
+                  ? 'Local installation'
+                  : profile.detection.status === 'detected'
+                    ? 'Installed on this computer'
+                    : profile.detection.status === 'missing'
+                      ? 'Not installed'
+                      : 'Unavailable'
+                : [`${runnerHarnessLabel(profile.harness)} profile`, profile.id]
                     .filter(Boolean)
                     .join(' · ')}
           </p>

@@ -679,9 +679,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "packages/ui/src/features/executors/IntegrationEditor.tsx": {
@@ -1087,11 +1084,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 5
-    }
-  },
-  "tests/browser/collection-semantics.browser.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
     }
   },
   "tests/browser/editor-run-hardening.browser.ts": {
@@ -1513,7 +1505,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 4
@@ -1522,7 +1514,7 @@
       "count": 1
     },
     "@typescript-eslint/require-await": {
-      "count": 87
+      "count": 86
     }
   },
   "tests/executorProcesses.test.ts": {

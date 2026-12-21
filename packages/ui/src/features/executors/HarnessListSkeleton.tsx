@@ -16,13 +16,13 @@ import { useLocation } from 'react-router';
 import { aiSettingsTab, aiSettingsTabs } from './aiSettingsNavigation';
 
 export const harnessTable: ListTableLayout = {
-  minWidth: 620,
+  minWidth: 810,
   stackRows: true,
   columns: [
     { label: 'Harness' },
-    { label: 'Connection', width: '140px', compactWidth: '96px' },
-    { label: 'Managed execution', width: '155px', compactWidth: '128px' },
-    { label: 'Actions', fitContent: true },
+    { label: 'Model & effort', width: '28%' },
+    { label: 'Permissions', width: '248px' },
+    { label: 'Actions', width: '127px' },
   ],
 };
 export function HarnessRowsSkeleton() {
@@ -32,8 +32,8 @@ export function HarnessRowsSkeleton() {
         <Placeholder h={12} w="55%" />
         <Placeholder h={9} w="80%" />
       </Stack>
-      <Placeholder h={18} w={70} />
-      <Placeholder h={14} w={85} />
+      <Placeholder h={40} w="100%" />
+      <Placeholder h={40} w="100%" />
       <span>
         <Placeholder h={30} w={100} />
       </span>

@@ -1,11 +1,9 @@
 import { useMediaQuery } from '@mantine/hooks';
 import { HarnessIdentity } from './HarnessIdentity';
 import {
-  Badge,
-  NativeSelect,
-  NumberInput,
+  ActionIcon,
+  Popover,
   Switch,
-  TextInput,
   Button,
   EmptyState,
   ActionError,
@@ -13,20 +11,13 @@ import {
   workspacePage,
 } from '../../design-system';
 
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 
-import { ChevronDown, ChevronUp, RefreshCw, Plus } from 'lucide-react';
+import { Settings as Gear, Info, Plug, RefreshCw, Plus } from 'lucide-react';
 import { executorProfileSchema, type ExecutorProfile } from '@interlock/core';
 
-import { useDraftDismissal } from '../../lib/useDraftDismissal';
+import { isConfirmedWriteRejection } from '../../lib/isConfirmedWriteRejection';
 import { useEditorDraft } from '../../lib/useEditorDraft';
 import { api, errorMessage } from '../../lib/api';
 import { isHostedMode } from '../../lib/apiToken';
@@ -40,14 +31,11 @@ import {
 } from '../../components/WorkspaceReads';
 import { HarnessRowsSkeleton, harnessTable } from './HarnessListSkeleton';
 import styles from './Harnesses.module.css';
-import {
-  permissionDescriptions,
-  defaultOptionLabel,
-  knownPermissions,
-  permissionOptions,
-} from './permissions';
+import { ModelChoices, PermissionChoice } from './HarnessChoices';
+import { HarnessAdvanced } from './HarnessAdvanced';
+import { useModelCatalog } from './useModelCatalog';
 import { FirstEnableDialog } from './DefaultPermissions';
-import { ModelSettings } from './ModelSettings';
+
 import { ExecutionSettings } from './ExecutionSettings';
 import { paths } from '../../routes/paths';
 import { AgentPresets } from './AgentPresets';
@@ -57,12 +45,14 @@ import {
   integrationReturnFocusId,
   isPrimaryHarness,
   isRunnerProfile,
-  runnerClientInfo,
 } from './harnessProfiles';
 import { PendingRunnerPairings } from './PendingRunnerPairings';
-import { RunnerProfileDetails } from './RunnerProfileDetails';
+
 import { PageTabs } from '../../components/PageLayout/PageLayout';
 import { aiSettingsTab, aiSettingsTabs } from './aiSettingsNavigation';
+
+// Profile reads also carry installation diagnostics. Only write configuration fields.
+const profileFields = executorProfileSchema.strip();
 
 const harnessSetup: Record<string, string> = {
   'claude-code': 'https://code.claude.com/docs/en/setup',
@@ -72,8 +62,6 @@ const harnessSetup: Record<string, string> = {
 };
 type Profile = Awaited<ReturnType<typeof api.executors.profiles.query>>[number];
 type Settings = Awaited<ReturnType<typeof api.executors.settings.query>>;
-
-type DirtySetting = (id: string, dirty: boolean) => void;
 
 export function Harnesses({
   onDirty,
@@ -90,26 +78,10 @@ export function Harnesses({
     search.set('tab', tab.value);
     return { ...tab, to: `${location.pathname}?${search}` };
   });
-  const [dirtySettings, setDirtySettings] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const trackDirty = useCallback<DirtySetting>((id, dirty) => {
-    setDirtySettings((current) => {
-      if (current.has(id) === dirty) return current;
-      const next = new Set(current);
-      if (dirty) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
-  const dirty = dirtySettings.size > 0;
+  const [dirty, limitDirty] = useState(false);
   const { busy: saving, beginSave, finishSave } = useEditorDraft(dirty);
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
   useEffect(() => () => onDirty?.(false), [onDirty]);
-  const limitDirty = useCallback(
-    (dirty: boolean) => trackDirty('limit', dirty),
-    [trackDirty],
-  );
   const principal = useHostedPrincipal();
   const canManageRunners = !principal || principal.scope === 'admin';
   const request = useRef(0);
@@ -143,6 +115,8 @@ export function Harnesses({
   });
   const issue =
     compact && harnesses ? sharedHarnessIssue(harnesses) : undefined;
+  const enabled = harnesses?.filter((p) => p.enabled);
+  const available = harnesses?.filter((p) => !p.enabled);
   const [checkError, setCheckError] = useState('');
   const read = workspaceRead('harnesses', profilesQuery);
   // Enabling needs the shared default to know whether to ask first.
@@ -167,14 +141,14 @@ export function Harnesses({
   const saveProfile = async (value: ExecutorProfile) => {
     if (!beginSave()) return;
     try {
-      const { revision, ...fields } = executorProfileSchema.parse(value);
+      const { revision, ...fields } = value;
       const saved = executorProfileSchema.parse(
         await api.executors.manage.mutate({
           action: 'save',
           profile: { ...fields, expectedRevision: revision },
         }),
       );
-      // The row still owns its draft. Other rows can also have unsaved edits.
+
       if (!finishSave(false)) return;
       const filter = trpc.executors.profiles.queryFilter();
       void queryClient.cancelQueries(filter);
@@ -215,12 +189,28 @@ export function Harnesses({
     <Button
       aria-label="Check installations"
       title="Check installations"
-      disabled={checking}
+      disabled={checking || saving}
       onClick={() => void refresh(true)}
     >
       <RefreshCw size={14} />
       Check installations
     </Button>
+  );
+  const row = (profile: Profile) => (
+    <ProfileRow
+      key={profile.id}
+      sharedIssue={
+        !!issue &&
+        profile.detection.status === 'unavailable' &&
+        profile.detection.message === issue
+      }
+      profile={profile}
+      settings={settings}
+      refresh={refresh}
+      saveProfile={saveProfile}
+      saving={saving}
+      showTokensLink={showTokensLink}
+    />
   );
   return (
     <section className={`${workspacePage.page} ${styles.aiPage}`}>
@@ -240,83 +230,84 @@ export function Harnesses({
           <section
             id="harnesses"
             className={styles.aiSection}
-            aria-labelledby="harnesses-title"
+            aria-label="Harnesses"
           >
+            {canManageRunners && <PendingRunnerPairings />}
             <div className={styles.sectionHeading}>
-              <h2 id="harnesses-title">Harnesses</h2>
-              <div className={styles.sectionActions}>
-                <>
-                  {!compact && checkInstallations}
-                  <Button
-                    id={integrationReturnFocusId()}
-                    component={Link}
-                    to={paths.integrationNew}
-                    variant="primary"
-                  >
-                    <Plus size={14} />
-                    Add integration
-                  </Button>
-                </>
-              </div>
+              <h2>
+                Enabled{' '}
+                {enabled && (
+                  <span className={styles.count}>{enabled.length}</span>
+                )}
+              </h2>
+              {checkInstallations}
             </div>
+            {issue && <p className={styles.guidance}>{issue}</p>}
             {checkError && (
               <ActionError
                 message={`Could not check installations. ${checkError}`}
               />
             )}
-            {canManageRunners && <PendingRunnerPairings />}
-            {issue && <p className={styles.issue}>{issue}</p>}
-            {!profiles ? (
+            {!enabled ? (
               !read.error && <HarnessRowsSkeleton />
-            ) : harnesses?.length ? (
+            ) : enabled.length ? (
               <ListTable {...harnessTable} label="Harnesses">
-                {harnesses.map((p) => (
-                  <ProfileRow
-                    key={p.id}
-                    profile={p}
-                    sharedIssue={
-                      issue !== undefined &&
-                      p.detection.status === 'unavailable' &&
-                      p.detection.message === issue &&
-                      !isRunnerProfile(p)
-                    }
-                    settings={settings}
-                    refresh={refresh}
-                    saveProfile={saveProfile}
-                    saving={saving}
-                    onDirty={trackDirty}
-                    showTokensLink={showTokensLink}
-                  />
-                ))}
+                {enabled.map(row)}
               </ListTable>
             ) : (
               <EmptyState
                 title={
-                  hosted ? 'No integrations configured' : 'No harnesses yet'
+                  hosted && !available?.length
+                    ? 'No integrations configured'
+                    : 'No harnesses enabled'
                 }
                 description={
                   hosted
                     ? 'Hosted instances run agents through MCP connections or custom pull and HTTP integrations. Pair a remote runner with interlock runner pair <url>.'
                     : undefined
                 }
-              >
-                <Button
-                  component={Link}
-                  to={paths.integrationNew}
-                  variant="secondary"
+              />
+            )}
+            {available && (
+              <>
+                <h2 className={styles.availableTitle}>Available</h2>
+                <ul
+                  className={styles.available}
+                  aria-label="Available harnesses"
                 >
-                  Add integration
-                </Button>
-              </EmptyState>
+                  {available.map(row)}
+                  <li>
+                    <div className={styles.profileIdentity}>
+                      <span className={styles.logo}>
+                        <Plug size={21} />
+                      </span>
+                      <div className={styles.identity}>
+                        <strong>Custom integration</strong>
+                        <p>
+                          {hosted
+                            ? 'Connect an agent through HTTP or a runner.'
+                            : 'Connect an agent through HTTP, a command or a runner.'}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      id={integrationReturnFocusId()}
+                      component={Link}
+                      to={paths.integrationNew}
+                      aria-label="Add integration"
+                    >
+                      <Plus size={14} /> Add
+                    </Button>
+                  </li>
+                </ul>
+              </>
             )}
             {!hosted && (
-              <div className={styles.bottom}>
-                {compact && checkInstallations}
-                <p>
-                  Installation checks make no model calls. Authentication is
-                  checked when the harness runs.
-                </p>
-              </div>
+              <p className={styles.bottom}>
+                <Info size={15} />
+                Installation checks make no model calls. Authentication is
+                checked when the harness runs.
+              </p>
             )}
           </section>
         )}
@@ -339,445 +330,247 @@ export function Harnesses({
     </section>
   );
 }
-function configuration(profile: Profile): ExecutorProfile {
-  const { detection: _detection, ...fields } = profile;
-  return fields;
-}
 function ProfileRow({
-  profile,
   sharedIssue,
+  profile,
   settings,
   refresh,
   saveProfile,
   saving,
-  onDirty,
   showTokensLink,
 }: {
   profile: Profile;
   sharedIssue: boolean;
   settings: Settings | undefined;
-  onDirty: DirtySetting;
   refresh: () => Promise<Profile[] | undefined>;
   saveProfile: (value: ExecutorProfile) => Promise<ExecutorProfile | undefined>;
   saving: boolean;
   showTokensLink: boolean;
 }) {
-  const editorId = useId();
-  const headerId = `${editorId}-harness`;
-  const defaultsTrigger = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
-  const [open, setOpen] = useState(false),
-    [draft, setDraft] = useState<ExecutorProfile>(() => configuration(profile)),
-    [baseline, setBaseline] = useState<ExecutorProfile>(() =>
-      configuration(profile),
-    ),
-    [writing, setWriting] = useState(false),
-    [reloading, setReloading] = useState(false),
-    [error, setError] = useState(''),
-    [asking, setAsking] = useState(false);
-  const busy = writing || reloading || saving;
-  const effective =
-    draft.permissions ?? knownPermissions(undefined, settings)?.permissions;
-  useEffect(() => {
-    if (wasOpen.current && !open) defaultsTrigger.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  const changed =
-    JSON.stringify({ ...draft, revision: 0 }) !==
-    JSON.stringify({ ...baseline, revision: 0 });
-  useEffect(() => {
-    if (open && changed) return;
-    const next = configuration(profile);
-    setDraft(next);
-    setBaseline(next);
-  }, [profile, open, changed]);
-  const dirty = open && changed;
-  const dirtyId = 'profile:' + profile.id;
-  useEffect(() => onDirty(dirtyId, dirty), [onDirty, dirtyId, dirty]);
-  useEffect(() => () => onDirty(dirtyId, false), [onDirty, dirtyId]);
-  const dismissal = useDraftDismissal(dirty, busy, () => {
-    setDraft(configuration(profile));
-    setBaseline(configuration(profile));
-    setOpen(false);
-    setError('');
+  const label = harnessLabel(profile);
+  const headerId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState<{ base: Profile; manual: boolean }>();
+  const [asking, setAsking] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const [error, setError] = useState('');
+  const [uncertain, setUncertain] = useState(false);
+  const busy = saving || reloading;
+  const detected = profile.detection.status === 'detected';
+  const runner = isRunnerProfile(profile);
+  const native = profile.harness !== 'custom';
+  const { key, catalog, loading, load } = useModelCatalog(profile.id, {
+    command: profile.command,
+    cwd: profile.cwd,
   });
+  useEffect(() => {
+    if (native && profile.enabled && profile.model && !catalog && !loading)
+      void load();
+  }, [key, profile.enabled, profile.model, catalog, loading]);
+  const close = () => {
+    setEditing(undefined);
+    if (!uncertain) setError('');
+    trigger.current?.focus({ preventScroll: true });
+  };
+  const open = (manual = false) => {
+    if (busy || uncertain) return;
+    setError('');
+    setEditing({ base: profile, manual });
+  };
   const reload = async () => {
     setReloading(true);
     try {
-      const latest = await refresh();
-      const current = latest?.find((p) => p.id === profile.id);
+      const current = (await refresh())?.find((p) => p.id === profile.id);
       if (current) {
-        setDraft(configuration(current));
-        setBaseline(configuration(current));
+        setUncertain(false);
         setError('');
+        if (editing) setEditing({ base: current, manual: false });
       }
     } finally {
       setReloading(false);
     }
   };
-  const reloadDismissal = useDraftDismissal(dirty, busy, () => void reload());
-  const onEditorKeyDown = (event: KeyboardEvent) => {
-    const target = event.target;
-    if (
-      event.key !== 'Escape' ||
-      event.defaultPrevented ||
-      !(target instanceof HTMLElement) ||
-      !event.currentTarget.contains(target) ||
-      target.closest('[aria-haspopup][aria-expanded="true"]')
-    )
-      return;
-    event.preventDefault();
-    dismissal.dismiss();
-  };
   const save = async (value: ExecutorProfile) => {
-    if (busy) return;
-    setWriting(true);
+    if (busy || uncertain) return;
+    const parsed = profileFields.safeParse(value);
+    if (!parsed.success) {
+      setError(parsed.error.issues.map((issue) => issue.message).join(' '));
+      return;
+    }
     setError('');
     try {
-      const saved = await saveProfile(value);
-      if (saved) {
-        setDraft(saved);
-        setBaseline(saved);
-        setOpen(false);
+      const saved = await saveProfile(parsed.data);
+      if (!saved) return;
+      if (editing) close();
+      if (saved.enabled !== profile.enabled)
+        requestAnimationFrame(() =>
+          document.getElementById(integrationReturnFocusId(saved.id))?.focus(),
+        );
+    } catch (reason) {
+      const message = errorMessage(reason);
+      if (
+        isConfirmedWriteRejection(reason) ||
+        message === 'Harness configuration changed. Reload before saving.'
+      ) {
+        setError(message);
+      } else {
+        setUncertain(true);
+        setError(
+          'Could not confirm the save. Check the saved configuration before trying again.',
+        );
       }
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setWriting(false);
     }
   };
-  const label = harnessLabel(profile);
-  const setup = (
-    <a href={harnessSetup[profile.harness]} target="_blank" rel="noreferrer">
-      Setup instructions
-    </a>
+  const quick = {
+    profile,
+    busy: busy || uncertain,
+    save: (patch: Partial<ExecutorProfile>) =>
+      void save({ ...profile, ...patch }),
+  };
+  const failure = error && (
+    <div className={styles.errorRow}>
+      <p className={styles.error} role="alert">
+        {error}
+      </p>
+      <Button disabled={busy} onClick={() => void reload()}>
+        {uncertain ? 'Check saved configuration' : 'Load latest'}
+      </Button>
+    </div>
   );
-  const detected = profile.detection.status === 'detected';
-  const isRunner = isRunnerProfile(profile);
-  const client = isRunner ? runnerClientInfo(profile) : undefined;
+  const gear = (
+    <Popover
+      opened={!!editing}
+      onChange={(next) => {
+        if (!next && !busy) close();
+      }}
+      position="bottom-end"
+      trapFocus
+      withinPortal
+      width="min(382px, calc(100vw - 24px))"
+      middlewares={{ flip: true, shift: { padding: 12, crossAxis: true } }}
+    >
+      <Popover.Target>
+        <ActionIcon
+          id={integrationReturnFocusId(profile.id)}
+          aria-label={`Advanced settings for ${label}`}
+          title="Advanced settings"
+          variant="subtle"
+          color="gray"
+          ref={trigger}
+          disabled={busy || uncertain}
+          onClick={() => (editing ? close() : open())}
+        >
+          <Gear size={18} />
+        </ActionIcon>
+      </Popover.Target>
+      <Popover.Dropdown className={styles.popover}>
+        {editing && (
+          <HarnessAdvanced
+            key={editing.base.revision}
+            profile={editing.base}
+            manual={editing.manual}
+            catalog={catalog}
+            busy={busy || uncertain}
+            showTokensLink={showTokensLink}
+            close={close}
+            error={failure}
+            save={(draft) => void save(draft)}
+          />
+        )}
+      </Popover.Dropdown>
+    </Popover>
+  );
+  const identity = (
+    <div>
+      <HarnessIdentity profile={profile} />
+      {runner && (
+        <span className={styles.status}>{detected ? 'Online' : 'Offline'}</span>
+      )}
+      {!detected && (
+        <p className={styles.guidance}>
+          {runner ? (
+            <>
+              {profile.enabled
+                ? 'Runner is offline. Start it with '
+                : 'Runner is disabled. Enable it before starting '}
+              <code>interlock runner start</code>
+              {profile.enabled ? ' on the runner machine.' : '.'}
+            </>
+          ) : (
+            <>
+              {sharedIssue ? 'Unavailable.' : profile.detection.message}{' '}
+              <a
+                href={harnessSetup[profile.harness]}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Setup instructions
+              </a>
+            </>
+          )}
+        </p>
+      )}
+    </div>
+  );
+  if (!profile.enabled)
+    return (
+      <li>
+        {identity}
+        <div className={styles.actions}>
+          {(detected || runner) && (
+            <Button
+              aria-label={`Enable ${label}`}
+              disabled={busy || uncertain || !settings}
+              onClick={() => {
+                if (!settings?.defaultPermissions) setAsking(true);
+                else quick.save({ enabled: true });
+              }}
+            >
+              Enable
+            </Button>
+          )}
+          {gear}
+        </div>
+        {!editing && failure}
+        {asking && settings && (
+          <FirstEnableDialog
+            harness={label}
+            settings={settings}
+            onCancel={() => setAsking(false)}
+            onEnable={async () => {
+              setAsking(false);
+              await save({ ...profile, enabled: true });
+            }}
+          />
+        )}
+      </li>
+    );
   return (
     <>
-      <ListTableRow className={styles.profile} headerId={headerId}>
-        <HarnessIdentity profile={profile} />
-        <span className={styles.installation}>
-          {isRunner ? (
-            <Badge
-              variant="light"
-              color={detected ? 'green' : 'gray'}
-              tt="none"
-            >
-              {detected ? 'Online' : 'Offline'}
-            </Badge>
-          ) : (
-            <Badge variant="light" color={detected ? 'blue' : 'gray'} tt="none">
-              {detected
-                ? profile.harness === 'custom'
-                  ? 'Configured'
-                  : 'Detected'
-                : profile.detection.status === 'missing'
-                  ? 'Not installed'
-                  : 'Unavailable'}
-            </Badge>
-          )}
-        </span>
-        <span className={styles.execution}>
-          <span className={styles.executionLabel}>Managed execution</span>
-          {detected || isRunner || profile.enabled ? (
-            <Switch
-              checked={profile.enabled}
-              disabled={busy || open || (!profile.enabled && !settings)}
-              aria-label={`Enable ${label}`}
-              label={profile.enabled ? 'Enabled' : 'Disabled'}
-              onChange={(e) => {
-                const enabled = e.currentTarget.checked;
-                if (enabled && settings && !settings.defaultPermissions)
-                  setAsking(true);
-                else void save({ ...configuration(profile), enabled });
-              }}
-            />
-          ) : (
-            <span className="hint">
-              {profile.enabled ? 'Unavailable' : 'Disabled'}
-            </span>
-          )}
-        </span>
-        <span className={styles.defaultsActions}>
-          {sharedIssue && setup}
-          <Button
-            variant="ghost"
-            id={integrationReturnFocusId(profile.id)}
-            ref={defaultsTrigger}
-            aria-expanded={open}
-            aria-controls={open ? editorId : undefined}
-            aria-label={`${open ? 'Close defaults for' : 'Edit defaults for'} ${label}`}
-            disabled={busy}
-            onKeyDown={open ? onEditorKeyDown : undefined}
-            onClick={() => {
-              if (open) dismissal.dismiss();
-              else {
-                setDraft(configuration(profile));
-                setError('');
-                setOpen(true);
-              }
-            }}
-          >
-            {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            {open ? 'Close defaults' : 'Edit defaults'}
-          </Button>
-        </span>
-      </ListTableRow>
-      {((!detected && !sharedIssue) || error || open) && (
-        <ListTableRow colSpan={harnessTable.columns.length} headerId={headerId}>
-          <div className={styles.detailContent}>
-            {!detected && !sharedIssue && (
-              <p className={styles.guidance}>
-                {isRunner ? (
-                  profile.enabled ? (
-                    <>
-                      Runner is offline. Start it with{' '}
-                      <code>interlock runner start</code> on the runner machine.
-                    </>
-                  ) : (
-                    <>
-                      Runner is disabled. Enable it before starting{' '}
-                      <code>interlock runner start</code>.
-                    </>
-                  )
-                ) : (
-                  <>
-                    {profile.detection.message} {setup}
-                  </>
-                )}
-              </p>
-            )}
-            {error && !open && (
-              <ActionError message={error} className={styles.error} />
-            )}
-            {open && (
-              <form
-                id={editorId}
-                aria-label={`${label} defaults`}
-                className={styles.configuration}
-                onKeyDown={onEditorKeyDown}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (changed) void save(draft);
-                }}
-              >
-                <div className={styles.defaultsFields}>
-                  <ModelSettings
-                    compact
-                    disabled={busy}
-                    label="Default model"
-                    defaultLabel="Use CLI default"
-                    profileId={profile.id}
-                    paths={{ command: draft.command, cwd: draft.cwd }}
-                    model={draft.model}
-                    effort={draft.effort}
-                    effortDefaultLabel="Use native default"
-                    canResetEffort={false}
-                    alwaysShowEffort
-                    onModelChange={(model) => setDraft({ ...draft, model })}
-                    onEffortChange={(effort) => setDraft({ ...draft, effort })}
-                  />
-                  <NativeSelect
-                    label="Default permissions"
-                    disabled={busy}
-                    inputWrapperOrder={[
-                      'label',
-                      'input',
-                      'description',
-                      'error',
-                    ]}
-                    description={
-                      draft.harness === 'custom'
-                        ? 'Interlock sends this mode to the integration. The integration is responsible for enforcing it.'
-                        : draft.harness === 'pi' && effective === 'standard'
-                          ? 'Allow read tools; ask before commands, file changes, and other tools.'
-                          : effective
-                            ? permissionDescriptions[effective]
-                            : 'Uses the default from AI Settings.'
-                    }
-                    value={draft.permissions ?? '__default'}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        permissions:
-                          e.currentTarget.value === '__default'
-                            ? undefined
-                            : (e.currentTarget
-                                .value as ExecutorProfile['permissions']),
-                      })
-                    }
-                    data={[
-                      {
-                        value: '__default',
-                        label: defaultOptionLabel(settings),
-                      },
-                      ...permissionOptions,
-                    ]}
-                  />
-                </div>
-                {draft.harness !== 'custom' && effective === 'read-only' && (
-                  <p className={styles.note}>
-                    Read-only restrictions do not sandbox project startup hooks.
-                  </p>
-                )}
-                {isRunner ? (
-                  <RunnerProfileDetails
-                    runnerHarness={draft.runnerHarness}
-                    client={client}
-                    busy={busy}
-                    showTokensLink={showTokensLink}
-                    onRunnerHarnessChange={(runnerHarness) =>
-                      setDraft({ ...draft, runnerHarness })
-                    }
-                  />
-                ) : draft.harness === 'custom' ? (
-                  busy || changed ? (
-                    <Button mt="md" disabled>
-                      Edit integration
-                    </Button>
-                  ) : (
-                    <Button
-                      mt="md"
-                      component={Link}
-                      to={paths.integration(profile.id)}
-                    >
-                      Edit integration
-                    </Button>
-                  )
-                ) : (
-                  <details className={styles.advanced}>
-                    <summary>Advanced settings</summary>
-                    <div className={styles.fields}>
-                      <TextInput
-                        label="Working directory"
-                        description="The folder this agent starts in. Leave blank to use Interlock’s working directory."
-                        inputWrapperOrder={[
-                          'label',
-                          'input',
-                          'description',
-                          'error',
-                        ]}
-                        placeholder="Use Interlock’s working directory"
-                        disabled={busy}
-                        maxLength={4096}
-                        value={draft.cwd ?? ''}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            cwd: e.currentTarget.value || undefined,
-                          })
-                        }
-                      />
-
-                      <NumberInput
-                        label="Concurrent assignments"
-                        description="Leave blank for no profile limit. The shared limit still applies."
-                        inputWrapperOrder={[
-                          'label',
-                          'input',
-                          'description',
-                          'error',
-                        ]}
-                        min={1}
-                        max={Number.MAX_SAFE_INTEGER}
-                        allowDecimal={false}
-                        value={draft.concurrency ?? ''}
-                        onChange={(value) =>
-                          setDraft({
-                            ...draft,
-                            concurrency:
-                              value === '' ? undefined : Number(value),
-                          })
-                        }
-                      />
-
-                      <TextInput
-                        label="Executable path"
-                        disabled={busy}
-                        maxLength={4096}
-                        description={
-                          profile.detection.version
-                            ? `Detected version: ${profile.detection.version}`
-                            : 'Leave blank to find the harness on PATH.'
-                        }
-                        inputWrapperOrder={[
-                          'label',
-                          'input',
-                          'description',
-                          'error',
-                        ]}
-                        placeholder={
-                          profile.detection.command ?? 'Auto-detect from PATH'
-                        }
-                        value={draft.command ?? ''}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            command: e.currentTarget.value || undefined,
-                          })
-                        }
-                      />
-                      <TextInput
-                        label="Configuration ID"
-                        description="Stable reference used by workflows and MCP."
-                        inputWrapperOrder={[
-                          'label',
-                          'input',
-                          'description',
-                          'error',
-                        ]}
-                        value={profile.id}
-                        readOnly
-                      />
-                    </div>
-                  </details>
-                )}
-                {error && (
-                  <div className={styles.errorRow}>
-                    <p role="alert" className={styles.error}>
-                      {error}
-                    </p>
-                    <Button
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={reloadDismissal.dismiss}
-                    >
-                      {reloading ? 'Reloading…' : 'Reload defaults'}
-                    </Button>
-                  </div>
-                )}
-                <div className={styles.formActions}>
-                  <Button disabled={busy} onClick={dismissal.dismiss}>
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={busy || !changed}
-                  >
-                    {writing ? 'Saving…' : 'Save defaults'}
-                  </Button>
-                </div>
-              </form>
-            )}
-          </div>
-        </ListTableRow>
-      )}
-      {dismissal.confirmation}
-      {reloadDismissal.confirmation}
-      {asking && settings && (
-        <FirstEnableDialog
-          harness={label}
-          settings={settings}
-          onCancel={() => setAsking(false)}
-          onEnable={async () => {
-            setAsking(false);
-            await save({ ...configuration(profile), enabled: true });
-          }}
+      <ListTableRow headerId={headerId} className={styles.profile}>
+        {identity}
+        <ModelChoices
+          {...quick}
+          catalog={catalog}
+          loading={loading}
+          load={(refresh) => void load(refresh)}
+          manual={() => open(true)}
         />
+        <PermissionChoice {...quick} settings={settings} />
+        <div className={styles.actions}>
+          <Switch
+            checked={profile.enabled}
+            disabled={busy || uncertain}
+            aria-label={`Enable ${label}`}
+            onChange={() => quick.save({ enabled: false })}
+          />
+          {gear}
+        </div>
+      </ListTableRow>
+      {!editing && failure && (
+        <ListTableRow headerId={headerId} colSpan={harnessTable.columns.length}>
+          {failure}
+        </ListTableRow>
       )}
     </>
   );

@@ -68,28 +68,19 @@
 }
 .profileIdentity {
   display: flex;
-  gap: 16px;
+  gap: 12px;
   align-items: center;
   min-width: 0;
-}
-.installation {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
 }
 .identity {
   margin-right: auto;
   min-width: 0;
 }
-.identity strong,
-.newProfile h2 {
+.identity strong {
   font-size: 14px;
   font-weight: 600;
   margin: 0 0 6px;
   overflow-wrap: anywhere;
-}
-.identity strong {
   display: block;
 }
 .identity p {
@@ -97,10 +88,6 @@
   color: var(--muted);
   font-size: 12px;
   overflow-wrap: anywhere;
-}
-.icon {
-  color: var(--accent-text);
-  flex-shrink: 0;
 }
 .customIcon {
   color: var(--mantine-color-violet-4);
@@ -186,88 +173,7 @@
   color: var(--accent-hover);
 }
 
-.detailContent {
-  position: sticky;
-  inset-inline-start: 0;
-  width: 100cqw;
-}
-.guidance {
-  margin: 0;
-  padding: 0 24px 20px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-.configuration {
-  --card-padding: 24px;
-  margin: 0;
-  padding: var(--card-padding);
-  background: var(--form);
-  border-top: 1px solid var(--border);
-}
-.fields,
-.defaultsFields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-}
-.defaultsFields {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
-  gap: 16px;
-}
-.advanced {
-  margin-top: 16px;
-}
-.advanced summary {
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--mantine-color-dark-1);
-  width: fit-content;
-  padding: 4px 0;
-}
-.advanced summary:focus-visible {
-  outline: 2px solid var(--mantine-color-blue-4);
-  outline-offset: 4px;
-  border-radius: var(--mantine-radius-xs);
-}
-.advanced .fields {
-  margin-top: 20px;
-}
-.note,
-.bottom p {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.7;
-  max-width: 70ch;
-}
-.note {
-  margin: 14px 0 0;
-}
-.fieldGroup {
-  border: 0;
-  padding: 0;
-  margin: 28px 0 0;
-  min-width: 0;
-}
-.fieldGroup legend {
-  font-size: 14px;
-  font-weight: 600;
-  padding: 0;
-  margin-bottom: 16px;
-}
-.fieldGroup > .fields {
-  margin-top: 20px;
-}
-
-.errorRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 16px;
-}
-.errorRow .error {
+.error {
   margin: 0;
 }
 .errorRow > button {
@@ -277,20 +183,8 @@
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  margin-top: 24px;
-  padding: 20px var(--card-padding) 0;
-  margin-inline: calc(-1 * var(--card-padding));
+  padding-top: 14px;
   border-top: 1px solid var(--border);
-}
-.bottom {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-  padding-top: 18px;
-}
-.bottom p {
-  margin: 0;
 }
 .newProfile {
   margin-top: 24px;
@@ -302,15 +196,6 @@
   color: var(--mantine-color-red-4);
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-@container (max-width: 720px) {
-  .profileIdentity {
-    gap: 8px;
-  }
-  .fields,
-  .defaultsFields {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 @media (max-width: 480px) {
   .sharedError,
@@ -358,12 +243,6 @@
   font-weight: 600;
   margin: 0;
 }
-.sectionActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
 @media (max-width: 800px) {
   .sectionHeading {
     flex-wrap: wrap;
@@ -376,72 +255,6 @@
   }
 }
 
-.issue {
-  margin: 0 0 12px;
-  padding: 14px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-size: 14px;
-  line-height: 1.5;
-  border-radius: var(--radius-card);
-  overflow-wrap: anywhere;
-}
-.executionLabel {
-  display: none;
-}
-[data-stacked] .profile td:nth-child(3),
-[data-stacked] .profile td:last-child {
-  grid-column: 1/-1;
-}
-[data-stacked] .profile td:last-child {
-  padding: 4px;
-  margin: -4px;
-}
-[data-stacked] .defaultsActions,
-[data-stacked] .execution {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: space-between;
-}
-[data-stacked] .defaultsActions button {
-  margin-left: auto;
-}
-[data-stacked] .defaultsActions a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-}
-[data-stacked] .executionLabel {
-  display: inline;
-  color: var(--muted);
-}
-[data-stacked] .installation {
-  align-items: flex-end;
-}
-[data-stacked] .profileIdentity {
-  align-items: start;
-}
-[data-stacked] .configuration {
-  --card-padding: 16px;
-}
-[data-stacked] .guidance {
-  padding-inline: 16px;
-}
-@media (max-width: 600px) {
-  .bottom {
-    flex-direction: column;
-    gap: 10px;
-    padding-top: 12px;
-  }
-  .bottom button {
-    width: 100%;
-  }
-  .sectionHeading {
-    gap: 8px;
-  }
-}
 @media (max-width: 380px) {
   .aiPage {
     --workspace-tab-padding: 3px;
@@ -453,8 +266,215 @@
   }
 }
 
-@container (max-width:320px) {
-  [data-stacked] .defaultsActions button {
-    padding-inline: 6px;
+.logo {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 9px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.logo[data-harness='codex'] {
+  background: var(--text);
+}
+.logo[data-harness='claude-code'] {
+  background: var(--attention-bg);
+}
+.logo[data-harness='pi'] {
+  background: var(--inset);
+}
+.count {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 5px;
+}
+.availableTitle {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 30px 0 14px;
+}
+.available {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  container-type: inline-size;
+}
+.available li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 18px;
+}
+.available li + li {
+  border-top: 1px solid var(--border);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.actions button[aria-expanded='true'] {
+  background: var(--surface-raised);
+}
+.guidance,
+.bottom,
+.status,
+.configId,
+.description,
+.origin,
+.caption {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.guidance {
+  margin: 8px 0 0;
+}
+.guidance a {
+  color: var(--accent-text);
+}
+.bottom {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 16px 0;
+}
+.bottom svg {
+  flex: none;
+  margin-top: 2px;
+}
+.models {
+  display: flex;
+  gap: 8px;
+}
+.choiceRoot {
+  min-width: 0;
+  flex: 1;
+}
+.models .choiceRoot + .choiceRoot {
+  flex: 0 0 39%;
+}
+.choice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+}
+.value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.caption {
+  display: none;
+}
+.origin {
+  white-space: nowrap;
+}
+.description {
+  display: block;
+  margin-top: 3px;
+}
+.choices,
+.popover {
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.choices {
+  max-height: min(412px, calc(100dvh - 28px));
+}
+.choices button {
+  min-height: 40px;
+}
+.choices button:focus-visible {
+  outline-offset: -2px;
+}
+.popover {
+  padding: 0;
+}
+.configuration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 18px;
+}
+.configId {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.configId code {
+  font-family: var(--mono);
+  color: var(--text-secondary);
+  min-width: 0;
+}
+
+.errorRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  grid-column: 1/-1;
+}
+.errorRow p {
+  margin: 0;
+}
+.profile + tr .errorRow {
+  padding: 0 18px 16px;
+}
+[data-stacked] .profile td:nth-child(2),
+[data-stacked] .profile td:nth-child(3) {
+  grid-column: 1/-1;
+}
+[data-stacked] .profile td:last-child {
+  grid-column: 2;
+  grid-row: 1;
+}
+[data-stacked] .caption {
+  display: inline;
+}
+@container (max-width: 500px) {
+  .logo {
+    width: 34px;
+    height: 34px;
+  }
+  .profileIdentity,
+  .actions {
+    gap: 6px;
+  }
+  .available li {
+    padding: 14px;
+    gap: 8px;
+  }
+}
+@container (max-width: 320px) {
+  .available li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .actions {
+    gap: 4px;
+  }
+  [data-stacked] .caption {
+    display: none;
+  }
+  .models {
+    flex-direction: column;
+  }
+  .models .choiceRoot + .choiceRoot {
+    flex: auto;
   }
 }

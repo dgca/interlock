@@ -96,10 +96,18 @@ it.each([1440, 900, 390])(
         name: 'Fixture preset',
         candidates: [{ model: 'fixture-model', profileId: 'codex' }],
       });
-      app.engine.executors.manage({
+      app.engine.executors.saveProfile({
+        id: 'claude-code',
+        name: 'Claude Code',
+        enabled: true,
+        harness: 'claude-code',
+        expectedRevision: 0,
+      });
+      await app.engine.executors.manage({
         action: 'save',
         profile: {
           id: 'fixture-integration',
+          enabled: true,
           name: 'Fixture integration',
           harness: 'custom',
           mode: 'direct',
@@ -181,33 +189,27 @@ it.each([1440, 900, 390])(
       await page.goto(`${app.url}/settings/ai?tab=harnesses`);
       const harnesses = await checkTable(page, 'Harnesses', [
         'Harness',
-        'Connection',
-        'Managed execution',
+        'Model & effort',
+        'Permissions',
         'Actions',
       ]);
       const defaults = harnesses.getByRole('button', {
-        name: 'Edit defaults for Fixture integration',
+        name: 'Advanced settings for Fixture integration',
       });
-      await checkRowAction(
-        harnesses.getByRole('button', {
-          name: 'Edit defaults for Claude Code',
-        }),
-      );
+      await harnesses
+        .getByRole('button', { name: 'Advanced settings for Claude Code' })
+        .hover();
       await defaults.focus();
       await page.keyboard.press('Enter');
-      const editor = harnesses.getByRole('form', {
-        name: 'Fixture integration defaults',
+      const editor = page.getByRole('form', {
+        name: 'Advanced settings for Fixture integration',
       });
       const cancel = editor.getByRole('button', { name: 'Cancel' });
       await cancel.waitFor();
       const box = (await editor.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
-      await checkRowAction(
-        harnesses.getByRole('button', {
-          name: 'Close defaults for Fixture integration',
-        }),
-      );
+      expect(await defaults.getAttribute('aria-expanded')).toBe('true');
       await cancel.click();
       expect(
         await defaults.evaluate(

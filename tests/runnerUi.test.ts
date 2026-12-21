@@ -76,16 +76,16 @@ async function flush(fn: () => void = () => {}) {
 }
 
 function findButton(label: string): HTMLButtonElement | undefined {
-  return [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+  return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
     (button) => button.textContent?.trim() === label,
   );
 }
 
 function selectByLabel(label: string): HTMLSelectElement {
-  return [...container.querySelectorAll<HTMLSelectElement>('select')].find(
+  return [...document.querySelectorAll<HTMLSelectElement>('select')].find(
     (el) =>
       el.getAttribute('aria-label') === label ||
-      container
+      document
         .querySelector(`label[for="${el.id}"]`)
         ?.textContent?.replace(/\s*\*$/, '') === label,
   )!;
@@ -476,7 +476,7 @@ describe('Harnesses with paired runner profiles', () => {
       root.render(
         h(
           UiTestProvider,
-          {},
+          { env: 'test' },
           h(
             MemoryRouter,
             { initialEntries: ['/settings/ai'] },
@@ -520,14 +520,14 @@ describe('Harnesses with paired runner profiles', () => {
     expect(toggleCall.profile.id).toBe('offline-linux');
     expect(toggleCall.profile.enabled).toBe(false);
 
-    // Open Edit defaults on the Online runner and inspect RunnerProfileDetails.
+    // Open Advanced settings on the Online runner and inspect RunnerProfileDetails.
     const editBtn = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Edit defaults for Online Mac"]',
+      'button[aria-label="Advanced settings for Online Mac"]',
     )!;
     await flush(() => editBtn.click());
 
-    expect(container.textContent).not.toContain('Edit integration');
-    const tokensLink = container.querySelector<HTMLAnchorElement>(
+    expect(document.body.textContent).not.toContain('Edit integration');
+    const tokensLink = document.querySelector<HTMLAnchorElement>(
       'a[href="/settings/tokens"]',
     );
     expect(tokensLink?.textContent).toBe('Manage access tokens');
@@ -540,7 +540,7 @@ describe('Harnesses with paired runner profiles', () => {
         new Event('change', { bubbles: true }),
       );
     });
-    await flush(() => findButton('Save defaults')!.click());
+    await flush(() => findButton('Save')!.click());
 
     const saveCall = rpc.manageExecutor.mock.calls.at(-1)?.[0] as {
       action: string;
@@ -573,7 +573,9 @@ describe('Harnesses with paired runner profiles', () => {
 
     expect(container.textContent).toContain('No integrations configured');
     expect(container.textContent).toContain('interlock runner pair <url>');
-    expect(container.textContent).toContain('Add integration');
+    expect(
+      container.querySelector('a[aria-label="Add integration"]'),
+    ).toBeTruthy();
   });
 
   it('falls back to the first reported harness when defaultHarness is not reported and links buttons to the runner name', async () => {
