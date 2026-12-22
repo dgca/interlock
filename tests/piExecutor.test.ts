@@ -83,6 +83,11 @@ it('detects Pi and discovers exact model IDs and native efforts without a task',
     truncated: false,
   });
 });
+it('continues a Pi session after a large tool event', async () => {
+  const args = input({ work: { ...work, prompt: 'LARGE_TOOL_EVENT' } });
+  args.profile.permissions = 'standard';
+  expect((await piAdapter.run(args)).output).toEqual({ ok: true });
+});
 it.each(['standard', 'read-only', 'full-access'] as const)(
   'enforces Pi %s permissions and waits through retries until settled',
   async (permissions) => {

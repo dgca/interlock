@@ -71,6 +71,12 @@ async function run(message) {
     if (!message.message.includes('Result envelope schema:'))
       throw Error('Missing result schema');
     response(message, { disposition: 'started' });
+    if (message.message.includes('LARGE_TOOL_EVENT'))
+      send({
+        type: 'tool_execution_end',
+        toolName: 'read',
+        result: { content: [{ type: 'text', text: 'é'.repeat(1500000) }] },
+      });
     if (message.message.includes('MALFORMED_MODEL_EVENT')) {
       process.stdout.write('model_not_found\n');
       return;

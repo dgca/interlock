@@ -314,6 +314,21 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
     }
     if (['thread/start', 'thread/resume'].includes(message.method)) {
+      if (
+        message.method === 'thread/resume' &&
+        message.params.excludeTurns !== true
+      ) {
+        send({
+          id: message.id,
+          error: {
+            code: -32602,
+            message: 'Resume requested the full thread history',
+          },
+        });
+        continue;
+      }
+      if (message.method === 'thread/start' && 'excludeTurns' in message.params)
+        throw Error('excludeTurns only applies to resume');
       model = message.params.model ?? model;
       session = message.params.threadId ?? session;
       if (model.startsWith('permissions-')) {
@@ -704,6 +719,20 @@ for await (const line of createInterface({ input: process.stdin })) {
         apiKeySource: 'none',
         permissionMode: 'default',
       });
+      if (model === 'large-assistant-event') {
+        send({
+          type: 'assistant',
+          uuid: randomUUID(),
+          session_id: session,
+          parent_tool_use_id: null,
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'é'.repeat(1500000) }],
+          },
+        });
+        end(true);
+        continue;
+      }
       if (model === 'transcript-message') {
         awaitingGuidance = true;
         send({

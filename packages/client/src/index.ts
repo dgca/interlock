@@ -5,7 +5,10 @@ import {
   splitLink,
 } from '@trpc/client';
 import type { AppRouter } from '@interlock/server';
-import { largeQueryProcedures } from '@interlock/server/transport';
+import {
+  agentResultProcedures,
+  largeQueryProcedures,
+} from '@interlock/server/transport';
 
 /** Pass `token` to authenticate when the engine requires its API token. */
 export function createClient(
@@ -49,8 +52,10 @@ export function createClient(
         condition: (operation) => largeQueryProcedures.includes(operation.path),
         true: httpLink({ ...link, methodOverride: 'POST' }),
         false: splitLink({
-          // Long waits need independent abort and response timing.
-          condition: (operation) => operation.path === 'runs.wait',
+          // Isolate long waits and individually sized result submissions.
+          condition: (operation) =>
+            operation.path === 'runs.wait' ||
+            agentResultProcedures.includes(operation.path),
           true: httpLink(link),
           false: httpBatchLink(link),
         }),

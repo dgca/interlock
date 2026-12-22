@@ -37,6 +37,31 @@ const work: WorkRequest = {
   },
 };
 
+it('keeps the Claude SDK session and result after a large assistant event', async () => {
+  const ids: string[] = [];
+  const result = await claudeAdapter.run({
+    command,
+    cwd: process.cwd(),
+    work: {
+      ...work,
+      context: { ...work.context, mode: 'current', continuityGroup: 'author' },
+    },
+    sessionId: 'existing-native-session',
+    profile: executorProfileSchema.parse({
+      id: 'claude-code',
+      harness: 'claude-code',
+      name: 'Claude',
+      model: 'large-assistant-event',
+    }),
+    signal: new AbortController().signal,
+    onSession: (id) => ids.push(id),
+    onProgress() {},
+    request: () => Promise.resolve({ allow: false }),
+  });
+  expect(ids).toEqual(['existing-native-session']);
+  expect(result.output).toEqual({ ok: true });
+});
+
 it('recovers a Codex result with trailing prose without changing the contract', async () => {
   const contract = {
     type: 'object',

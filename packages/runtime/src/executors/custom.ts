@@ -105,12 +105,12 @@ export async function executeCustomCommand(input: {
     const output = await new Promise<string>((resolve, reject) => {
       let stdout = '';
       let stderr = '';
-      child.stdout.on('data', (chunk) => {
-        stdout += chunk.toString();
+      child.stdout.setEncoding('utf8').on('data', (text: string) => {
+        stdout += text;
       });
-      child.stderr.on('data', (chunk) => {
-        const text = chunk.toString();
-        stderr += text;
+      child.stderr.setEncoding('utf8').on('data', (text: string) => {
+        // Progress is streamed separately. Retain only a diagnostic tail.
+        stderr = (stderr + text).slice(-8192);
         input.onProgress?.(text);
       });
       child.on('error', reject);
