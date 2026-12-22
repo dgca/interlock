@@ -43,6 +43,7 @@ export interface ServerHandle {
   server: { close: (callback?: (err?: Error) => void) => void };
   connection: ConnectionConfig;
   stop: () => Promise<void>;
+  stopForSwitch?: () => Promise<(() => void) | undefined>;
 }
 
 export type StartServerFunction = (options: {
@@ -56,6 +57,8 @@ export type StartServerFunction = (options: {
   hostname?: string;
   publicUrl?: string | null;
   handleSignals?: boolean;
+  databaseLease?: () => void;
+  beforeActivation?: (store: Store) => void;
 }) => Promise<ServerHandle>;
 
 export type EngineMode = 'owned' | 'attached' | 'stopped';
@@ -67,6 +70,10 @@ export interface LifecycleState {
 }
 
 export interface DesktopLifecycleOptions {
+  paths?: DataPaths;
+  confirmAttachment?: (url: string, paths: DataPaths) => Promise<void>;
+  guardWorkdir?: () => Promise<boolean>;
+  validateOwned?: (paths: DataPaths) => void;
   port?: number;
   database?: string;
   workdir: string;
@@ -126,6 +133,7 @@ export class DesktopEngineLifecycle {
   private isStopping = false;
   private isTakingOver = false;
   private pendingWorkdir?: string;
+  private restartingWorkdir = false;
 
   private probeHealth: (
     engineUrl: string,
@@ -137,12 +145,14 @@ export class DesktopEngineLifecycle {
 
   constructor(private readonly options: DesktopLifecycleOptions) {
     this.port = options.port ?? Number(process.env.INTERLOCK_PORT ?? 4310);
-    this.paths = resolveDataPaths({
-      database:
-        options.database === undefined
-          ? undefined
-          : { path: options.database, source: 'explicit desktop option' },
-    });
+    this.paths =
+      options.paths ??
+      resolveDataPaths({
+        database:
+          options.database === undefined
+            ? undefined
+            : { path: options.database, source: 'explicit desktop option' },
+      });
     this.engineUrl = `http://127.0.0.1:${this.port}`;
 
     const serverModule = serverStart as Record<string, unknown>;
@@ -212,6 +222,8 @@ export class DesktopEngineLifecycle {
     this.isStopping = false;
     const isHealthy = await this.probeHealth(this.engineUrl, 1500);
 
+    if (isHealthy && this.options.confirmAttachment)
+      await this.options.confirmAttachment(this.engineUrl, this.paths);
     if (
       isHealthy &&
       (!this.paths.dataDir || this.isLocked(this.getDatabase()))
@@ -256,34 +268,85 @@ export class DesktopEngineLifecycle {
   async updateWorkdir(
     newWorkdir: string,
   ): Promise<{ restarted: boolean; deferred: boolean }> {
-    this.options.workdir = newWorkdir;
-
     if (this.mode === 'owned' && this.ownedServer) {
-      if (this.activeRunCount() === 0) {
-        await this.ownedServer.stop();
-        this.ownedServer = await this.startOwnedServer();
-        const activeConn = this.ownedServer.connection;
-        this.uiUrl =
-          activeConn.requireToken && activeConn.token
-            ? `${this.engineUrl}/?token=${encodeURIComponent(activeConn.token)}`
-            : this.engineUrl;
-        this.pendingWorkdir = undefined;
-        return { restarted: true, deferred: false };
+      if (this.restartingWorkdir) return { restarted: false, deferred: true };
+      this.restartingWorkdir = true;
+      try {
+        if (
+          this.activeRunCount() === 0 &&
+          (!this.options.guardWorkdir || (await this.options.guardWorkdir())) &&
+          !this.isStopping &&
+          this.activeRunCount() === 0 &&
+          !this.ownedServer.engine.restartBlockers().busy
+        ) {
+          await this.ownedServer.stop();
+          this.ownedServer = await this.startOwnedServer(
+            this.paths,
+            undefined,
+            undefined,
+            newWorkdir,
+          );
+          this.options.workdir = newWorkdir;
+          const activeConn = this.ownedServer.connection;
+          this.uiUrl =
+            activeConn.requireToken && activeConn.token
+              ? `${this.engineUrl}/?token=${encodeURIComponent(activeConn.token)}`
+              : this.engineUrl;
+          this.pendingWorkdir = undefined;
+          return { restarted: true, deferred: false };
+        }
+        this.pendingWorkdir = newWorkdir;
+        return { restarted: false, deferred: true };
+      } finally {
+        this.restartingWorkdir = false;
       }
-      this.pendingWorkdir = newWorkdir;
-      return { restarted: false, deferred: true };
     }
 
     return { restarted: false, deferred: false };
   }
 
-  private startOwnedServer() {
+  getPaths() {
+    return this.paths;
+  }
+  async suspend() {
+    if (this.mode !== 'owned' || !this.ownedServer?.stopForSwitch)
+      throw new Error('The Mac app must own the engine.');
+    const lease = await this.ownedServer.stopForSwitch();
+    if (!lease) return;
+    this.ownedServer = undefined;
+    this.mode = 'stopped';
+    return lease;
+  }
+  async resume(
+    paths: DataPaths,
+    lease: () => void,
+    beforeActivation?: (store: Store) => void,
+  ) {
+    const server = await this.startOwnedServer(paths, lease, beforeActivation);
+    this.paths = paths;
+    this.ownedServer = server;
+    this.mode = 'owned';
+    const { token, requireToken } = server.connection;
+    this.uiUrl =
+      requireToken && token
+        ? this.engineUrl + '/?token=' + encodeURIComponent(token)
+        : this.engineUrl;
+  }
+  private startOwnedServer(
+    paths = this.paths,
+    databaseLease?: () => void,
+    beforeActivation?: (store: Store) => void,
+    workdir = this.options.workdir,
+  ) {
+    if (!databaseLease) this.options.validateOwned?.(paths);
     return this.startServerFn({
       port: this.port,
       hostname: '127.0.0.1',
       publicUrl: null,
-      paths: this.paths,
-      workdir: this.options.workdir,
+      paths,
+      databaseLease,
+      beforeActivation,
+      workdir,
       ui: this.options.ui,
       connection:
         this.options.connection ?? defaultDesktopConnection(this.engineUrl),
@@ -316,8 +379,13 @@ export class DesktopEngineLifecycle {
     } else if (this.mode === 'owned') {
       if (this.pendingWorkdir && this.activeRunCount() === 0) {
         const nextWorkdir = this.pendingWorkdir;
-        this.pendingWorkdir = undefined;
-        await this.updateWorkdir(nextWorkdir);
+        const result = await this.updateWorkdir(nextWorkdir);
+        if (result.restarted)
+          this.options.onStateChange?.({
+            mode: 'owned',
+            engineUrl: this.engineUrl,
+            uiUrl: this.uiUrl,
+          });
       }
     }
   }

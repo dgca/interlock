@@ -90,13 +90,13 @@ it('shows each imported workflow agent level and its source', async () => {
   });
   const lines = [...container.querySelectorAll('p')].map((p) => p.textContent);
   expect(lines).toContain(
-    'Agent permissions · Builder: Full access · from AI Settings',
+    'Agent permissions · Builder: Full access · from Settings',
   );
   expect(lines).toContain(
     'Agent permissions · Reviewer: Read only · set in this workflow',
   );
   expect(lines).toContain(
-    "Agent permissions · Helper: Full access · from AI Settings · uses Builder's agent",
+    "Agent permissions · Helper: Full access · from Settings · uses Builder's agent",
   );
   expect(lines).toContain(
     'Agent permissions · Orphan: No harness selected · a connected agent uses its own permissions',

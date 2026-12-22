@@ -52,6 +52,7 @@ function isRetryableReadFailure(error: unknown) {
 type EditorGuard = 'dirty' | 'saving' | undefined;
 
 export type AppContext = {
+  success: (message: string) => void;
   act: Action;
   onDirty: (dirty: boolean) => void;
   onEditorGuard: (guard: EditorGuard) => void;
@@ -81,6 +82,7 @@ export function App() {
   const harnessMatch = useMatch({ path: paths.harnesses, end: false });
   const tokensMatch = useMatch('/settings/tokens');
   const diagnosticsMatch = useMatch('/settings/diagnostics');
+  const settingsMatch = useMatch(paths.settings);
   const reportMatch = useMatch('/report');
   const page = boardMatch
     ? 'boards'
@@ -88,7 +90,7 @@ export function App() {
       ? 'automations'
       : tokensMatch
         ? 'tokens'
-        : diagnosticsMatch
+        : diagnosticsMatch || settingsMatch
           ? 'diagnostics'
           : reportMatch
             ? 'report'
@@ -297,6 +299,7 @@ export function App() {
     setRunDialog(undefined);
   };
   const context: AppContext = {
+    success,
     act,
     onDirty: setEditorDirty,
     onEditorGuard,
@@ -433,6 +436,7 @@ export function App() {
               <Notification
                 key={feedback.id}
                 className="action-toast"
+                withBorder={false}
                 role={feedback.kind === 'error' ? 'alert' : 'status'}
                 color={feedback.kind === 'success' ? 'green' : 'red'}
                 icon={

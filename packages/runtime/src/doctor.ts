@@ -27,7 +27,7 @@ function storagePathChecks(engine: Engine): DiagnosticCheck[] {
   const details = {
     dataDir: {
       path: paths.dataDir ?? null,
-      source: paths.dataDir ? 'INTERLOCK_DATA_DIR' : 'legacy defaults',
+      source: paths.dataDir ? paths.directorySource : 'legacy defaults',
     },
     database: {
       ...paths.database,
@@ -45,6 +45,7 @@ function storagePathChecks(engine: Engine): DiagnosticCheck[] {
           : join(paths.keysDir.path, '<vault-id>.key')),
       source: paths.keyFile?.source ?? paths.keysDir.source,
     },
+    configFile: paths.configFile,
     token: paths.token,
     spool: paths.spool,
     workspaces: {
@@ -57,7 +58,7 @@ function storagePathChecks(engine: Engine): DiagnosticCheck[] {
   };
   const summary = [
     paths.dataDir
-      ? `Data directory ${paths.dataDir} (INTERLOCK_DATA_DIR)`
+      ? `Data directory ${paths.dataDir} (${paths.directorySource})`
       : 'Legacy defaults',
     `database ${details.database.path} (${details.database.source})`,
     ...(details.keyFile.source !== details.token.source && details.keyFile.path

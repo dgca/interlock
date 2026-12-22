@@ -148,7 +148,7 @@ export function ExecutorSelect({
             />
             <p className="hint">
               {!effective || !source ? (
-                'Uses the default from AI Settings.'
+                'Uses the default from Settings.'
               ) : profile || workflowPermissions ? (
                 <>
                   {permissionLabels[effective]} ·{' '}
@@ -159,7 +159,7 @@ export function ExecutorSelect({
                   . {permissionDescriptions[effective]}
                 </>
               ) : (
-                `Each managed Agent uses its harness’s level, else ${permissionLabels[effective]} from AI Settings.`
+                `Each managed Agent uses its harness’s level, else ${permissionLabels[effective]} from Settings.`
               )}
               {!value &&
                 !owner?.executor &&

@@ -13,12 +13,11 @@ import {
 } from 'electron';
 import { VERSION } from '@interlock/core/version';
 import { hydrateProcessEnv } from './shellEnv.js';
-import {
-  readDesktopSettings,
-  resolveDesktopWorkdir,
-  writeDesktopSettings,
-} from './settings.js';
-import { DesktopEngineLifecycle } from './lifecycle.js';
+import { readDesktopSettings, writeDesktopSettings } from './settings.js';
+import { launch } from './launch.js';
+import { LocationChange } from './locationChange.js';
+import { bindSettings } from './settingsBridge.js';
+import { type DesktopEngineLifecycle } from './lifecycle.js';
 import {
   AttentionNotificationTracker,
   createAttachedSnapshotProvider,
@@ -51,6 +50,8 @@ let lifecycle: DesktopEngineLifecycle;
 let notificationTracker: AttentionNotificationTracker;
 let updater: DesktopUpdater;
 let unsubscribeEngine: (() => void) | undefined;
+let change: LocationChange | undefined;
+let pickingWorkdir = false;
 let isQuitting = false;
 let lastAttentionCount = 0;
 
@@ -102,13 +103,18 @@ function updateMenus(updaterStatus = updater.getStatus()): void {
       }
     },
     onChangeWorkdir: () => {
-      void handleChangeWorkdir();
+      void handleChangeWorkdir().catch((error) =>
+        dialog.showErrorBox(
+          'Cannot change the working directory',
+          String(error),
+        ),
+      );
     },
     onInstallCli: () => {
-      handleInstallCli();
+      if (!change?.busy) handleInstallCli();
     },
     onCheckUpdates: () => {
-      void updater.checkForUpdates();
+      if (!change?.busy) void updater.checkForUpdates();
     },
     onApplyUpdate: () => {
       if (updater.hasUnsavedEdits) explainBlockedRestart(mainWindow);
@@ -137,7 +143,28 @@ function updateMenus(updaterStatus = updater.getStatus()): void {
   }
 }
 
-async function handleChangeWorkdir(): Promise<void> {
+async function handleChangeWorkdir(fromSettings = false): Promise<void> {
+  if (
+    pickingWorkdir ||
+    change?.busy ||
+    lifecycle.getPendingWorkdir() ||
+    lifecycle.getMode() !== 'owned'
+  )
+    return;
+  pickingWorkdir = true;
+  try {
+    await chooseWorkdir(fromSettings);
+  } finally {
+    pickingWorkdir = false;
+  }
+}
+async function chooseWorkdir(fromSettings: boolean) {
+  if (process.env.INTERLOCK_WORKDIR) {
+    const detail = 'Unset INTERLOCK_WORKDIR to change the working directory.';
+    if (fromSettings) throw new Error(detail);
+    dialog.showErrorBox('Working directory override', detail);
+    return;
+  }
   const dialogOptions = {
     title: 'Select Default Working Directory',
     defaultPath: lifecycle.getWorkdir(),
@@ -148,7 +175,13 @@ async function handleChangeWorkdir(): Promise<void> {
   const result = mainWindow
     ? await dialog.showOpenDialog(mainWindow, dialogOptions)
     : await dialog.showOpenDialog(dialogOptions);
-  if (result.canceled || result.filePaths.length === 0) return;
+  if (
+    change?.busy ||
+    lifecycle.getMode() !== 'owned' ||
+    result.canceled ||
+    result.filePaths.length === 0
+  )
+    return;
   const newWorkdir = result.filePaths[0];
 
   const currentSettings = readDesktopSettings();
@@ -158,7 +191,7 @@ async function handleChangeWorkdir(): Promise<void> {
   if (updateResult.restarted) {
     bindOwnedEngineSubscription();
   }
-  if (updateResult.deferred && mainWindow) {
+  if (!fromSettings && updateResult.deferred && mainWindow) {
     dialog.showMessageBoxSync(mainWindow, {
       type: 'info',
       title: 'Working Directory Change Deferred',
@@ -207,7 +240,11 @@ app.on('activate', () => {
 });
 
 app.on('before-quit', (event) => {
-  if (isQuitting) return;
+  if (isQuitting || !lifecycle) return;
+  if (change?.busy) {
+    event.preventDefault();
+    return;
+  }
 
   const activeRuns = lifecycle.activeRunCount();
   if (shouldConfirmQuit(lifecycle.getMode(), activeRuns)) {
@@ -252,13 +289,19 @@ const startup = app.whenReady().then(async () => {
     });
   }
 
-  const workdir = resolveDesktopWorkdir();
   const port = Number(process.env.INTERLOCK_PORT ?? 4310);
   const ui = resolveUiPath();
 
-  lifecycle = new DesktopEngineLifecycle({
+  const started = await launch(dialog, {
     port,
-    workdir,
+    guardWorkdir: async () =>
+      !change?.busy &&
+      !updater.hasUnsavedEdits &&
+      !(await blockingUpdateWindow(
+        BrowserWindow.getAllWindows(),
+        lifecycle.getEngineUrl(),
+      )) &&
+      !change?.busy,
     ui,
     onStateChange: (newState) => {
       bindOwnedEngineSubscription();
@@ -272,7 +315,15 @@ const startup = app.whenReady().then(async () => {
     },
   });
 
-  const state = await lifecycle.start();
+  if (!started) {
+    app.exit(0);
+    return;
+  }
+  lifecycle = started.lifecycle;
+  const state = started.state;
+  const settingsChange = new LocationChange(lifecycle);
+  change = settingsChange;
+  if (state.mode === 'owned') settingsChange.recover();
   const attachedSnapshotProvider = createAttachedSnapshotProvider(
     lifecycle.getEngineUrl(),
     lifecycle.readApiToken(),
@@ -295,7 +346,7 @@ const startup = app.whenReady().then(async () => {
         lifecycle.getEngineUrl(),
       );
       if (blocked) explainBlockedRestart(blocked);
-      return !blocked && !isQuitting;
+      return !blocked && !isQuitting && !settingsChange.busy;
     },
     beforeRestart: async () => {
       // Electron closes windows before before-quit during quitAndInstall.
@@ -325,7 +376,9 @@ const startup = app.whenReady().then(async () => {
   });
 
   mainWindow = createMainWindow({
-    uiUrl: state.uiUrl,
+    uiUrl: settingsChange.status().outcome
+      ? new URL('/settings' + new URL(state.uiUrl).search, state.uiUrl).href
+      : state.uiUrl,
     isQuitting: () => isQuitting,
     BrowserWindowConstructor: BrowserWindow,
     openExternal: (url) => shell.openExternal(url),
@@ -337,6 +390,36 @@ const startup = app.whenReady().then(async () => {
     updater,
   );
 
+  bindSettings(mainWindow, lifecycle, settingsChange, {
+    recover: (error) => {
+      const choice = dialog.showMessageBoxSync({
+        type: 'warning',
+        buttons: ['Reopen Interlock', 'Quit'],
+        cancelId: 1,
+        message: 'Interlock could not reopen the library',
+        detail:
+          lifecycle.getDatabase() +
+          '\n' +
+          String(error) +
+          '\nRestore access and reopen Interlock to recover your library.',
+      });
+      if (choice === 0) app.relaunch();
+      app.quit();
+    },
+    workdir: () => handleChangeWorkdir(true),
+    updates: () => updater.checkForUpdates(),
+    cli: handleInstallCli,
+    blocked: () =>
+      pickingWorkdir ||
+      isQuitting ||
+      updater.hasUnsavedEdits ||
+      Boolean(updater.getStatus().restartDeferred),
+    refresh: () => {
+      bindOwnedEngineSubscription();
+      notificationTracker.reset();
+      updateMenus();
+    },
+  });
   const icon = nativeImage.createFromDataURL(TRAY_ICON_1X_DATA_URL);
   if (typeof icon.addRepresentation === 'function') {
     icon.addRepresentation({

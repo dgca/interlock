@@ -183,3 +183,21 @@ export function dueAgentExecutions(db: DatabaseSync, at: string) {
       .map((row) => row.execution_id as string),
   );
 }
+
+/** Ancestors include detached parents; callers decide which policies govern. */
+export function runAncestors(db: DatabaseSync, ids: Set<string>): CurrentRun[] {
+  if (!ids.size) return [];
+  return db
+    .prepare(
+      `
+      WITH RECURSIVE lineage(id) AS (
+        SELECT value FROM json_each(?)
+        UNION
+        SELECT d.parent_id FROM lineage CROSS JOIN run_metadata d ON d.id = lineage.id
+        WHERE d.parent_id IS NOT NULL
+      ) SELECT d.value FROM lineage CROSS JOIN run_metadata d ON d.id = lineage.id
+    `,
+    )
+    .all(JSON.stringify([...ids]))
+    .map((row) => JSON.parse(row.value as string) as CurrentRun);
+}

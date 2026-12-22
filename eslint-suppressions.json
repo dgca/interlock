@@ -438,11 +438,6 @@
       "count": 1
     }
   },
-  "packages/runtime/src/trialEnvironments.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/runtime/src/usage.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
@@ -536,7 +531,7 @@
   },
   "packages/storage/src/index.ts": {
     "@typescript-eslint/no-unsafe-return": {
-      "count": 24
+      "count": 22
     }
   },
   "packages/storage/src/protectedValues.ts": {

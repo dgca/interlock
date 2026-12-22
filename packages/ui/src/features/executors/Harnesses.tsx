@@ -48,8 +48,8 @@ import {
 } from './harnessProfiles';
 import { PendingRunnerPairings } from './PendingRunnerPairings';
 
-import { PageTabs } from '../../components/PageLayout/PageLayout';
-import { aiSettingsTab, aiSettingsTabs } from './aiSettingsNavigation';
+import { SettingsTabs } from '../settings/SettingsTabs';
+import { aiSettingsTab } from './aiSettingsNavigation';
 
 // Profile reads also carry installation diagnostics. Only write configuration fields.
 const profileFields = executorProfileSchema.strip();
@@ -73,11 +73,6 @@ export function Harnesses({
   const location = useLocation();
   const restoredFocus = useRef<string>(undefined);
   const activeTab = aiSettingsTab(location);
-  const tabItems = aiSettingsTabs.map((tab) => {
-    const search = new URLSearchParams(location.search);
-    search.set('tab', tab.value);
-    return { ...tab, to: `${location.pathname}?${search}` };
-  });
   const [dirty, limitDirty] = useState(false);
   const { busy: saving, beginSave, finishSave } = useEditorDraft(dirty);
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
@@ -214,12 +209,8 @@ export function Harnesses({
   );
   return (
     <section className={`${workspacePage.page} ${styles.aiPage}`}>
-      <PageHeader title="AI Settings" />
-      <PageTabs
-        label="AI settings sections"
-        items={tabItems}
-        value={activeTab}
-      />
+      <PageHeader title="Settings" />
+      <SettingsTabs value={activeTab} search={location.search} />
       <div className={`${workspacePage.content} ${styles.aiContent}`}>
         <WorkspaceReadWarning
           reads={activeTab === 'harnesses' ? [read, settingsRead] : [read]}

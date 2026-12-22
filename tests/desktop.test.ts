@@ -172,7 +172,7 @@ describe('settings & workdir', () => {
       );
 
       writeFileSync(join(tempDir, 'desktop-settings.json'), '{ invalid json');
-      expect(readDesktopSettings(tempDir)).toEqual({});
+      expect(() => readDesktopSettings(tempDir)).toThrow('Cannot read');
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
@@ -223,7 +223,9 @@ describe('settings & workdir', () => {
 describe('lifecycle', () => {
   function makeMockServer(activeRuns = 0): ServerHandle {
     return {
-      engine: {} as never,
+      engine: {
+        restartBlockers: () => ({ runs: activeRuns, busy: false }),
+      } as never,
       store: {
         activeRuns: () =>
           Array.from({ length: activeRuns }, (_, i) => ({ id: `run-${i}` })),
@@ -350,6 +352,10 @@ describe('lifecycle', () => {
   });
 
   it('restarts owned server on workdir update when idle, or defers when runs active', async () => {
+    const guardWorkdir = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
     const server1 = makeMockServer(2);
     const server2 = makeMockServer(0);
     const startServerFn = vi
@@ -361,6 +367,7 @@ describe('lifecycle', () => {
       port: 4310,
       database: ':memory:',
       workdir: '/initial',
+      guardWorkdir,
       ui: '/tmp/ui',
       probeHealth: vi.fn().mockResolvedValue(false),
       startServer: startServerFn,
@@ -372,6 +379,10 @@ describe('lifecycle', () => {
     expect(lifecycle.getPendingWorkdir()).toBe('/deferred-dir');
 
     server1.store.activeRuns = () => [];
+    await lifecycle.poll();
+    expect(lifecycle.getWorkdir()).toBe('/initial');
+    expect(lifecycle.getPendingWorkdir()).toBe('/deferred-dir');
+    expect(server1.stop).not.toHaveBeenCalled();
     await lifecycle.poll();
 
     expect(lifecycle.getWorkdir()).toBe('/deferred-dir');

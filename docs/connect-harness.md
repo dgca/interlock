@@ -23,6 +23,8 @@ For a custom address or port, copy the URL from the connection dialog. HTTP snip
 
 ## API token
 
+After a [Mac library change](installation.md#change-the-mac-data-location), check **Settings → Diagnostics** for the running engine's token path. A separate CLI or stdio process does not read Mac preferences. Set its `INTERLOCK_DATA_DIR` to the selected directory to read `keys/api-token`, or remove that setting to return to the split default layout. Check for a stale `INTERLOCK_API_TOKEN`, which overrides file lookup. Refresh saved harness connections after starting empty or opening another library. MCP can report paths with `doctor`. Choosing a folder, restarting and cleaning originals require the local operator.
+
 Interlock creates a per-install API token on startup with mode `0600`. With `INTERLOCK_DATA_DIR` set, the token lives at `<data-dir>/keys/api-token`, even if you override the encryption key path. Otherwise the token lives in `~/Library/Application Support/Interlock/keys/` on macOS or `$XDG_CONFIG_HOME/interlock/keys/` on Linux. The Linux fallback is `~/.config/interlock/keys/`. If you set `INTERLOCK_SECRET_KEY_FILE` without a data directory, the token lives beside that key. Run `interlock doctor` to see the path used by the running engine.
 
 First-party clients send the token as `Authorization: Bearer <token>`. In local mode, the UI receives it with the page, and HTTP configuration copied from **Connect with MCP** includes the header. In hosted mode, the browser signs in at `/auth/sign-in` using an `HttpOnly` session cookie (never embedding the token in HTML, URLs, `localStorage`, or startup links), and **Connect with MCP** renders HTTP snippets with `publicUrl` and a `<token>` placeholder that you replace with your API token.
@@ -152,7 +154,7 @@ The development stdio fallback uses absolute paths to the current Node installat
 
 ## Automatic execution
 
-To have Interlock launch installed Claude Code, Codex, or Pi itself, set its defaults in **AI Settings → Harnesses**, enable it, then select the harness or an Agent preset in **Execution → Executor**. This is separate from connecting your existing chat through MCP. Recognized early model refusals wait for a human replacement through `manage_executors` action `retry_model`; they do not automatically select another model. See [managed Agent execution](managed-executors.md).
+To have Interlock launch installed Claude Code, Codex, or Pi itself, set its defaults in **Settings → Harnesses**, enable it, then select the harness or an Agent preset in **Execution → Executor**. This is separate from connecting your existing chat through MCP. Recognized early model refusals wait for a human replacement through `manage_executors` action `retry_model`; they do not automatically select another model. See [managed Agent execution](managed-executors.md).
 
 ## Complete a run
 

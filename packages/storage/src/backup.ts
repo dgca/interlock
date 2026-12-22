@@ -54,7 +54,7 @@ function pathExists(path: string): boolean {
   }
 }
 
-function copyRegularFile(
+export function copyRegularFile(
   source: string,
   destination: string,
   mode = 0o600,
@@ -110,7 +110,7 @@ function copyDirectoryTree(source: string, destination: string): number {
   return count;
 }
 
-function snapshotDatabase(
+export function snapshotDatabase(
   sourceDb: string,
   snapshotPath: string,
 ): { bytes: number; vaultId: string | null } {

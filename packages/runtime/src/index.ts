@@ -1219,6 +1219,17 @@ export class Engine {
   private advanceParallel(...args: Parameters<ChildRuns['advanceParallel']>) {
     return this.childRuns.advanceParallel(...args);
   }
+  restartBlockers() {
+    const status = this.store.restartBlockers();
+    return {
+      ...status,
+      busy:
+        status.busy ||
+        this.localJobs.size > 0 ||
+        this.workspaces.busy ||
+        this.trials.busy,
+    };
+  }
   stop() {
     if (this.stopped) return;
     void this.executors.stop();

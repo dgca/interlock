@@ -46,6 +46,7 @@ export function bindUpdateBridge(
 export async function blockingUpdateWindow(
   windows: BrowserWindow[],
   origin: string,
+  switchRequest?: { contents: WebContents; id: string },
 ) {
   for (const win of windows) {
     try {
@@ -53,7 +54,9 @@ export async function blockingUpdateWindow(
       if (contents.mainFrame.origin !== origin || contents.isLoadingMainFrame())
         return win;
       const allowed: unknown = await contents.executeJavaScript(
-        "window.dispatchEvent(new Event('beforeunload', { cancelable: true }))",
+        switchRequest?.contents === contents
+          ? `window.dispatchEvent(new CustomEvent('beforeunload',{cancelable:true,detail:${JSON.stringify(switchRequest.id)}}))`
+          : "window.dispatchEvent(new Event('beforeunload', { cancelable: true }))",
       );
       if (allowed !== true) return win;
     } catch {

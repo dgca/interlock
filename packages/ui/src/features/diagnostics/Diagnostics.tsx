@@ -1,3 +1,4 @@
+import { SettingsTabs } from '../settings/SettingsTabs';
 import {
   Badge,
   Group,
@@ -91,7 +92,7 @@ export function Diagnostics() {
   return (
     <section className={workspacePage.page} aria-busy={loading}>
       <PageHeader
-        title="Diagnostics"
+        title="Settings"
         controls={
           <Switch
             label="Live probe"
@@ -122,6 +123,7 @@ export function Diagnostics() {
           </Button>
         }
       />
+      <SettingsTabs value="diagnostics" />
       <div className={workspacePage.content}>
         {error && (
           <Alert
@@ -297,6 +299,24 @@ function CheckItem({ check }: { check: DiagnosticCheck }) {
             {check.message}
           </Text>
 
+          {check.name === 'Storage paths' &&
+            check.details &&
+            Object.entries(check.details).map(([label, detail]) => {
+              if (
+                !detail ||
+                typeof detail !== 'object' ||
+                !('path' in detail) ||
+                !('source' in detail) ||
+                typeof detail.path !== 'string' ||
+                typeof detail.source !== 'string'
+              )
+                return null;
+              return (
+                <Text key={label} size="xs" mt={4}>
+                  {label} · <code>{detail.path}</code> ({detail.source})
+                </Text>
+              );
+            })}
           {check.remediation && check.status !== 'ok' && (
             <Alert
               icon={<Info size={14} />}

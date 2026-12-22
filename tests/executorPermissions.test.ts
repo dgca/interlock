@@ -363,7 +363,7 @@ it('preserves open configuration edits across refresh and reloads only on explic
   await act(async () => setInput(input, '/unsaved'));
   expect(container.querySelector('#execution-settings')).toBeNull();
   expect(container.querySelector('a[href*="tab=execution"]')?.textContent).toBe(
-    'Execution settings',
+    'Execution',
   );
   expect(container.querySelector('#harnesses')).not.toBeNull();
   expect(input.value).toBe('/unsaved');

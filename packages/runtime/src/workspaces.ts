@@ -61,6 +61,9 @@ type Host = {
 export class ManagedWorkspaces {
   readonly root: string;
   readonly configured: boolean;
+  get busy() {
+    return this.jobs.size > 0 || this.active.size > 0;
+  }
   private active = new Set<string>();
   private jobs = new Map<string, AbortController>();
   private retryAt = new Map<string, number>();
@@ -77,7 +80,11 @@ export class ManagedWorkspaces {
     this.configured = root !== undefined || store.path !== ':memory:';
     this.root = resolve(root ?? store.paths.workspaces.path);
     for (const workspace of store.list<ManagedWorkspace>(collection)) {
-      if (workspace.state === 'removed' || workspace.state === 'retained')
+      if (
+        workspace.state === 'removed' ||
+        workspace.state === 'retained' ||
+        workspace.path !== workspacePaths(this.root, workspace.id).path
+      )
         continue;
       this.active.add(workspace.id);
       // A process interruption leaves no evidence of how far Git got.
@@ -148,7 +155,11 @@ export class ManagedWorkspaces {
     const id = this.ownerId(run, definition);
     if (!id) return undefined;
     const workspace = this.get(id);
-    if (!workspace || !usable(workspace))
+    if (
+      !workspace ||
+      workspace.path !== workspacePaths(this.root, id).path ||
+      !usable(workspace)
+    )
       throw new InterlockError(
         `The run's workspace is ${workspace?.state ?? 'missing'}; no work runs outside it`,
       );
@@ -179,6 +190,8 @@ export class ManagedWorkspaces {
       return this.host.scriptApprovals.releaseRun(run, held);
     }
     const existing = this.get(run.id);
+    if (existing && existing.path !== workspacePaths(this.root, run.id).path)
+      return 'This checkout belongs to a previous data location. Start a new run.';
     if (usable(existing)) {
       // A retried run takes its kept checkout back.
       if (existing?.state === 'retained') {

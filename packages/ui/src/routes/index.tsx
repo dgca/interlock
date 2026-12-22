@@ -195,6 +195,17 @@ function IntegrationEditorRoute() {
   );
 }
 
+const DesktopSettings = lazy(
+  () => import('../features/settings/DesktopSettings'),
+);
+function SettingsRoute() {
+  const { success } = useOutletContext<AppContext>();
+  return (
+    <Suspense fallback={<RouteLoading />}>
+      <DesktopSettings success={success} />
+    </Suspense>
+  );
+}
 function HarnessesRoute() {
   const { onDirty } = useOutletContext<AppContext>();
   return (
@@ -727,6 +738,7 @@ export const routes: RouteObject[] = [
       { path: 'variables', Component: VariablesRoute },
       { path: 'variables/:variableId', Component: VariableItemRoute },
       { path: 'report', Component: ReportRoute },
+      { path: 'settings', Component: SettingsRoute },
       { path: 'settings/ai', Component: HarnessesRoute },
       {
         path: 'settings/ai/integrations/-/new',

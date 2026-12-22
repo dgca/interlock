@@ -8,14 +8,28 @@ type Bridge = NonNullable<Window['interlockUpdates']>;
 
 // The desktop process probes beforeunload before applying an update. A dialog
 // can still own edits that haven't reached the parent draft (e.g. node settings).
+let pending: { id: string; modal: Element } | undefined;
+export function beginLocationReview(id: string, control: HTMLElement) {
+  const modal = control.closest('[aria-modal="true"]');
+  if (modal) pending = { id, modal };
+  return () => {
+    if (pending?.id === id) pending = undefined;
+  };
+}
 function protectDialog(event: BeforeUnloadEvent) {
-  if (
-    !event.isTrusted &&
-    document.querySelector(
-      '[aria-modal="true"] :is(input, textarea, [contenteditable="true"])',
-    )
-  )
-    event.preventDefault();
+  if (event.isTrusted) return;
+  const exempt =
+    event instanceof CustomEvent && pending && event.detail === pending.id
+      ? pending.modal
+      : undefined;
+  for (const input of document.querySelectorAll(
+    '[aria-modal="true"] :is(input, textarea, [contenteditable="true"])',
+  )) {
+    if (input.closest('[aria-modal="true"]') !== exempt) {
+      event.preventDefault();
+      return;
+    }
+  }
 }
 
 // Keep restart protection active when the navigation dialog is closed.

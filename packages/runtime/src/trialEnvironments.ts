@@ -64,6 +64,9 @@ export function publicTrial(trial: TrialEnvironment) {
 export class TrialEnvironments {
   readonly root: string;
   readonly configured: boolean;
+  get busy() {
+    return this.jobs.size > 0;
+  }
   private jobs = new Map<string, AbortController>();
   private stopped = false;
   constructor(
@@ -117,7 +120,11 @@ export class TrialEnvironments {
     for (const c of this.store.list<WorkflowComparison>('comparisons'))
       for (const s of c.samples) {
         const t = s.trial;
-        if (!t) continue;
+        if (
+          !t ||
+          (t.directory && t.directory !== trialPaths(this.root, t).directory)
+        )
+          continue;
         const tree = this.tree(c, s);
         const ids = new Set(tree.map((r) => r.id));
         const running =
@@ -286,7 +293,11 @@ export class TrialEnvironments {
       ).length;
       for (const sample of c.samples) {
         const t = sample.trial;
-        if (!t) continue;
+        if (
+          !t ||
+          (t.directory && t.directory !== trialPaths(this.root, t).directory)
+        )
+          continue;
         if (this.jobs.has(t.id)) {
           if (c.status === 'cancelled' && t.preparation === 'preparing')
             this.jobs.get(t.id)!.abort();
@@ -315,7 +326,7 @@ export class TrialEnvironments {
           this.jobs.set(t.id, controller);
           void prepareGitTrial(
             this.root,
-            c.trialSetup!,
+            c.trialSetup,
             { ...t, directory: paths.directory, workspace: paths.workspace },
             controller.signal,
           )
