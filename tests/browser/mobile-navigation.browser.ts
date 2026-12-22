@@ -60,7 +60,26 @@ it('shares the title row, opens the attention queue directly, and keeps navigati
     expect(await main.locator('[aria-current="page"]').innerText()).toBe(
       'Runs',
     );
-    expect(await main.getByRole('link').count()).toBe(9);
+    expect(
+      await main
+        .getByRole('link')
+        .evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
+    ).toEqual([
+      paths.workflows,
+      paths.runs(),
+      paths.runs('attention'),
+      paths.boards,
+      paths.automations,
+      paths.report,
+      paths.prompts,
+      paths.variables,
+    ]);
+    const utilities = dialog.getByRole('navigation', { name: 'Utilities' });
+    expect(
+      await utilities
+        .getByRole('link', { name: 'Settings', exact: true })
+        .getAttribute('href'),
+    ).toBe(paths.settings);
     await expectAccessible(page, 'mobile-navigation@375', {
       include: '[role="dialog"]',
     });
