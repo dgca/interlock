@@ -43,7 +43,7 @@ export interface ServerHandle {
   server: { close: (callback?: (err?: Error) => void) => void };
   connection: ConnectionConfig;
   stop: () => Promise<void>;
-  stopForSwitch?: () => Promise<() => void>;
+  stopForSwitch?: () => Promise<(() => void) | undefined>;
 }
 
 export type StartServerFunction = (options: {
@@ -312,6 +312,7 @@ export class DesktopEngineLifecycle {
     if (this.mode !== 'owned' || !this.ownedServer?.stopForSwitch)
       throw new Error('The Mac app must own the engine.');
     const lease = await this.ownedServer.stopForSwitch();
+    if (!lease) return;
     this.ownedServer = undefined;
     this.mode = 'stopped';
     return lease;

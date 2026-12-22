@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createServer } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
 import type { StartupSettings } from '@interlock/core';
@@ -140,15 +141,18 @@ export async function startServer(
       response.end();
       return;
     }
-    if (request.url?.split('?')[0] !== '/events') {
-      activeRequests++;
-      response.once('close', () => {
-        activeRequests--;
-      });
-    }
     const host = request.headers.host;
     if (host) request.headers.host = canonicalHostHeader(host);
-    void listener(request, response);
+    if (request.url?.split('?')[0] === '/events') {
+      void listener(request, response);
+      return;
+    }
+    activeRequests++;
+    // A disconnected client can leave a handler working against the database.
+    const closed = once(response, 'close');
+    void Promise.allSettled([closed, listener(request, response)]).then(() => {
+      activeRequests--;
+    });
   });
 
   let store: Store;
@@ -283,15 +287,18 @@ export async function startServer(
       });
   }
   async function stopForSwitch() {
-    if (stopping || activeRequests)
-      throw new Error('Wait for pending requests to finish and try again.');
-    const status = engine.restartBlockers();
-    if (status.runs || status.busy)
-      throw new Error(
-        'Work started during confirmation. Wait for it to finish.',
-      );
+    if (stopping || draining) return;
     draining = true;
-    retained = true;
+    try {
+      // Let short requests finish, but don't wait indefinitely on a long poll.
+      for (let i = 0; activeRequests && i < 40; i++) await delay(25);
+      if (stopping || activeRequests) return;
+      const status = engine.restartBlockers();
+      if (status.runs || status.busy) return;
+      retained = true;
+    } finally {
+      if (!retained) draining = false;
+    }
     engine.stop();
     await stop();
     return release;

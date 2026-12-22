@@ -131,7 +131,10 @@ export default function DesktopSettings({
         .catch((e) => {
           if (live) {
             setStatus(undefined);
-            setError(String(e));
+            const reason = e instanceof Error ? e.message : String(e);
+            setError(
+              `Couldn’t load the data location and default working directory. ${reason}`,
+            );
           }
         });
     };
@@ -248,7 +251,15 @@ export default function DesktopSettings({
           {!modal && issue}
           {!status ? (
             error ? (
-              <Button onClick={() => setRetry((n) => n + 1)}>Retry</Button>
+              <Button
+                mt="sm"
+                onClick={() => {
+                  setError('');
+                  setRetry((n) => n + 1);
+                }}
+              >
+                Retry
+              </Button>
             ) : (
               <Stack role="status" aria-label="Loading desktop settings">
                 <Placeholder h={190} />

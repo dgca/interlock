@@ -1,4 +1,5 @@
 import {
+  type BigIntStats,
   closeSync,
   fstatSync,
   openSync,
@@ -37,11 +38,17 @@ export function reviewDigest(selection: Selection) {
   return createHash('sha256').update(JSON.stringify(selection)).digest('hex');
 }
 
+// macOS can assign a different device number to the same volume after a remount.
+// Compare devices during an open read, but never persist that mount number.
+function stableIdentity(stat: BigIntStats) {
+  return [stat.ino, stat.birthtimeNs].join(':');
+}
+
 export function identity(path: string) {
   const stat = lstatSync(path, { bigint: true });
   if (stat.isSymbolicLink())
     throw new Error('Choose a folder without symbolic links.');
-  return [stat.dev, stat.ino, stat.birthtimeNs].join(':');
+  return stableIdentity(stat);
 }
 export function fingerprint(path: string) {
   const info = lstatSync(path);
@@ -67,9 +74,7 @@ export function fingerprint(path: string) {
     )
       throw new Error('File changed during verification: ' + path);
     return [
-      before.dev,
-      before.ino,
-      before.birthtimeNs,
+      stableIdentity(before),
       before.uid,
       before.mode,
       hash.digest('hex'),
@@ -256,7 +261,8 @@ export function selectFolder(
   const paths =
     existing &&
     existsSync(legacyRoot) &&
-    identity(legacyRoot) === identity(path) &&
+    !lstatSync(legacyRoot).isSymbolicLink() &&
+    realpathSync(legacyRoot) === path &&
     !names.includes('keys')
       ? legacy
       : resolveDataPaths({ desktopDirectory: path });

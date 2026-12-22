@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
+  copyFileSync,
+  lstatSync,
   renameSync,
   chmodSync,
   mkdtempSync,
@@ -15,6 +17,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createClient } from '@interlock/client';
+import { startServer } from '../packages/server/src/start';
 import { blankDefinition } from '@interlock/core';
 import { interlockConfigDir } from '@interlock/core/dataPaths';
 import { DesktopEngineLifecycle } from '../packages/desktop/src/lifecycle';
@@ -38,16 +42,34 @@ import {
   readTransfer,
 } from '../packages/desktop/src/libraryTransfer';
 
+// Simulate a remount while keeping the real inodes, birth times and contents.
+const mount = vi.hoisted(() => ({ offset: 0n }));
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  function remounted<T extends { dev: bigint | number } | undefined>(stat: T) {
+    if (stat && typeof stat.dev === 'bigint') stat.dev += mount.offset;
+    return stat;
+  }
+  return {
+    ...fs,
+    lstatSync: (path: string, options?: import('node:fs').StatOptions) =>
+      remounted(fs.lstatSync(path, options)),
+    fstatSync: (fd: number, options?: import('node:fs').StatOptions) =>
+      remounted(fs.fstatSync(fd, options)),
+  };
+});
+
 const dialog = {
   showMessageBoxSync:
     vi.fn<(options: { cancelId: number; detail: string }) => number>(),
   showOpenDialog: vi.fn(),
   showErrorBox: vi.fn(),
 };
-let home: string, folder: string, original: string;
+let home: string, folder: string, original: string, url: string;
 let lifecycle: DesktopEngineLifecycle, change: LocationChange;
 const ready = () => Promise.resolve(true);
 beforeEach(async () => {
+  mount.offset = 0n;
   vi.restoreAllMocks();
   dialog.showMessageBoxSync
     .mockReset()
@@ -70,6 +92,11 @@ beforeEach(async () => {
   );
   lifecycle = new DesktopEngineLifecycle({
     port: 0,
+    startServer: async (options) => {
+      const handle = await startServer(options);
+      url = handle.connection.engineUrl;
+      return handle;
+    },
     workdir: home,
     ui: home,
     probeHealth: () => Promise.resolve(false),
@@ -155,6 +182,59 @@ it('keeps protections with fresh credentials and reopens the legacy library', as
   ).toBe('fixture');
   expect(readFileSync(lifecycle.getPaths().token.path)).toEqual(token);
 });
+it.each(['finish', 'timeout', 'disconnect'])(
+  'drains in-flight requests before switching (%s)',
+  async (phase) => {
+    const engine = lifecycle.getOwnedEngine()!;
+    const doctor = engine.doctor.bind(engine);
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const started = vi
+      .spyOn(engine, 'doctor')
+      .mockImplementationOnce(async (input) => {
+        await pending;
+        return doctor(input);
+      });
+    const client = createClient(url);
+    const controller = new AbortController();
+    const request = client.system.doctor.query(
+      { live: false },
+      { signal: controller.signal },
+    );
+    try {
+      await vi.waitFor(() => expect(started).toHaveBeenCalled());
+      if (phase === 'disconnect') {
+        controller.abort();
+        await expect(request).rejects.toThrow();
+      }
+      change.select(folder);
+      const switching = change.apply('copy', ready);
+      const health = async () => {
+        const response = await fetch(url + '/health');
+        await response.text();
+        return response.status;
+      };
+      expect(await health()).toBe(503);
+      if (phase === 'finish') finish();
+      await switching;
+      if (phase === 'finish') {
+        expect(change.status().outcome?.kind).toBe('success');
+      } else {
+        expect(change.status().outcome?.kind).toBe('blocked');
+        expect(lifecycle.getOwnedEngine()).toBe(engine);
+        expect(await health()).toBe(200);
+        expect(readTransfer()).toBeUndefined();
+        expect(readdirSync(folder)).toEqual([]);
+      }
+    } finally {
+      finish();
+      if (phase !== 'disconnect') await request;
+    }
+  },
+);
+
 it('blocks dirty windows and rejects unsafe targets without staging', async () => {
   change.select(folder);
   await change.apply('move', () => Promise.resolve(false));
@@ -236,6 +316,7 @@ it('leaves modified files on rollback and remembers an incomplete folder after d
   expect(readFileSync(join(folder, 'keys/api-token'), 'utf8')).toBe('replaced');
   change.dismiss();
   expect(readTransfer()).toBeUndefined();
+  mount.offset++;
   expect(() => change.select(folder)).toThrow(/unverified/);
   const next = join(home, 'another');
   mkdirSync(next);
@@ -258,13 +339,14 @@ it('retry cleanup retains the new library and only removes unchanged originals',
   expect(change.status().outcome?.kind).toBe('cleanup');
   expect(existsSync(original)).toBe(true);
   rmSync(original + '-journal');
+  mount.offset++;
   change.cleanup();
   expect(lifecycle.getOwnedEngine()).toBe(next);
   expect(change.status().outcome?.kind).toBe('success');
   expect(existsSync(original)).toBe(false);
 });
 
-it.each(['unmounted', 'deleted', 'denied', 'corrupt', 'settings'])(
+it.each(['unmounted', 'deleted', 'denied', 'corrupt', 'replaced', 'settings'])(
   'offers recovery without initialization on %s Dock launch',
   async (fault) => {
     change.select(folder);
@@ -274,6 +356,10 @@ it.each(['unmounted', 'deleted', 'denied', 'corrupt', 'settings'])(
     if (fault === 'unmounted') renameSync(folder, folder + '-offline');
     if (fault === 'deleted') rmSync(db);
     if (fault === 'denied') chmodSync(db, 0);
+    if (fault === 'replaced') {
+      renameSync(db, db + '.original');
+      copyFileSync(db + '.original', db);
+    }
     if (fault === 'corrupt') writeFileSync(db, 'corrupt');
     if (fault === 'settings') writeFileSync(desktopSettingsPath(), '{');
     const before = readFileSync(desktopSettingsPath());
@@ -286,12 +372,18 @@ it.each(['unmounted', 'deleted', 'denied', 'corrupt', 'settings'])(
     expect(dialog.showMessageBoxSync.mock.calls[0][0].detail).toContain(
       fault === 'settings' ? desktopSettingsPath() : folder,
     );
+    if (fault === 'replaced')
+      expect(dialog.showMessageBoxSync.mock.calls[0][0].detail).toContain(
+        'replaced',
+      );
     expect(readFileSync(desktopSettingsPath())).toEqual(before);
     if (fault === 'deleted' || fault === 'unmounted')
       expect(existsSync(db)).toBe(false);
     if (fault === 'unmounted') {
+      const device = lstatSync(folder + '-offline', { bigint: true }).dev;
       dialog.showMessageBoxSync.mockImplementationOnce(() => {
         renameSync(folder + '-offline', folder);
+        mount.offset++;
         return 0;
       });
       const retried = await launch(dialog, {
@@ -300,6 +392,7 @@ it.each(['unmounted', 'deleted', 'denied', 'corrupt', 'settings'])(
         probeHealth: () => Promise.resolve(false),
       });
       try {
+        expect(lstatSync(folder, { bigint: true }).dev).not.toBe(device);
         expect(retried?.lifecycle.getDatabase()).toBe(db);
       } finally {
         await retried?.lifecycle.stop();
@@ -381,6 +474,7 @@ it.each(['copy', 'empty', 'move'] as const)(
     const target = selectFolder(folder, source, roots);
     const record = beginTransfer(source, target, mode);
     const lease = await lifecycle.suspend();
+    if (!lease) throw new Error('Unexpected restart blocker');
     try {
       const unlock = prepare(record, source, target, roots);
       unlock();
@@ -388,6 +482,7 @@ it.each(['copy', 'empty', 'move'] as const)(
     } finally {
       await lifecycle.resume(source, lease);
     }
+    mount.offset++;
     const recovered = new LocationChange(lifecycle);
     recovered.recover();
     expect(recovered.status().outcome?.kind).toBe('failure');

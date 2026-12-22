@@ -23,9 +23,12 @@ export function SettingsTabs({
   value: string;
   search?: string;
 }) {
-  const [owned, setOwned] = useState(value === 'desktop');
+  const desktop = value === 'desktop';
+  const [owned, setOwned] = useState(false);
   const routed = useInRouterContext();
   useEffect(() => {
+    // DesktopSettings handles its own capability check, including retry and redirect.
+    if (desktop) return;
     let live = true;
     void desktopBridge()
       ?.status()
@@ -38,14 +41,14 @@ export function SettingsTabs({
     return () => {
       live = false;
     };
-  }, []);
+  }, [desktop]);
   if (!routed) return null;
   return (
     <PageTabs
       label="Settings sections"
       value={value}
       items={[
-        ...(owned
+        ...(desktop || owned
           ? [{ value: 'desktop', label: 'Desktop', to: paths.settings }]
           : []),
         ...aiSettingsTabs.map((tab) => {

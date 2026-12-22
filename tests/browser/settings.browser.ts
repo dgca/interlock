@@ -67,8 +67,19 @@ it.each([1360, 800, 390])(
           restart: async () => {},
           cancelRestart: async () => {},
         };
+        let loading = true;
+        const firstRead = new Promise<DesktopStatus>((_, reject) => {
+          window.addEventListener(
+            'fail-settings-read',
+            () => {
+              loading = false;
+              reject(new Error('Preferences unavailable.'));
+            },
+            { once: true },
+          );
+        });
         window.interlockSettings = {
-          status: () => Promise.resolve({ ...status }),
+          status: () => (loading ? firstRead : Promise.resolve({ ...status })),
           choose: () => {
             picks++;
             if (picks === 1 || picks === 3) return Promise.resolve(null);
@@ -156,6 +167,26 @@ it.each([1360, 800, 390])(
       await page.goto(app.url + '/workflows');
       await settings();
       const change = button('Change data location');
+      await page
+        .getByRole('status', { name: 'Loading desktop settings' })
+        .waitFor();
+      await link('Desktop').waitFor();
+      expect(await change.count()).toBe(0);
+      await shot('loading');
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event('fail-settings-read')),
+      );
+      const error = page
+        .getByRole('alert')
+        .filter({ hasText: 'Preferences unavailable.' });
+      await error.waitFor();
+      expect(await error.innerText()).toContain(
+        'data location and default working directory',
+      );
+      expect(await change.count()).toBe(0);
+      await link('Desktop').waitFor();
+      await shot('read-error');
+      await button('Retry').click();
       await change.waitFor();
       await shot('desktop');
       await change.click();

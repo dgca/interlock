@@ -225,6 +225,18 @@ export class LocationChange {
         throw new Error('Engine ownership changed.');
       record = beginTransfer(source, target, mode);
       originalLease = await this.lifecycle.suspend();
+      if (!originalLease) {
+        forgetTransfer();
+        this.outcome = {
+          kind: 'blocked',
+          mode,
+          path,
+          runs: engine.restartBlockers().runs,
+          message:
+            'Wait for pending requests and active work to finish, then try again.',
+        };
+        return;
+      }
       if (identity(record.from) !== record.sourceId)
         throw new Error('The source folder changed.');
       if (reviewDigest(selectFolder(path, source, roots)) !== record.review)
