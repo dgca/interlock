@@ -114,6 +114,62 @@ it('keeps POST query overrides scoped to individual allowlisted paths', async ()
     }
   }));
 
+it('limits single agent result requests independently of other tools and batches', async () =>
+  withServer(async (_engine, url) => {
+    const headers = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+    };
+    const post = (path: string, data: string, stream = false) =>
+      fetch(url + path, {
+        method: 'POST',
+        headers,
+        body: stream ? new Blob([data]).stream() : data,
+        duplex: 'half',
+      } as RequestInit);
+    const envelope = (name: string, length: number) =>
+      JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'tools/call',
+        id: 1,
+        params: {
+          name,
+          arguments: {
+            workId: 'unknown',
+            token: 'test',
+            output: 'x'.repeat(length),
+          },
+        },
+      });
+    const small = envelope('preflight_result', 0);
+    const max = 16 * 1024 * 1024;
+    const exact = envelope('preflight_result', max - Buffer.byteLength(small));
+    for (const body of [small, exact]) {
+      const response = await post('/mcp', body, true);
+      expect(response.status).toBe(200);
+      // The transport passed the request through to normal claim checks.
+      expect(await response.json()).toMatchObject({
+        id: 1,
+        result: { content: [{ type: 'text' }] },
+      });
+    }
+    for (const stream of [false, true]) {
+      const response = await post('/mcp', exact + ' ', stream);
+      expect(response.status).toBe(413);
+      expect(await response.text()).toContain('16 MiB');
+    }
+    const large = envelope('submit_result', 2 * 1024 * 1024);
+    for (const [path, body] of [
+      ['/mcp', '[' + large + ']'],
+      ['/mcp', envelope('get_run', 2 * 1024 * 1024)],
+      ['/trpc/work.submit,work.fail?batch=1', large],
+    ]) {
+      const response = await post(path, body, true);
+      expect(response.status).toBe(413);
+      expect(await response.text()).toContain('2 MiB');
+    }
+  }));
+
 it('accepts a 2 MiB UTF-8 request and explains rejection one byte over the limit', async () =>
   withServer(async (_engine, url, id) => {
     const definition = candidate('');

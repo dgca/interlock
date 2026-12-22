@@ -28,7 +28,7 @@ Known expired-token receipts distinguish an expired claim from one replaced by a
 
 Submission success responses are unchanged. A rejected submission still fails, with structured `resultCheck` data in the API error, MCP error content, and CLI JSON error on stderr. The CLI exits nonzero. `accepted: false` means that call accepted no result; it does not erase any previously accepted result. Invalid contract results leave a live claim usable for correction. Expired, replaced, or cancelled claims require recovery instead.
 
-CLI preflight prints the report and exits successfully when the check itself completes, including when `canSubmit` is false. Automation must inspect the report. API preflight uses a POST query through the shared client, avoiding URL limits for large candidates. The 2 MiB HTTP body limit includes the transport envelope.
+CLI preflight prints the report and exits successfully when the check itself completes, including when `canSubmit` is false. Automation must inspect the report. API preflight uses a POST query through the shared client, avoiding URL limits for large candidates. Individual result checks and submissions allow 16 MiB per request, including the transport envelope. The default 2 MiB limit still applies to batches. If you receive HTTP 413, reduce the payload before retrying. For example, when the contract permits it, return a path to an artifact instead of embedding its contents.
 
 ## Check results against assignment input
 

@@ -4,6 +4,7 @@ import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HarnessRequestError } from './contracts.js';
+import { HarnessLines } from './harnessLines.js';
 
 /** Own the process group, including children that outlive its original leader. */
 export function spawnManagedProcess(
@@ -176,21 +177,12 @@ export class JsonLinesProcess {
   ) {
     this.process = spawnManagedProcess(command, args, { cwd, env });
     this.child = this.process.child;
-    let buffer = '';
-    this.child.stdout.setEncoding('utf8');
-    this.child.stdout.on('data', (chunk) => {
-      buffer += chunk;
-      if (buffer.length > 2 * 1024 * 1024) {
-        this.fail(new Error('Harness protocol message exceeded 2 MiB'));
-        void this.close().catch(() => {});
-        return;
-      }
-      let index;
-      while ((index = buffer.indexOf('\n')) !== -1) {
-        const line = buffer.slice(0, index);
-        buffer = buffer.slice(index + 1);
-        if (!line.trim()) continue;
-        try {
+    const lines = new HarnessLines();
+    this.child.stdout.on('data', (chunk: Buffer) => {
+      if (this.failed) return;
+      try {
+        for (const line of lines.read(chunk)) {
+          if (!line.trim()) continue;
           const msg = JSON.parse(line);
           if (
             (this.protocol === 'pi' ? msg.type === 'response' : !msg.method) &&
@@ -211,14 +203,14 @@ export class JsonLinesProcess {
                 )
               : p.resolve(this.protocol === 'pi' ? msg.data : msg.result);
           } else this.onMessage(msg);
-        } catch (error) {
-          this.fail(
-            error instanceof Error
-              ? error
-              : new Error('Invalid harness protocol'),
-          );
-          void this.close().catch(() => {});
         }
+      } catch (error) {
+        this.fail(
+          error instanceof Error
+            ? error
+            : new Error('Invalid harness protocol'),
+        );
+        void this.close().catch(() => {});
       }
     });
     // Drain diagnostics without retaining arbitrary environment values or credentials.

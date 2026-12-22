@@ -3971,18 +3971,18 @@ it.each(['stdio', 'http'])(
         if (checkUrl === undefined) delete process.env.INTERLOCK_URL;
         else process.env.INTERLOCK_URL = checkUrl;
       }
-      await call('submit_result', {
+      // A single result can exceed the general API envelope on both bridges.
+      const largeResult = {
         ...invalidCandidate,
-        output: { answer: 42 },
+        output: { answer: 42, detail: 'é'.repeat(1024 * 1024) },
+      };
+      expect(await call('preflight_result', largeResult)).toMatchObject({
+        canSubmit: true,
       });
-      expect(
-        (
-          await call('preflight_result', {
-            ...invalidCandidate,
-            output: { answer: 42 },
-          })
-        ).code,
-      ).toBe('already_accepted');
+      await call('submit_result', largeResult);
+      expect((await call('preflight_result', largeResult)).code).toBe(
+        'already_accepted',
+      );
       expect(
         tools.find((t) => t.name === 'preflight_result')?.inputSchema.required,
       ).toEqual(expect.arrayContaining(['workId', 'token', 'output']));

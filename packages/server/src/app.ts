@@ -5,7 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { createMcpServer } from '@interlock/mcp';
 import { streamSSE } from 'hono/streaming';
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
-import { bodyLimit } from 'hono/body-limit';
+import { handleMcpBody, requestLimit } from './requestLimits.js';
 import type { Engine } from '@interlock/runtime';
 import { appRouter } from './router.js';
 import type { ConnectionConfig } from './connection.js';
@@ -77,19 +77,7 @@ export function createApp(
     auth?.pairRateLimiter ?? new SlidingWindowRateLimiter();
   const pairPollRateLimiter =
     auth?.pairPollRateLimiter ?? new SignInRateLimiter();
-  app.use(
-    '*',
-    bodyLimit({
-      maxSize: 2 * 1024 * 1024,
-      onError: (c) =>
-        c.text(
-          'Request body exceeds the 2 MiB limit. Reduce the request size.',
-          413,
-          // Do not reuse a socket while the adapter drains the rejected body.
-          { 'Keep-Alive': 'timeout=0' },
-        ),
-    }),
-  );
+  app.use('*', requestLimit);
   app.use('*', async (c, next) => {
     const header = c.req.header('host');
     const host =
@@ -293,7 +281,9 @@ export function createApp(
     });
     try {
       await mcp.connect(transport);
-      return await transport.handleRequest(c.req.raw);
+      return await handleMcpBody(c, (request, options) =>
+        transport.handleRequest(request, options),
+      );
     } finally {
       // JSON mode completes the response before handleRequest resolves.
       await mcp.close();

@@ -688,14 +688,14 @@ export function createMcpServer(
   );
   tool(
     'preflight_result',
-    'Read-only check of the captured output contract/resultRules, pinned result routing/output mappings and current claim. No acceptance, lease renewal, timer processing, or graph advance. Returns bounded field/rule diagnostics without candidate values. A passing check does not reserve acceptance; submit_result rechecks live state. Identical completed results report already_accepted.',
+    'Read-only check of the captured output contract/resultRules, pinned result routing/output mappings and current claim. No acceptance, lease renewal, timer processing, or graph advance. Returns bounded field/rule diagnostics without candidate values. A passing check does not reserve acceptance; submit_result rechecks live state. Identical completed results report already_accepted. Single result checks and submissions allow 16 MiB including the envelope.',
     { workId: z.string(), token: z.string(), output: jsonSchema },
     (input) => client.work.preflight(input),
     resultCheckSchema,
   );
   tool(
     'submit_result',
-    "Submit JSON that satisfies the captured output contract and resultRules; preflight_result checks the same without submitting. A rejection's resultCheck gives claimUsable, nextAction and diagnostics; correct the output under the same active claim. Stop subprocesses and resource use first. Acceptance releases reservations, while rejection keeps them. An identical retry recovers the acceptance; changed output or invalid ownership rejects. The summary response gives workId and workRunId, the continuation runId and runStatus, projections, cursor, and next work and action. Use the continuation runId and cursor with wait_for_run_change. Inspect the briefing for blocked or queued runs; no available work is not completion. detail:full inspects the immediate assignment run. get_run_result reads the transformed output; usage reporting is separate.",
+    "Submit JSON within a 16 MiB request envelope that satisfies the captured output contract and resultRules; preflight_result checks the same without submitting. A rejection's resultCheck gives claimUsable, nextAction and diagnostics; correct the output under the same active claim. Stop subprocesses and resource use first. Acceptance releases reservations, while rejection keeps them. An identical retry recovers the acceptance; changed output or invalid ownership rejects. The summary response gives workId and workRunId, the continuation runId and runStatus, projections, cursor, and next work and action. Use the continuation runId and cursor with wait_for_run_change. Inspect the briefing for blocked or queued runs; no available work is not completion. detail:full inspects the immediate assignment run. get_run_result reads the transformed output; usage reporting is separate.",
     {
       detail: mcpMutationDetailSchema,
       limit: continuationLimitSchema,

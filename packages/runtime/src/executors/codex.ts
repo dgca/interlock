@@ -415,7 +415,8 @@ export const codexAdapter: HarnessAdapter = {
         rpc.request(
           input.sessionId ? 'thread/resume' : 'thread/start',
           input.sessionId
-            ? { threadId: input.sessionId, ...options }
+            ? // Keep the native context, but don't transfer prior turns back to us.
+              { threadId: input.sessionId, excludeTurns: true, ...options }
             : { ...options, ...extra },
         ) as Promise<{
           thread: { id: string };
