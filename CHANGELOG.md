@@ -1,5 +1,11 @@
 # @type_of/interlock
 
+## 0.3.7
+
+### Patch Changes
+
+- 0877fdb: Resume long Codex sessions without replaying prior turns. Codex and Pi can receive larger messages, custom commands preserve split UTF-8 characters, and connected agents can check and submit individual results up to 16 MiB including the request envelope.
+
 ## 0.3.6
 
 ### Patch Changes
