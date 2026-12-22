@@ -179,6 +179,10 @@ export class ProtectedValues {
       throw this.failure();
     }
   }
+  verifyAccess() {
+    const vault = this.documents.get<Vault>('variableVault', 'default');
+    if (vault) this.verify(vault, this.key(vault.vaultId, false));
+  }
   write(
     variableId: string,
     kind: VariableKind,

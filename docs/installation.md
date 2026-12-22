@@ -34,13 +34,34 @@ On macOS you can run Interlock as an app instead of from a terminal. It includes
 2. Download `Interlock-<version>-arm64.dmg` for a Mac with Apple silicon, or `Interlock-<version>.dmg` for an Intel Mac.
 3. Open the file and drag **Interlock** to **Applications**.
 
-The app and CLI use `~/.interlock/interlock.db` and `http://127.0.0.1:4310` by default. Give both the same `INTERLOCK_DATA_DIR` if you configure one. You can switch between the two without moving data.
+The app and CLI use `~/.interlock/interlock.db` and `http://127.0.0.1:4310` by default. The Mac app remembers a different folder when you [change the data location](#change-the-mac-data-location).
 
 - **Closing the window does not stop Interlock.** It keeps running in the Dock and the menu bar, and notifies you when a run fails or needs you. Choose **Quit Interlock** to stop it. Quitting asks first when runs are active, because it ends them.
-- **If `interlock` is already running in a terminal,** the app connects to that engine. When the terminal process stops, the app starts its own engine.
+- **If `interlock` is already running in a terminal,** the app connects when it can verify the engine uses the same database and token path. When the terminal process stops, the app starts its own engine.
 - **Workflows without their own directory run in your home folder,** not the folder where you started the CLI. Pick another folder with **Change Default Working Directory…** in the menu, and set a directory on workflows that depend on one.
 - **Tools on your `PATH` are available.** The app reads the `PATH` from your login shell, so Scripts and agents find tools installed with Homebrew, mise, nvm or asdf.
 - **The `interlock` command is optional.** Choose **Install 'interlock' Command in PATH…** to add it at `/usr/local/bin/interlock`. macOS may ask for your password.
+
+### Change the Mac data location
+
+Open **Settings → Desktop** when the Mac app runs its own engine. Browser, hosted and CLI-connected sessions have no Desktop tab. **Settings → Diagnostics** lists the active paths and their sources. The default database is `~/.interlock/interlock.db`. Its Script spool sits beside it in `interlock.db.scripts`. The default vault keys and API token live in `~/Library/Application Support/Interlock/keys/`. The parent directory holds `config.json` and the separate `desktop-settings.json` preferences.
+
+Choose **Change…** beside **Data location**. Pick a writable folder you own, separate from the current library and app preferences. Use a new subfolder if a previous move left files there. Review the two paths before choosing **Apply and restart**.
+
+- **Copy my library** keeps both copies. They share the initial credentials and do not synchronize subsequent library changes.
+- **Move my library** verifies and opens the new copy before removing the unchanged original database and verified Script receipts. Keys, API token, operator config, backups, logs, locks, unrelated files, Git worktrees and trial artifacts stay where they were. This includes the shared files in Application Support. New worktrees use the new location. Start a new run if an older checkout is needed.
+- **Start empty** leaves the original intact. Workflows, history, named tokens and saved secrets stay behind. The new library keeps operator protections and allowed roots, omits workflow sync and gets a new API token. Resolve any forced sync conflict first.
+- To **switch back**, select a complete library, including the original after Copy or Start empty. Review changes to access and Script policies, roots and sync before reopening it with its own credentials. Interlock never combines libraries. [Reconnect clients](connect-harness.md#api-token) when paths or credentials change.
+
+Save edits and let runs, Scripts, worktree preparation and cleanup, and trials finish first. A blocked switch schedules nothing. **Default working directory** separately controls the fallback for steps without a directory or checkout. A pending working directory change shows the current path until work and edits allow a restart.
+
+The Dock uses the saved preference without shell setup. `INTERLOCK_DATA_DIR` overrides the preference. `INTERLOCK_DB` overrides the database path. Unset either before switching. `INTERLOCK_SECRET_KEY_FILE`, `INTERLOCK_CONFIG` and `INTERLOCK_WORKDIR` still override their respective settings. A separately launched CLI needs its own matching configuration.
+
+### Recover a Mac library
+
+- If startup cannot read a library or preferences, restore access or reconnect the drive and choose **Try again**. You can confirm another existing library or quit. If an engine occupies the port and its identity cannot be verified, stop the CLI engine and retry. A token requirement can prevent identification even for a matching library. Keep authentication enabled.
+- A failed or interrupted switch before confirmation keeps the original active. Retry takes a fresh snapshot. If the destination changed or disconnected, inspect it for remaining private files, including credentials. Choose another folder if necessary. **Dismiss** leaves unverified files in place and schedules nothing.
+- If Move finished but cleanup failed, the new library stays active. **Open old folder** to inspect the originals. **Retry cleanup** only retries verified removals. **Dismiss** keeps the remaining files.
 
 ## Install an update
 

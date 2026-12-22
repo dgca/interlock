@@ -31,7 +31,7 @@ Confirm Interlock is running, then copy the endpoint from **Connect with MCP**. 
 
 Read the waiting reason in the run inspector. Connected assignments need your agent to claim and complete them. Ask it to continue the existing run by its run ID.
 
-For automatic execution, check the selected harness is enabled in **AI Settings → Harnesses** and selected by the published workflow. See [Connect your harness](harness-setup.md) for setup. Open **Runs → Needs attention** for permission requests, questions, or recovery checks. Resolve the displayed blocker before retrying.
+For automatic execution, check the selected harness is enabled in **Settings → Harnesses** and selected by the published workflow. See [Connect your harness](harness-setup.md) for setup. Open **Runs → Needs attention** for permission requests, questions, or recovery checks. Resolve the displayed blocker before retrying.
 
 ## A harness fails in the background
 

@@ -19,6 +19,13 @@ if (
   process.isMainFrame &&
   process.argv.includes(`--interlock-ui-origin=${location.origin}`)
 ) {
+  contextBridge.exposeInMainWorld('interlockSettings', {
+    status: () => ipcRenderer.invoke('settings:status'),
+    choose: () => ipcRenderer.invoke('settings:choose'),
+    apply: (mode: string, id: string) =>
+      ipcRenderer.invoke('settings:apply', mode, id),
+    action: (name: string) => ipcRenderer.invoke('settings:action', name),
+  });
   contextBridge.exposeInMainWorld('interlockUpdates', {
     getStatus: async () =>
       plainStatus(

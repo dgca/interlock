@@ -19,7 +19,6 @@ import {
   Settings2,
   KeyRound,
   Shield,
-  Stethoscope,
   BarChart2,
   Zap,
   Columns3,
@@ -213,12 +212,6 @@ export function Sidebar({
       Icon: KeyRound,
       to: paths.variables,
     },
-    {
-      id: 'harnesses',
-      label: 'AI Settings',
-      Icon: Settings2,
-      to: paths.harnesses,
-    },
   ];
   const logo = (
     <>
@@ -289,14 +282,22 @@ export function Sidebar({
           )}
           <Link
             onClick={close}
-            to={paths.diagnostics}
-            className={page === 'diagnostics' ? styles.active : ''}
-            title={compactAt960 ? 'Diagnostics' : undefined}
-            aria-current={page === 'diagnostics' ? 'page' : undefined}
-            aria-label="Diagnostics"
+            to={paths.settings}
+            className={
+              page === 'diagnostics' || page === 'harnesses'
+                ? styles.active
+                : ''
+            }
+            title={compactAt960 ? 'Settings' : undefined}
+            aria-current={
+              page === 'diagnostics' || page === 'harnesses'
+                ? 'page'
+                : undefined
+            }
+            aria-label="Settings"
           >
-            <Stethoscope size={16} />
-            <span className={styles.navLabel}>Diagnostics</span>
+            <Settings2 size={16} />
+            <span className={styles.navLabel}>Settings</span>
           </Link>
         </nav>
         {(principal || onSignOut) && (
@@ -380,7 +381,9 @@ export function Sidebar({
   const workspace =
     items.some(({ to }) => to === location.pathname) ||
     location.pathname === paths.tokens ||
-    location.pathname === paths.diagnostics;
+    location.pathname === paths.diagnostics ||
+    location.pathname === paths.settings ||
+    location.pathname === paths.harnesses;
   return (
     <>
       {bridge && <DesktopUpdateGuard bridge={bridge} guard={restartGuard} />}

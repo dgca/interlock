@@ -33,7 +33,7 @@ function useAgentLevel() {
     const known = profiles && knownPermissions(profile, settings);
     return known
       ? `${permissionLabels[known.permissions]} · ${permissionSourceLabel(known.source, profile && harnessLabel(profile))}`
-      : 'Not known yet · the harness level, else the default from AI Settings';
+      : 'Not known yet · the harness level, else the default from Settings';
   }
 }
 

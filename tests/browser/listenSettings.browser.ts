@@ -93,6 +93,7 @@ it.each([1440, 820, 390])(
       await signInIfHosted(page, app);
       if (width === 390)
         await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      await page.getByRole('link', { name: 'Settings', exact: true }).click();
       await page.getByRole('link', { name: 'Diagnostics' }).click();
       const runChecks = page.getByRole('button', { name: 'Run checks' });
       await page.getByText('Operator config', { exact: true }).waitFor();
@@ -205,6 +206,7 @@ it.each([{}, { hostname: '0.0.0.0' }, { publicUrl }])(
       await page.goto(app.landing);
       await signInIfHosted(page, app);
       if (!options.publicUrl) {
+        await page.getByRole('link', { name: 'Settings', exact: true }).click();
         await page.getByRole('link', { name: 'Diagnostics' }).click();
         await page
           .getByText(
@@ -269,6 +271,7 @@ it.each([1440, 390])(
       await signInIfHosted(page, app);
       if (width === 390)
         await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      await page.getByRole('link', { name: 'Settings', exact: true }).click();
       await page.getByRole('link', { name: 'Diagnostics' }).click();
       await page.getByText('hosted (public URL)').waitFor();
       await page.getByText('Insecure public URL', { exact: true }).waitFor();

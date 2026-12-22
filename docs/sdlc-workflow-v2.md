@@ -144,7 +144,7 @@ Each workflow can be checked with [fixture simulation](workflow-simulation.md), 
 
 ## Run with few approvals
 
-The author in a new SDLC copy inherits the harness's permission setting, then **AI Settings → Execution settings → Default agent permissions**. When neither is set, the author gets **Full access**. This turns off the harness sandbox and routine approval prompts, so use it only with trusted repositories. A worktree separates checkouts but does not restrict what the author can access.
+The author in a new SDLC copy inherits the harness's permission setting, then **Settings → Execution → Default agent permissions**. When neither is set, the author gets **Full access**. This turns off the harness sandbox and routine approval prompts, so use it only with trusted repositories. A worktree separates checkouts but does not restrict what the author can access.
 
 The starter sets no author permission rules. If you selected **Standard**, the harness can still ask before running commands or editing files. **Read only** prevents the author from implementing the change. To choose a different level just for SDLC, set **Agent permissions** in **Workflow settings** and publish. Connected agents retain their own permissions.
 

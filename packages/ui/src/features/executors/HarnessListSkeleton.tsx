@@ -2,7 +2,6 @@ import {
   Stack,
   Placeholder,
   PageHeader,
-  PageTabsSkeleton,
   workspacePage,
 } from '../../design-system';
 
@@ -13,7 +12,8 @@ import {
 
 import styles from './Harnesses.module.css';
 import { useLocation } from 'react-router';
-import { aiSettingsTab, aiSettingsTabs } from './aiSettingsNavigation';
+import { SettingsTabs } from '../settings/SettingsTabs';
+import { aiSettingsTab } from './aiSettingsNavigation';
 
 export const harnessTable: ListTableLayout = {
   minWidth: 810,
@@ -44,8 +44,8 @@ export function HarnessLibrarySkeleton() {
   const tab = aiSettingsTab(useLocation());
   return (
     <section className={`${workspacePage.page} ${styles.aiPage}`}>
-      <PageHeader title="AI Settings" />
-      <PageTabsSkeleton items={aiSettingsTabs} value={tab} showCounts={false} />
+      <PageHeader title="Settings" />
+      <SettingsTabs value={tab} />
       <div className={workspacePage.content}>
         <HarnessRowsSkeleton />
       </div>

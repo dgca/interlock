@@ -1,7 +1,7 @@
 export const aiSettingsTabs = [
   { value: 'harnesses', label: 'Harnesses' },
   { value: 'model-aliases', label: 'Agent presets' },
-  { value: 'execution', label: 'Execution settings' },
+  { value: 'execution', label: 'Execution' },
 ] as const;
 
 export function aiSettingsTab(location: { search: string; hash: string }) {

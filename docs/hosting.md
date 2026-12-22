@@ -99,7 +99,7 @@ To execute scheduled or remote workflow assignments on a local workstation (usin
 
    The command detects installed harnesses (`claude-code`, `codex`, `pi`), prints a short-lived approval code, and waits for approval.
 
-2. **Approve the pairing from an admin session**, either in the UI under **AI Settings → Harnesses** (`/settings/ai`, where pending requests show the runner name, approval code, detected harnesses, working-directory root, and **Approve** / **Deny** controls) or from an admin CLI / container:
+2. **Approve the pairing from an admin session**, either in the UI under **Settings → Harnesses** (`/settings/ai`, where pending requests show the runner name, approval code, detected harnesses, working-directory root, and **Approve** / **Deny** controls) or from an admin CLI / container:
 
    ```sh
    interlock runner pending
@@ -116,7 +116,7 @@ To execute scheduled or remote workflow assignments on a local workstation (usin
 
    The daemon long-polls outbound over HTTPS, validates every requested working directory against `--root` (blocking path traversal and symlink escapes), claims and renews assignments, streams transcripts and usage back to the engine, and persists bounded idempotency state (`<config>.state.json`) across restarts.
 
-   Paired runners appear in **AI Settings → Harnesses** with live **Online** / **Offline** status, reported harnesses, working-directory root, an enable/disable switch, and a **Default harness** selector under **Advanced settings**. Enabled runners stay selectable in workflow and Agent node executor pickers even while offline (marked `offline`), queueing work until the runner reconnects.
+   Paired runners appear in **Settings → Harnesses** with live **Online** / **Offline** status, reported harnesses, working-directory root, an enable/disable switch, and a **Default harness** selector under **Advanced settings**. Enabled runners stay selectable in workflow and Agent node executor pickers even while offline (marked `offline`), queueing work until the runner reconnects.
 
 4. **Revoke a runner immediately** at any time by revoking its `execute` token in **Tokens** (`/settings/tokens`, also linked from the runner's **Advanced settings** panel) or via:
 

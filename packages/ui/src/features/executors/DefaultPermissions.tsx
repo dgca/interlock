@@ -219,7 +219,7 @@ export function FirstEnableDialog({
         </Radio.Group>
         <p className="hint">
           Harnesses and workflows can set their own level. Change this later in
-          AI Settings → Execution settings.
+          Settings → Execution.
         </p>
         {error && (
           <p role="alert" className={styles.error}>

@@ -434,6 +434,7 @@ it('authenticates CLI and checkout stdio clients and reports the running engine 
     expect(storageRow?.details).toEqual({
       dataDir: { path: dataDir, source: 'INTERLOCK_DATA_DIR' },
       database: { path: database, source: '--db' },
+      configFile: { path: configPath, source: 'INTERLOCK_DATA_DIR' },
       keyFile: {
         path: join(dataDir, 'keys/<vault-id>.key'),
         source: 'INTERLOCK_DATA_DIR',

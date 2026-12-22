@@ -1117,10 +1117,12 @@ it('opens Diagnostics from utilities and keeps live verification opt-in', async 
     ),
   ).toBeNull();
   const link = container.querySelector<HTMLAnchorElement>(
-    'nav[aria-label="Utilities"] a[aria-label="Diagnostics"]',
+    'nav[aria-label="Utilities"] a[aria-label="Settings"]',
   )!;
   expect(link).toBeTruthy();
-  await click('Diagnostics');
+  await click('Settings');
+  expect(link.getAttribute('aria-current')).toBe('page');
+  await act(() => router.navigate('/settings/diagnostics'));
   expect(window.location.pathname).toBe('/settings/diagnostics');
   expect(link.getAttribute('aria-current')).toBe('page');
   expect(queries.doctor).toHaveBeenLastCalledWith({ live: false });

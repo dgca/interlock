@@ -108,6 +108,7 @@ export const paths = {
     }
     return `/workflows/${encodeURIComponent(id)}?${query}`;
   },
+  settings: '/settings',
   diagnostics: '/settings/diagnostics',
   tokens: '/settings/tokens',
   harnesses: '/settings/ai',

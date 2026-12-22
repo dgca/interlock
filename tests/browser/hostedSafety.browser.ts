@@ -86,8 +86,8 @@ it.each([1440, 390])(
         'Local engine connected',
       );
 
-      // AI Settings -> Harnesses hides built-in local CLI harnesses and Check installations.
-      await page.getByRole('link', { name: 'AI Settings' }).click();
+      // Settings -> Harnesses hides built-in local CLI harnesses and Check installations.
+      await page.getByRole('link', { name: 'Settings' }).click();
       await page
         .getByText('No integrations configured', { exact: true })
         .waitFor();
@@ -133,7 +133,7 @@ it.each([1440, 390])(
         });
       }
 
-      // AI Settings -> Execution settings shows Script approval as read-only / operator-enforced.
+      // Settings -> Execution settings shows Script approval as read-only / operator-enforced.
       await page.goto(`${app.internalUrl}${paths.harnesses}?tab=execution`);
       const approvalSelect = page.getByLabel('Scripts that need approval');
       await approvalSelect.waitFor();
@@ -199,7 +199,7 @@ it('preserves local-mode Sidebar, Harnesses, and editable Script approval', asyn
       .getByText('Local engine connected')
       .waitFor();
 
-    await page.getByRole('link', { name: 'AI Settings' }).click();
+    await page.getByRole('link', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Check installations' }).waitFor();
     await page.getByText('Claude Code', { exact: true }).waitFor();
 

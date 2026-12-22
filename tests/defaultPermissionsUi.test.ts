@@ -119,7 +119,7 @@ it('shows the resolved workflow level and its source, and lets the workflow over
 it('resolves a harness without its own level to Full access while no default is stored', async () => {
   rpc.profiles.mockResolvedValue([codex()]);
   await render(h(WorkflowPermissions));
-  expect(container.textContent).toContain('Full access · from AI Settings');
+  expect(container.textContent).toContain('Full access · from Settings');
   rpc.settings.mockResolvedValue({
     revision: 1,
     concurrency: 3,
@@ -127,14 +127,14 @@ it('resolves a harness without its own level to Full access while no default is 
   });
   await render(h('div'));
   await render(h(WorkflowPermissions));
-  expect(container.textContent).toContain('Standard · from AI Settings');
+  expect(container.textContent).toContain('Standard · from Settings');
 });
 
 it('prints no inherited level while the shared default is unknown', async () => {
   rpc.profiles.mockResolvedValue([codex()]);
   rpc.settings.mockRejectedValue(new Error('Settings offline'));
   await render(h(WorkflowPermissions));
-  expect(container.textContent).toContain('Uses the default from AI Settings.');
+  expect(container.textContent).toContain('Uses the default from Settings.');
   expect(container.textContent).not.toContain('Full access ·');
 });
 

@@ -1,3 +1,4 @@
+import { SettingsTabs } from '../settings/SettingsTabs';
 import {
   Group,
   Stack,
@@ -35,10 +36,11 @@ export function DiagnosticsPageSkeleton() {
   return (
     <section className={workspacePage.page} aria-busy="true">
       <PageHeader
-        title="Diagnostics"
+        title="Settings"
         controls={<Placeholder h={20} w={85} />}
         actions={<Placeholder h={40} w={120} />}
       />
+      <SettingsTabs value="diagnostics" />
       <div className={workspacePage.content}>
         <DiagnosticsLoadingContent />
       </div>

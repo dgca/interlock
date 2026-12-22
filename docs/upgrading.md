@@ -5,6 +5,8 @@ description: Install a new Interlock version, understand database upgrades, and 
 
 # Upgrade Interlock
 
+Upgrading keeps the existing Mac library and split credential paths. To relocate data separately, see [Change the Mac data location](installation.md#change-the-mac-data-location).
+
 Upgrading installs a new package and lets Interlock upgrade its database on the next start. This page covers the install, what the database upgrade does, how to go back, and release changes that need action from you.
 
 ## Install an update
@@ -172,8 +174,8 @@ Custom integrations whose profile sets no level now receive `full-access` where 
 
 To keep approvals, do one of these:
 
-- Select **Standard** in **AI Settings → Execution settings → Default agent permissions** and save. **Not set (Full access)** there means no default is chosen yet.
-- Set **Standard** on a harness in **AI Settings → Harnesses → Permissions**.
+- Select **Standard** in **Settings → Execution → Default agent permissions** and save. **Not set (Full access)** there means no default is chosen yet.
+- Set **Standard** on a harness in **Settings → Harnesses → Permissions**.
 - Set **Standard** in a workflow's **Agent permissions**.
 
 Explicit levels keep winning: a workflow's or harness's **Standard** or **Read only**, and Agent preset permissions. Work that already captured a level keeps it.

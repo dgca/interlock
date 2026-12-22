@@ -10,6 +10,7 @@ import * as scriptApprovals from './scriptApprovals.js';
 export * from './scriptApprovals.js';
 import { ProtectedValues } from './protectedValues.js';
 import { resolveDataPaths, type DataPaths } from '@interlock/core/dataPaths';
+import { restartBlockers } from './library.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from './database.js';
 import {
@@ -35,6 +36,7 @@ import {
 } from './continuation.js';
 import {
   activeRunState,
+  runAncestors,
   dueAgentExecutions,
   currentProjection,
   type CurrentRun,
@@ -84,6 +86,9 @@ export class Store {
   readonly runScopes: RunScopes;
   readonly protectedValues: ProtectedValues;
   private db: DatabaseSync;
+  restartBlockers() {
+    return restartBlockers(this.db);
+  }
   private transactionDepth = 0;
   private listeners = new Set<() => void>();
   private notificationPending = false;
@@ -535,22 +540,8 @@ export class Store {
         .all(),
     );
   }
-  /** Ancestors include detached parents; callers decide which policies govern. */
-  runAncestors(ids: Set<string>): CurrentRun[] {
-    if (!ids.size) return [];
-    return this.db
-      .prepare(
-        `
-      WITH RECURSIVE lineage(id) AS (
-        SELECT value FROM json_each(?)
-        UNION
-        SELECT d.parent_id FROM lineage CROSS JOIN run_metadata d ON d.id = lineage.id
-        WHERE d.parent_id IS NOT NULL
-      ) SELECT d.value FROM lineage CROSS JOIN run_metadata d ON d.id = lineage.id
-    `,
-      )
-      .all(JSON.stringify([...ids]))
-      .map((row) => JSON.parse(row.value as string));
+  runAncestors(ids: Set<string>) {
+    return runAncestors(this.db, ids);
   }
   chainRuns(roots: Set<string>): CurrentRun[] {
     if (!roots.size) return [];
@@ -849,4 +840,5 @@ export {
   type BackgroundJob,
   type SupervisorReceipt,
 } from './backgroundScripts.js';
-export { createBackup, type BackupResult } from './backup.js';
+export { inspectLibrary } from './library.js';
+export * from './backup.js';

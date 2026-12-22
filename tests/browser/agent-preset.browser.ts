@@ -166,7 +166,7 @@ it('keeps unexposed configuration when renaming an API-created integration', asy
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
     expect(
       await page
-        .getByRole('link', { name: 'AI Settings' })
+        .getByRole('link', { name: 'Settings' })
         .getAttribute('aria-current'),
     ).toBe('page');
     await page.keyboard.press('Escape');

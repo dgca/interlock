@@ -22,7 +22,11 @@ import {
   lockDatabase,
   startupError,
 } from './startup.js';
-export { isDatabaseLocked, probeHealthyServer } from './startup.js';
+export {
+  lockDatabase,
+  isDatabaseLocked,
+  probeHealthyServer,
+} from './startup.js';
 export { internalEngineUrl } from './listenAddress.js';
 export { loadOperatorConfig } from './operatorConfig.js';
 export { createBackup } from '@interlock/storage';
@@ -79,6 +83,9 @@ export async function startServer(
     /** Startup snapshot already resolved for the CLI's health probe. */
     startupSettings?: StartupSettings;
     handleSignals?: boolean;
+    // An owned restart transfers its lock without exposing the database between servers.
+    databaseLease?: () => void;
+    beforeActivation?: (store: Store) => void;
   },
 ) {
   const paths =
@@ -97,12 +104,23 @@ export async function startServer(
   const publicUrl = startupSettings.publicUrl.value;
   prepareDataDirectory(paths);
   await checkPort(options.port, hostname);
-  const connection = withApiToken(
-    options.connection,
-    hostname,
-    paths,
-    startupSettings.requireToken.value,
-  );
+  const release = options.databaseLease ?? lockDatabase(database);
+  let retained = false;
+  const unlock = () => {
+    if (!retained && !options.databaseLease) release();
+  };
+  let connection: ConnectionConfig;
+  try {
+    connection = withApiToken(
+      options.connection,
+      hostname,
+      paths,
+      startupSettings.requireToken.value,
+    );
+  } catch (error) {
+    unlock();
+    throw error;
+  }
   connection.hosted = startupSettings.mode.value === 'hosted';
   let app: ReturnType<typeof createApp> | undefined;
   const listener = getRequestListener(
@@ -114,12 +132,25 @@ export async function startServer(
       }),
     { hostname },
   );
+  let draining = false;
+  let activeRequests = 0;
   const server = createServer((request, response) => {
+    if (draining) {
+      response.writeHead(503);
+      response.end();
+      return;
+    }
+    if (request.url?.split('?')[0] !== '/events') {
+      activeRequests++;
+      response.once('close', () => {
+        activeRequests--;
+      });
+    }
     const host = request.headers.host;
     if (host) request.headers.host = canonicalHostHeader(host);
     void listener(request, response);
   });
-  const unlock = lockDatabase(database);
+
   let store: Store;
   try {
     store = new Store(database, { paths });
@@ -153,13 +184,25 @@ export async function startServer(
       internalUrl !== internalEngineUrl(defaultHost, 4310)
     )
       connection.env = { ...connection.env, INTERLOCK_URL: internalUrl };
-    engine = new Engine(store, options.workdir, {
-      startupSettings,
-    });
-    engine.executors.mcpUrl = new URL('/mcp/execute', internalUrl).href;
-    if (publicUrl)
-      engine.executors.publicMcpUrl = new URL('/mcp/execute', publicUrl).href;
-    if (connection.requireToken) engine.executors.apiToken = connection.token;
+    const initialize = () => {
+      engine = new Engine(store, options.workdir, {
+        startupSettings,
+      });
+      engine.executors.mcpUrl = new URL('/mcp/execute', internalUrl).href;
+      if (publicUrl)
+        engine.executors.publicMcpUrl = new URL('/mcp/execute', publicUrl).href;
+      if (connection.requireToken) engine.executors.apiToken = connection.token;
+      const readyApp = createApp(engine, connection, {
+        host: hostname,
+        internalOrigin: new URL(internalUrl).origin,
+        publicUrl,
+      });
+      serveUi(readyApp, options.ui, connection);
+      options.beforeActivation?.(store);
+      app = readyApp;
+    };
+    if (options.beforeActivation) store.transaction(initialize);
+    else initialize();
     engine.executors.errors.attach(
       new JsonLog(paths.logRoot, startupSettings.logLevel.value),
     );
@@ -172,20 +215,13 @@ export async function startServer(
       traces = (
         await import('@interlock/runtime/traceExport')
       ).startTraceExport(store, traceConfig);
-    const readyApp = createApp(engine, connection, {
-      host: hostname,
-      internalOrigin: new URL(internalUrl).origin,
-      publicUrl,
-    });
-    serveUi(readyApp, options.ui, connection);
     engine.pump();
-    app = readyApp;
   } catch (error) {
     if (server.listening) server.close();
     sync?.stop();
     await traces?.stop(0);
     await engine?.executors.stop();
-    engine?.stop();
+    if (app || !options.beforeActivation) engine?.stop();
     store.close();
     unlock();
     throw startupError(error, database);
@@ -230,7 +266,7 @@ export async function startServer(
       }
     });
     store.close();
-    unlock();
+    if (!retained) release();
   };
   server.on('error', (error: NodeJS.ErrnoException) => {
     console.error(listenError(error, hostname, options.port).message);
@@ -246,5 +282,19 @@ export async function startServer(
         process.exit(0);
       });
   }
-  return { engine, store, server, connection, stop };
+  async function stopForSwitch() {
+    if (stopping || activeRequests)
+      throw new Error('Wait for pending requests to finish and try again.');
+    const status = engine.restartBlockers();
+    if (status.runs || status.busy)
+      throw new Error(
+        'Work started during confirmation. Wait for it to finish.',
+      );
+    draining = true;
+    retained = true;
+    engine.stop();
+    await stop();
+    return release;
+  }
+  return { engine, store, server, connection, stop, stopForSwitch };
 }
