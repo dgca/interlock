@@ -115,6 +115,10 @@
   padding: 12px var(--workspace-padding) 0;
   background: var(--structural);
 }
+/* Only the outer strip touches the embedded toolbar. Nested tabs keep their own fill. */
+.tabs:has(~ [data-active-panel] > .page:first-child .toolbar:first-child) {
+  --tab-surface: var(--structural);
+}
 .tabs::before {
   content: '';
   position: absolute;

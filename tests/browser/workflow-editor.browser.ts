@@ -4,6 +4,7 @@ import {
   scheduleConfigSchema,
 } from '@interlock/core';
 import { chromium, type Browser } from 'playwright';
+import { PNG } from 'pngjs';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { openBrowserApp } from './app';
 
@@ -15,6 +16,58 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
+});
+
+it('joins the selected workflow tab to its panel without recoloring nested tabs', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage({ viewport: { width: 960, height: 840 } });
+  page.setDefaultTimeout(5000);
+  const sections = page.getByRole('tablist', { name: 'Workflow sections' });
+  async function checkJoin(list = sections) {
+    const tab = list.getByRole('tab', { selected: true });
+    const box = await tab.boundingBox();
+    if (!box) throw new Error('Selected tab is not visible');
+    // Sample the solid fill, the covered divider and the first panel pixels.
+    const { data } = PNG.sync.read(
+      await page.screenshot({
+        scale: 'css',
+        clip: {
+          x: Math.floor(box.x + box.width / 2),
+          y: Math.round(box.y + box.height) - 6,
+          width: 1,
+          height: 9,
+        },
+      }),
+    );
+    const colors = new Set<string>();
+    for (let i = 0; i < data.length; i += 4)
+      colors.add(data.subarray(i, i + 3).toString('hex'));
+    expect(colors, await tab.innerText()).toHaveLength(1);
+  }
+  try {
+    const workflow = app.engine.create('Plan review');
+    app.engine.publish(workflow.id);
+    await page.goto(app.url + '/workflows/' + workflow.id);
+    await page.getByText('Raw', { exact: true }).click();
+    await page.evaluate(() => document.fonts.ready);
+    await checkJoin();
+    await sections.getByRole('tab', { name: 'Runs' }).click();
+    const views = page.getByRole('tablist', { name: 'Run views' });
+    await views.waitFor();
+    await checkJoin();
+    await checkJoin(views);
+    await sections.getByRole('tab', { name: /Child workflows/ }).click();
+    const status = page.getByRole('tablist', { name: 'Child workflow status' });
+    await status.waitFor();
+    await checkJoin();
+    await checkJoin(status);
+    await sections.getByRole('tab', { name: 'Dependencies' }).click();
+    await page.getByRole('heading', { name: /^Uses/ }).waitFor();
+    await checkJoin();
+  } finally {
+    await page.close();
+    await app.close();
+  }
 });
 
 it('opens children from a global search and restores the result on either way back', async () => {

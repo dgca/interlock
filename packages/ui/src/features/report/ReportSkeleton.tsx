@@ -9,9 +9,9 @@ import {
 
 import styles from './WorkflowReportView.module.css';
 
-export function ReportLoadingContent() {
+export function ReportLoadingContent({ className }: { className?: string }) {
   return (
-    <LoadingSkeleton label="Loading report…">
+    <LoadingSkeleton label="Loading report…" className={className}>
       <Stack gap="lg">
         <SimpleGrid cols={{ base: 1, xs: 2, lg: 4 }} spacing="md">
           {Array.from({ length: 7 }, (_, index) => (

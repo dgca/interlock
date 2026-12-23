@@ -158,9 +158,9 @@ export function WorkflowGrid({ children }: { children: ReactNode }) {
   );
 }
 
-export function WorkflowCardsSkeleton() {
+export function WorkflowCardsSkeleton({ className }: { className?: string }) {
   return (
-    <LoadingSkeleton label="Loading workflows…">
+    <LoadingSkeleton label="Loading workflows…" className={className}>
       <WorkflowGrid>
         {[1, 2, 3].map((row) => (
           <li className={classes.card} key={row}>
