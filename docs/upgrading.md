@@ -11,7 +11,9 @@ Upgrading installs a new package and lets Interlock upgrade its database on the 
 
 ## Install an update
 
-In the macOS app, choose **Interlock → Check for Updates…** and open **Update ready** in the sidebar when the download finishes. See [desktop restart options](installation.md#install-an-update).
+The Mac app checks at launch and hourly while it runs, even with the window closed. To check sooner, choose **Interlock → Check for Updates…** or click the menu bar icon and choose **Check for Updates…**.
+
+After the background download, open **Update ready** in the sidebar. Save your edits, then choose **Restart now**. If the app is running workflows, choose **Restart after runs**. Choose **Later** to install on quit. See [desktop restart options](installation.md#install-an-update) for how to cancel a queued restart.
 
 For the CLI, follow these steps.
 

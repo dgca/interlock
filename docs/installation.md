@@ -65,7 +65,9 @@ The Dock uses the saved preference without shell setup. `INTERLOCK_DATA_DIR` ove
 
 ## Install an update
 
-On macOS, choose **Interlock → Check for Updates…**. If a new version is available, Interlock downloads it in the background. Select **Update ready** above the engine status in the sidebar to see the version and any release notes.
+The Mac app checks GitHub Releases at launch and once an hour while it runs, even with the window closed. After sleep, it makes at most one overdue check. If a check fails, Interlock retries in an hour or waits longer if the provider requests it.
+
+To check manually, choose **Interlock → Check for Updates…** or click the menu bar icon and choose **Check for Updates…**. Interlock downloads available updates in the background without restarting. Select **Update ready** above the engine status in the sidebar to see the version and any release notes.
 
 - Choose **Restart now** to install the update. Save or discard unsaved edits first.
 - If the app is running workflows, choose **Restart after runs** to wait until they finish. To change your mind, open **Restart queued** and choose **Cancel restart**. Unsaved edits in the main window cancel a queued restart. Interlock checks other open windows for unsaved work before restarting. Runs on a separate CLI engine continue independently.

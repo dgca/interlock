@@ -833,10 +833,18 @@ describe('menus', () => {
       onQuit: vi.fn(),
     };
     const appMenu = buildAppMenuTemplate(menuOptions);
-    expect(appMenu[0].submenu).toContainEqual({
-      label: 'Check for Updates…',
-      click: menuOptions.onCheckUpdates,
-    });
+    for (const items of [
+      appMenu[0].submenu,
+      buildTrayMenuTemplate(menuOptions),
+    ]) {
+      const action = items?.find((item) => item.label === 'Check for Updates…');
+      expect(action).toEqual({
+        label: 'Check for Updates…',
+        click: menuOptions.onCheckUpdates,
+      });
+      action?.click?.();
+    }
+    expect(menuOptions.onCheckUpdates).toHaveBeenCalledTimes(2);
     for (const [state, label] of [
       ['checking', 'Checking for Updates…'],
       ['available', 'Downloading Update…'],
