@@ -115,6 +115,10 @@
   padding: 12px var(--workspace-padding) 0;
   background: var(--structural);
 }
+/* A refresh warning can precede the page and shares the toolbar's fill. */
+.tabs:has(~ [data-active-panel] > .page .toolbar:first-child) {
+  --tab-surface: var(--structural);
+}
 .tabs::before {
   content: '';
   position: absolute;

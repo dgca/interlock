@@ -1,4 +1,4 @@
-import { Center, Loader } from '../design-system';
+import { Center, Loader, workspacePage } from '../design-system';
 
 import {
   runTab as parseRunTab,
@@ -500,7 +500,11 @@ function WorkflowRoute() {
               />
             </Suspense>
           ) : section === 'report' ? (
-            <Suspense fallback={<ReportLoadingContent />}>
+            <Suspense
+              fallback={
+                <ReportLoadingContent className={workspacePage.content} />
+              }
+            >
               <WorkflowReportView workflowId={workflow.id} />
             </Suspense>
           ) : (

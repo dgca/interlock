@@ -4,6 +4,7 @@ import {
   CodeEditor,
   PageHeader,
   PageTabList,
+  workspacePage,
 } from '../../design-system';
 import { WorkflowPauseButton, PauseBanner } from '../pauses/PauseControls';
 import { isConfirmedWriteRejection } from '../../lib/isConfirmedWriteRejection';
@@ -1360,12 +1361,15 @@ export function WorkflowEditor({
         {!workflow.ownerWorkflowId && (
           <Tabs.Panel
             value="children"
+            data-active-panel={section === 'children' || undefined}
             className={`${styles.runsView} ${styles.childListView}`}
           >
             <WorkspaceReads
               reads={workflowsRead ? [workflowsRead] : []}
               subject="child workflows"
-              loading={<WorkflowCardsSkeleton />}
+              loading={
+                <WorkflowCardsSkeleton className={workspacePage.content} />
+              }
             >
               <WorkflowChildren
                 {...navigation?.childProps}
@@ -1410,6 +1414,7 @@ export function WorkflowEditor({
           <Tabs.Panel
             key={value}
             value={value}
+            data-active-panel={section === value || undefined}
             className={`${styles.runsView} ${styles.runListView}`}
           >
             {section === value && sectionView?.(openMemorySettings)}

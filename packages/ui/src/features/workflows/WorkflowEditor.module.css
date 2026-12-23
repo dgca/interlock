@@ -36,6 +36,10 @@
 .sections[data-canvas-section] {
   --tab-surface: var(--canvas);
 }
+/* Editor notices sit directly between the strip and the canvas. */
+.sections > :has(+ :global(.engine-warning), + .conflict) {
+  --tab-surface: var(--surface);
+}
 .runsView {
   flex: 1;
   min-height: 0;
