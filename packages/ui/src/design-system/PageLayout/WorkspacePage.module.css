@@ -115,8 +115,8 @@
   padding: 12px var(--workspace-padding) 0;
   background: var(--structural);
 }
-/* Only the outer strip touches the embedded toolbar. Nested tabs keep their own fill. */
-.tabs:has(~ [data-active-panel] > .page:first-child .toolbar:first-child) {
+/* A refresh warning can precede the page and shares the toolbar's fill. */
+.tabs:has(~ [data-active-panel] > .page .toolbar:first-child) {
   --tab-surface: var(--structural);
 }
 .tabs::before {

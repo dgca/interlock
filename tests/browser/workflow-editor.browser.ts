@@ -3,7 +3,7 @@ import {
   nodeSchema,
   scheduleConfigSchema,
 } from '@interlock/core';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type Locator } from 'playwright';
 import { PNG } from 'pngjs';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { openBrowserApp } from './app';
@@ -18,53 +18,139 @@ afterAll(async () => {
   await browser?.close();
 });
 
+async function checkJoin(list: Locator) {
+  const tab = list.getByRole('tab', { selected: true });
+  const box = await tab.boundingBox();
+  if (!box) throw new Error('Selected tab is not visible');
+  // Sample the solid fill, the covered divider and the first panel pixels.
+  const { data } = PNG.sync.read(
+    await list.page().screenshot({
+      scale: 'css',
+      clip: {
+        x: Math.floor(box.x + box.width / 2),
+        y: Math.round(box.y + box.height) - 6,
+        width: 1,
+        height: 9,
+      },
+    }),
+  );
+  const colors = new Set<string>();
+  for (let i = 0; i < data.length; i += 4)
+    colors.add(data.subarray(i, i + 3).toString('hex'));
+  expect(colors, await tab.innerText()).toHaveLength(1);
+}
+
 it('joins the selected workflow tab to its panel without recoloring nested tabs', async () => {
   const app = await openBrowserApp();
   const page = await browser.newPage({ viewport: { width: 960, height: 840 } });
   page.setDefaultTimeout(5000);
   const sections = page.getByRole('tablist', { name: 'Workflow sections' });
-  async function checkJoin(list = sections) {
-    const tab = list.getByRole('tab', { selected: true });
-    const box = await tab.boundingBox();
-    if (!box) throw new Error('Selected tab is not visible');
-    // Sample the solid fill, the covered divider and the first panel pixels.
-    const { data } = PNG.sync.read(
-      await page.screenshot({
-        scale: 'css',
-        clip: {
-          x: Math.floor(box.x + box.width / 2),
-          y: Math.round(box.y + box.height) - 6,
-          width: 1,
-          height: 9,
-        },
-      }),
-    );
-    const colors = new Set<string>();
-    for (let i = 0; i < data.length; i += 4)
-      colors.add(data.subarray(i, i + 3).toString('hex'));
-    expect(colors, await tab.innerText()).toHaveLength(1);
-  }
   try {
     const workflow = app.engine.create('Plan review');
     app.engine.publish(workflow.id);
     await page.goto(app.url + '/workflows/' + workflow.id);
     await page.getByText('Raw', { exact: true }).click();
     await page.evaluate(() => document.fonts.ready);
-    await checkJoin();
+    await checkJoin(sections);
     await sections.getByRole('tab', { name: 'Runs' }).click();
     const views = page.getByRole('tablist', { name: 'Run views' });
     await views.waitFor();
-    await checkJoin();
+    await checkJoin(sections);
     await checkJoin(views);
+    await sections.getByRole('tab', { name: 'Runs' }).press('ArrowRight');
+    await page.getByText('New test suite', { exact: true }).waitFor();
+    const tests = sections.getByRole('tab', { name: 'Tests', selected: true });
+    expect(await tests.evaluate((tab) => tab.matches(':focus-visible'))).toBe(
+      true,
+    );
+    // Move the keyboard outline off the edge before sampling the fill.
+    await page.keyboard.press('Tab');
+    await checkJoin(sections);
+    for (const [name, control] of [
+      ['Report', 'Refresh'],
+      ['Proposals', 'New proposal'],
+      ['Memory', 'Add note'],
+    ]) {
+      await sections.getByRole('tab', { name }).click();
+      await page.getByRole('button', { name: control, exact: true }).waitFor();
+      await checkJoin(sections);
+    }
     await sections.getByRole('tab', { name: /Child workflows/ }).click();
     const status = page.getByRole('tablist', { name: 'Child workflow status' });
     await status.waitFor();
-    await checkJoin();
+    await checkJoin(sections);
     await checkJoin(status);
     await sections.getByRole('tab', { name: 'Dependencies' }).click();
     await page.getByRole('heading', { name: /^Uses/ }).waitFor();
-    await checkJoin();
+    await checkJoin(sections);
   } finally {
+    await page.close();
+    await app.close();
+  }
+});
+
+it('joins workflow tabs through catalog loading, failure and retry', async () => {
+  const app = await openBrowserApp();
+  const page = await browser.newPage({ viewport: { width: 960, height: 840 } });
+  page.setDefaultTimeout(5000);
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    const parent = app.engine.create('Plan review');
+    app.engine.create('Check plan', '', blankDefinition(), parent.id);
+    app.engine.publish(parent.id);
+    await page.goto(app.url + '/workflows/' + parent.id);
+    const sections = page.getByRole('tablist', { name: 'Workflow sections' });
+    const children = sections.getByRole('tab', { name: /Child workflows/ });
+    await sections.getByRole('tab', { name: /Child workflows 1/ }).waitFor();
+    let fail = true;
+    await page.route(
+      (url) => url.pathname.includes('workflows.catalog'),
+      async (route) => {
+        await hold;
+        return fail ? route.abort('failed') : route.continue();
+      },
+    );
+    await children.click();
+    await page
+      .getByRole('status')
+      .filter({ hasText: 'Loading workflows' })
+      .waitFor();
+    await checkJoin(sections);
+    release();
+    const retry = page.getByRole('button', { name: 'Retry', exact: true });
+    await retry.waitFor();
+    await checkJoin(sections);
+    fail = false;
+    await retry.click();
+    const child = page.getByRole('button', { name: 'Open Check plan' });
+    await child.waitFor();
+    await checkJoin(sections);
+
+    // Returning to a cached catalog keeps the content below a refresh warning.
+    for (const tab of [
+      children,
+      sections.getByRole('tab', { name: 'Editor' }),
+    ]) {
+      await sections.getByRole('tab', { name: 'Runs' }).click();
+      await page.getByRole('tablist', { name: 'Run views' }).waitFor();
+      fail = true;
+      await tab.click();
+      const refresh = page.getByRole('button', {
+        name: 'Retry workflow choices',
+      });
+      await refresh.waitFor();
+      if (tab === children) await child.waitFor();
+      await checkJoin(sections);
+      fail = false;
+      await refresh.click();
+      await refresh.waitFor({ state: 'hidden' });
+      await checkJoin(sections);
+    }
+  } finally {
+    release();
     await page.close();
     await app.close();
   }
