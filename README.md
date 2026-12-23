@@ -23,7 +23,7 @@ Open [http://127.0.0.1:4310](http://127.0.0.1:4310). Keep the terminal running; 
 
 ### macOS desktop app
 
-Download the `.dmg` from [GitHub Releases](https://github.com/dgca/interlock/releases) and drag **Interlock** to **Applications**. The app needs no Node.js, keeps running in the menu bar when you close its window, and shares the default library with the CLI. Choose **Settings → Desktop → Data location** to use a different library from the Dock. Choose **Interlock → Check for Updates…** to look for a new version. Once it downloads, select **Update ready** in the sidebar. See [Installation](https://dgca.github.io/interlock/docs/installation/#macos-desktop-app) for how it differs from the CLI.
+Download the `.dmg` from [GitHub Releases](https://github.com/dgca/interlock/releases) and drag **Interlock** to **Applications**. The app needs no Node.js, keeps running in the menu bar when you close its window, and shares the default library with the CLI. Choose **Settings → Desktop → Data location** to use a different library from the Dock. Interlock checks for updates at launch and hourly while running. To check manually, choose **Interlock → Check for Updates…**. After a background download, select **Update ready** in the sidebar to choose when to restart. See [Installation](https://dgca.github.io/interlock/docs/installation/#macos-desktop-app) for how it differs from the CLI.
 
 Run the Parallel checks demo. It uses only Script steps, so no agent is needed:
 

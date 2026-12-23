@@ -20,10 +20,14 @@ export interface UpdaterInfo {
   releaseNotes?: string;
 }
 
+interface CheckResult {
+  downloadPromise?: Promise<unknown> | null;
+}
+
 export interface UpdaterLike {
   autoDownload: boolean;
   autoInstallOnAppQuit: boolean;
-  checkForUpdates: () => Promise<unknown>;
+  checkForUpdates: () => Promise<CheckResult | null | undefined>;
   quitAndInstall: (isSilent?: boolean, isForceRunAfter?: boolean) => void;
   on: (event: string, listener: (...args: unknown[]) => void) => unknown;
   removeListener?: (
@@ -37,7 +41,40 @@ export interface DesktopUpdaterOptions {
   getActiveRunCount: () => number;
   canRestart?: () => Promise<boolean>;
   beforeRestart?: () => Promise<void> | void;
+  onRestartError?: () => void;
   onStatusChange?: (status: UpdaterStatus) => void;
+}
+
+const hour = 60 * 60 * 1000;
+
+// builder-util-runtime appends pretty-printed response headers to HttpError.
+// GitHubProvider can wrap that message in another error with a trailing stack.
+function retryDeadline(error: unknown, now: number): number {
+  const fallback = now + hour;
+  if (!(error instanceof Error)) return fallback;
+  const json = /\nHeaders: (\{.*?^\})/ms.exec(error.message)?.[1];
+  if (!json) return fallback;
+  try {
+    const headers = Object.entries(JSON.parse(json) as Record<string, unknown>);
+    function header(name: string) {
+      const value = headers.find(([key]) => key.toLowerCase() === name)?.[1];
+      const first: unknown = Array.isArray(value) ? value[0] : value;
+      return typeof first === 'string' ? first.trim() : '';
+    }
+    const retry = header('retry-after');
+    const reset = header('x-ratelimit-reset');
+    const deadline = /^\d+$/.test(retry)
+      ? now + Number(retry) * 1000
+      : Date.parse(retry);
+    const resetAt = Number(reset) * 1000;
+    return Math.max(
+      fallback,
+      Number.isSafeInteger(deadline) ? deadline : 0,
+      Number.isSafeInteger(resetAt) ? resetAt : 0,
+    );
+  } catch {
+    return fallback;
+  }
 }
 
 export class DesktopUpdater {
@@ -49,6 +86,9 @@ export class DesktopUpdater {
   private lastRunCount = 0;
   private error?: string;
   private unsaved = false;
+  private pending = false;
+  private retryAt = 0;
+  private stopSchedule?: () => void;
 
   constructor(private readonly options: DesktopUpdaterOptions) {
     const { updater } = options;
@@ -78,6 +118,50 @@ export class DesktopUpdater {
     updater.on('error', (err) => this.fail(err));
   }
 
+  startAutomaticChecks(options: {
+    packaged: boolean;
+    platform: NodeJS.Platform;
+    powerMonitor: {
+      on(event: 'resume', listener: () => void): void;
+      removeListener(event: 'resume', listener: () => void): void;
+    };
+    blocked: () => boolean;
+  }) {
+    if (
+      !options.packaged ||
+      options.platform !== 'darwin' ||
+      !this.options.updater ||
+      this.stopSchedule
+    )
+      return;
+
+    let due = Date.now();
+    const tick = () => {
+      if (!this.stopSchedule) return;
+      clearTimeout(timer);
+      const now = Date.now();
+      // A delayed timer and resume can both fire after the same sleep.
+      due = Math.max(due, this.retryAt);
+      if (now >= due) {
+        due = now + hour;
+        if (!options.blocked()) void this.checkForUpdates();
+      }
+      // Long Retry-After values can exceed the maximum timer delay.
+      timer = setTimeout(tick, Math.min(hour, due - now));
+    };
+    let timer = setTimeout(tick, 0);
+    options.powerMonitor.on('resume', tick);
+    this.stopSchedule = () => {
+      clearTimeout(timer);
+      options.powerMonitor.removeListener('resume', tick);
+    };
+  }
+
+  stopAutomaticChecks() {
+    this.stopSchedule?.();
+    this.stopSchedule = undefined;
+  }
+
   private receiveUpdate(state: 'available' | 'downloaded', info?: UpdaterInfo) {
     this.state = state;
     if (info?.version) this.version = info.version;
@@ -87,9 +171,14 @@ export class DesktopUpdater {
   }
 
   private fail(error: unknown) {
+    // The updater can both emit an error and reject the same operation.
+    if (this.state === 'error') return;
+    const restartFailed = this.restarting;
+    this.retryAt = Math.max(this.retryAt, retryDeadline(error, Date.now()));
     this.state = 'error';
     this.restartDeferred = false;
     this.restarting = false;
+    if (restartFailed) this.options.onRestartError?.();
     this.error = error instanceof Error ? error.message : String(error);
     this.emitStatus();
   }
@@ -106,8 +195,13 @@ export class DesktopUpdater {
   }
 
   async checkForUpdates(): Promise<void> {
-    if (!this.options.updater || !['idle', 'error'].includes(this.state))
+    if (
+      this.pending ||
+      !this.options.updater ||
+      !['idle', 'error'].includes(this.state)
+    )
       return;
+    this.pending = true;
     this.version = undefined;
     this.releaseNotes = undefined;
     this.state = 'checking';
@@ -115,6 +209,11 @@ export class DesktopUpdater {
     this.emitStatus();
     try {
       const result = await this.options.updater.checkForUpdates();
+      // Settings waits for discovery only. The download can fail later.
+      if (result?.downloadPromise) {
+        void this.observeDownload(result.downloadPromise);
+        return;
+      }
       // Unpackaged builds may skip the check without emitting an event.
       if (result == null && this.state === 'checking') {
         this.state = 'idle';
@@ -122,6 +221,17 @@ export class DesktopUpdater {
       }
     } catch (err: unknown) {
       this.fail(err);
+    }
+    this.pending = false;
+  }
+
+  private async observeDownload(download: Promise<unknown>) {
+    try {
+      await download;
+    } catch (err) {
+      this.fail(err);
+    } finally {
+      this.pending = false;
     }
   }
 

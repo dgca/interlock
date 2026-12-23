@@ -8,6 +8,7 @@ import {
   Menu,
   nativeImage,
   Notification,
+  powerMonitor,
   shell,
   Tray,
 } from 'electron';
@@ -356,13 +357,8 @@ const startup = app.whenReady().then(async () => {
       unsubscribeEngine?.();
       await lifecycle.stop();
     },
-    onStatusChange: (status) => {
-      if (
-        status.state === 'error' &&
-        isQuitting &&
-        mainWindow &&
-        !mainWindow.isDestroyed()
-      ) {
+    onRestartError: () => {
+      if (isQuitting && mainWindow && !mainWindow.isDestroyed()) {
         isQuitting = false;
         for (const win of BrowserWindow.getAllWindows()) win.setEnabled(true);
         dialog.showErrorBox(
@@ -370,6 +366,9 @@ const startup = app.whenReady().then(async () => {
           'Quit and reopen Interlock to reconnect to the engine.',
         );
       }
+    },
+    onStatusChange: (status) => {
+      if (isQuitting) return;
       bridge.publish(status);
       updateMenus(status);
     },
@@ -483,6 +482,15 @@ const startup = app.whenReady().then(async () => {
   notificationTracker.start();
 
   updateMenus();
+  if (gotTheLock) {
+    updater.startAutomaticChecks({
+      packaged: app.isPackaged,
+      platform: process.platform,
+      powerMonitor,
+      blocked: () => isQuitting || settingsChange.busy,
+    });
+    app.once('will-quit', () => updater.stopAutomaticChecks());
+  }
 });
 void startup.catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
