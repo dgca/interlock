@@ -2,17 +2,27 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { definitionSchema, type Run } from '@interlock/core';
+import {
+  definitionSchema,
+  nodeSchema,
+  type Json,
+  type Run,
+  type WorkflowDefinition,
+} from '@interlock/core';
 import { Engine } from '@interlock/runtime';
 import { exportWorkflows } from '@interlock/runtime/transfer';
 import { Store } from '@interlock/storage';
 import { appRouter } from '../packages/server/src/router';
+import { batchDefinition } from './fixtures/batch';
+import { workflowCall } from './fixtures/detached';
+import { parallelDefinition } from './fixtures/parallel';
 
 const engines: Engine[] = [];
 const directories: string[] = [];
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   for (const e of engines.splice(0)) {
     e.stop();
     e.store.close();
@@ -216,6 +226,322 @@ it('stamps routine: true on runs started by routine schedule and event triggers 
       .report({ includeRoutine: true })
       .usage.byRun.map((run) => run.runId),
   ).toEqual(expect.arrayContaining([firstRunId, successor.id, handlerRun.id]));
+});
+
+const tags = { source: 'poll' };
+const scheduleConfig = {
+  kind: 'schedule',
+  name: 'Poll',
+  timing: { type: 'interval', intervalMs: 60_000 },
+  tags,
+} as const;
+
+function publish(engine: Engine, definition: WorkflowDefinition) {
+  const workflow = engine.create('Sync', '', definition);
+  engine.publish(workflow.id);
+  return workflow.id;
+}
+
+function schedule(
+  engine: Engine,
+  workflowId: string,
+  input: Json,
+  routine = true,
+) {
+  return engine.triggers.mutate({
+    action: 'create',
+    workflowId,
+    enabled: true,
+    config: { ...scheduleConfig, input, routine },
+  }).trigger!;
+}
+
+function fire(engine: Engine, id: string) {
+  vi.setSystemTime(Date.now() + 60_000);
+  engine.pump();
+  return engine.run(engine.triggers.inspect(id).fires.items[0].runId!);
+}
+
+it('marks Batch items, waited workflows, Parallel branches and their leaves but stops at independent starts', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const engine = createEngine();
+  const leaf = publish(engine, simpleDef());
+  const parallel = parallelDefinition();
+  parallel.nodes = parallel.nodes.map((node) =>
+    node.kind === 'agent'
+      ? nodeSchema.parse({
+          ...workflowCall(leaf).nodes[1],
+          id: node.id,
+          parallelId: node.parallelId,
+          parallelBranchId: node.parallelBranchId,
+        })
+      : node,
+  );
+  const target = publish(engine, parallel);
+  const batch = publish(engine, batchDefinition(workflowCall(target).nodes[1]));
+  const detached = publish(engine, workflowCall(target, 'detached'));
+  const poll = schedule(engine, batch, [{}, {}]);
+  const launcher = schedule(engine, detached, {});
+  // Later writes add item and caller metadata. Check the initial record too.
+  const initial = new Map<string, Run>();
+  const put = engine.store.put.bind(engine.store);
+  vi.spyOn(engine.store, 'put').mockImplementation((collection, value) => {
+    put(collection, value);
+    if (collection === 'runs' && !initial.has(value.id))
+      initial.set(value.id, engine.run(value.id));
+  });
+  const root = fire(engine, poll.id);
+  expect(root).toMatchObject({ routine: true, status: 'completed' });
+  const attached = engine.inspect(root.id).descendants;
+  expect(attached.filter((r) => r.batchNodeId)).toHaveLength(2);
+  expect(attached.filter((r) => r.parallelBranch)).toHaveLength(4);
+  expect(attached.filter((r) => r.workflowId === leaf)).toHaveLength(4);
+  for (const run of attached) {
+    expect(initial.get(run.id)?.routine).toBe(true);
+    expect(run).toMatchObject({ routine: true, status: 'completed' });
+  }
+
+  const launcherId = engine.triggers.inspect(launcher.id).fires.items[0].runId!;
+  const [subtree] = engine.inspect(launcherId).children;
+  expect(initial.get(subtree.id)).toMatchObject({
+    parentRunId: launcherId,
+    parentMode: 'detached',
+  });
+  const caller = appRouter.createCaller({ engine });
+  const separate = await caller.runs.start({
+    workflowId: target,
+    input: {},
+    tags,
+  });
+  const visible: string[] = [];
+  for (const parent of [subtree, separate.run]) {
+    const runs = [parent, ...engine.inspect(parent.id).descendants];
+    expect(runs).toHaveLength(5);
+    for (const run of runs) {
+      expect(run).toMatchObject({ status: 'completed', tags });
+      expect(initial.get(run.id)).not.toHaveProperty('routine');
+      expect(run).not.toHaveProperty('routine');
+      visible.push(run.id);
+    }
+  }
+  const dashboard = await caller.report.dashboard();
+  expect(dashboard.counts.current).toMatchObject({
+    runs: visible.length,
+    hiddenRoutineCount: attached.length + 2,
+  });
+  expect(dashboard.report.usage.byRun.map((r) => r.runId).sort()).toEqual(
+    visible.sort(),
+  );
+  expect(
+    (await caller.runs.summaries({ tab: 'history' })).items
+      .map((r) => r.id)
+      .sort(),
+  ).toEqual([subtree.id, separate.run.id].sort());
+});
+
+it.each([true, false])(
+  'uses the event setting for a handler and its Failed-route call when source routine is %s',
+  (sourceRoutine) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const engine = createEngine();
+    const source = publish(engine, simpleDef());
+    const leaf = publish(engine, simpleDef());
+    const handler = workflowCall(leaf);
+    handler.nodes[1] = nodeSchema.parse({
+      ...handler.nodes[1],
+      onFailure: 'route',
+    });
+    handler.edges.push({
+      id: 'failure',
+      source: 'agent',
+      target: 'exit',
+      port: 'failed',
+    });
+    const event = engine.triggers.mutate({
+      action: 'create',
+      workflowId: publish(engine, handler),
+      enabled: true,
+      config: {
+        kind: 'event',
+        name: 'Handle sync',
+        events: ['completed'],
+        scope: { type: 'workflow', workflowId: source },
+        ...(!sourceRoutine ? { routine: true } : {}),
+      },
+    }).trigger!;
+    const poll = fire(engine, schedule(engine, source, {}, sourceRoutine).id);
+    expect(poll.routine).toBe(sourceRoutine || undefined);
+    engine.pump();
+    const delivery = engine.triggers.inspect(event.id).deliveries.items[0];
+    const { run, children } = engine.inspect(delivery.runId!);
+    expect(children).toHaveLength(1);
+    for (const row of [run, children[0]]) {
+      expect(row.status).toBe('completed');
+      expect(row.routine).toBe(sourceRoutine ? undefined : true);
+    }
+  },
+);
+
+it('leaves historical children unmarked when reopening a routine parent', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const dir = mkdtempSync(join(tmpdir(), 'interlock-legacy-'));
+  directories.push(dir);
+  const engine = createEngine(dir);
+  const child = publish(engine, simpleDef());
+  const parent = publish(engine, workflowCall(child));
+  const run = fire(engine, schedule(engine, parent, {}).id);
+  const [legacy] = engine.inspect(run.id).children;
+  // Earlier releases only marked the parent.
+  delete legacy.routine;
+  engine.store.put('runs', legacy);
+  engine.stop();
+  engine.store.close();
+  engines.pop();
+
+  const reopened = createEngine(dir);
+  expect(reopened.run(run.id).routine).toBe(true);
+  expect(reopened.run(legacy.id)).not.toHaveProperty('routine');
+  expect(reopened.report({}).usage.byRun.map((row) => row.runId)).toEqual([
+    legacy.id,
+  ]);
+});
+
+it('keeps the captured flag across a trigger edit, restart, late dispatch and parent retry', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const dir = mkdtempSync(join(tmpdir(), 'interlock-routine-'));
+  directories.push(dir);
+  let engine = createEngine(dir);
+  const child = publish(engine, batchDefinition());
+  const gated = workflowCall(child);
+  gated.nodes.push(
+    nodeSchema.parse({ id: 'gate', kind: 'input', label: 'Items' }),
+  );
+  gated.edges[0].target = 'gate';
+  gated.edges.push({
+    id: 'ready',
+    source: 'gate',
+    target: 'agent',
+    port: 'default',
+  });
+  const parent = publish(engine, gated);
+  const trigger = schedule(engine, parent, {});
+  const first = fire(engine, trigger.id);
+  expect(first.executions.at(-1)).toMatchObject({
+    nodeId: 'gate',
+    childRunIds: [],
+  });
+  engine.triggers.mutate({
+    action: 'update',
+    id: trigger.id,
+    expectedRevision: trigger.revision,
+    config: scheduleConfig,
+  });
+  engine.stop();
+  engine.store.close();
+  engines.pop();
+  engine = createEngine(dir);
+  const gate = { runId: first.id, executionId: first.executions.at(-1)!.id };
+  engine.externalInputs.mutate({
+    ...gate,
+    action: 'submit',
+    requestId: 'items',
+    expectedRevision: 0,
+    value: [1, 2],
+  });
+  engine.externalInputs.mutate({
+    ...gate,
+    action: 'accept',
+    expectedRevision: 1,
+  });
+  const [batch] = engine.inspect(first.id).children;
+  const items = engine.inspect(batch.id).children;
+  expect(items).toHaveLength(2);
+  const ids = [batch.id, ...items.map((item) => item.id)];
+  for (const id of [first.id, ...ids])
+    expect(engine.run(id).routine).toBe(true);
+  const caller = appRouter.createCaller({ engine });
+  expect((await caller.report.summary()).summary.totalRuns).toBe(4);
+  const claim = () =>
+    engine.claim(engine.available(first.id)[0].id, {
+      workerId: 'routine',
+      tools: [],
+      skills: [],
+      freshContext: false,
+    });
+  const done = claim();
+  engine.usage.report({
+    workId: done.id,
+    attempt: done.attempt,
+    token: done.token!,
+    snapshot: {
+      sequence: 1,
+      final: true,
+      models: [
+        {
+          provider: 'test',
+          model: 'worker',
+          inputTokens: 10,
+          outputTokens: 2,
+          cost: { amountMicros: 42, currency: 'USD', source: 'test' },
+        },
+      ],
+    },
+  });
+  engine.submit(done.id, done.token!, {});
+  const failed = claim();
+  engine.reportFailure(failed.id, failed.token!, 'Try again');
+  expect(engine.run(first.id).status).toBe('failed');
+  const failure = await caller.report.dashboard();
+  expect(failure.counts.current).toMatchObject({
+    failed: 3,
+    hiddenRoutineCount: 1,
+  });
+  expect(failure.report.usage.byRun.map((r) => r.runId)).toContain(
+    failed.runId,
+  );
+  engine.retry(first.id);
+  expect(engine.available(first.id).map((work) => work.runId)).toEqual([
+    failed.runId,
+  ]);
+  const retry = claim();
+  engine.submit(retry.id, retry.token!, {});
+  expect(engine.run(first.id)).toMatchObject({
+    status: 'completed',
+    routine: true,
+  });
+  expect(
+    engine
+      .inspect(first.id)
+      .descendants.map((r) => r.id)
+      .sort(),
+  ).toEqual(ids.sort());
+  for (const id of ids) expect(engine.run(id).routine).toBe(true);
+  const hidden = await caller.report.dashboard({ limit: 1 });
+  expect(hidden.counts.current).toMatchObject({
+    runs: 0,
+    hiddenRoutineCount: 4,
+  });
+  expect(hidden.report.usage.byRun).toEqual([]);
+  expect(hidden.report.usage.costs).toEqual([]);
+  for (const filter of [{ includeRoutine: true }, { workflowId: child }]) {
+    const summary = await caller.report.summary(filter);
+    const dashboard = await caller.report.dashboard(filter);
+    const expected = 'workflowId' in filter ? ids : [first.id, ...ids];
+    expect(dashboard.counts.current).toMatchObject({
+      runs: expected.length,
+      hiddenRoutineCount: 0,
+    });
+    for (const report of [summary, dashboard.report]) {
+      expect(report.usage.byRun.map((r) => r.runId).sort()).toEqual(
+        expected.sort(),
+      );
+      expect(report.usage.tokens.inputTokens).toBe(10);
+      expect(report.usage.costs[0].amountMicros).toBe(42);
+    }
+  }
+  const next = fire(engine, trigger.id);
+  expect(next.id).not.toBe(first.id);
+  expect(next).not.toHaveProperty('routine');
 });
 
 it('hides completed routine runs from global Runs by default while keeping failures, attention, and workflow views visible', async () => {

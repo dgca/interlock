@@ -24,6 +24,14 @@ Interlock events watch one workflow, optionally its owned children, or any workf
 
 Set **Run title** to give each run started by the automation a title in Boards and Runs. The shared API and MCP trigger config use `runTitle`.
 
+## Mark runs as routine
+
+For frequent checks such as a sync every five minutes, select **Mark runs as routine** (`config.routine: true`). The main **Runs** view and library [Report](reports.md) hide completed routine runs by default unless they need attention. Choose **Show routine** to include them. Failed, cancelled and active runs remain eligible.
+
+Interlock records the setting when it creates a run. Waited workflows, Batch items, Parallel branches, Agent tool calls and continue-as-new successors inherit it, even if you edit the trigger before they start. Retries keep the original routine flag. Editing the trigger leaves history unchanged.
+
+Inheritance stops at **Start and continue**. The detached workflow and its descendants run independently. A poll that starts work through the runs API also leaves that work independent. An event handler uses its own trigger setting.
+
 ## Review access before enabling
 
 A schedule or event handler needs review when its published workflow or a pinned child can use Full access, a permission policy or workspace hooks. This includes inherited permissions and eligible fallback harnesses. A Full access agent can run commands with your user privileges outside the worktree. Check which inputs and event sources you trust before opting in.

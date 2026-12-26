@@ -71,15 +71,18 @@ it.each(['http', 'stdio'])(
         expect(
           tools.find((tool) => tool.name === name)?.inputSchema.properties,
         ).toHaveProperty('tags');
-      expect(
-        JSON.stringify(
-          tools.find((tool) => tool.name === 'manage_workflow_triggers')
-            ?.inputSchema,
-        ),
-      ).toContain('tags');
       expect(Buffer.byteLength(JSON.stringify(tools))).toBeLessThanOrEqual(
         300_000,
       );
+      const triggerTool = tools.find(
+        (tool) => tool.name === 'manage_workflow_triggers',
+      )!;
+      expect(triggerTool.description).toContain('attached');
+      expect(JSON.stringify(triggerTool.inputSchema)).toContain('tags');
+      expect(JSON.stringify(triggerTool.inputSchema)).toContain('routine');
+      expect(
+        tools.find((tool) => tool.name === 'start_run')!.inputSchema.properties,
+      ).not.toHaveProperty('routine');
       const reportTool = tools.find((tool) => tool.name === 'workflow_report')!;
       expect(reportTool.inputSchema.properties?.limit).toMatchObject({
         default: 500,
@@ -497,6 +500,7 @@ it.each(['http', 'stdio'])(
           config: {
             kind: 'schedule',
             name: 'Tagged trigger',
+            routine: true,
             timing: { type: 'interval', intervalMs: 30000 },
             tags,
           },
@@ -507,6 +511,7 @@ it.each(['http', 'stdio'])(
         request: { action: 'inspect', id: trigger.trigger.id },
       });
       expect(inspected.trigger.tags).toEqual(tags);
+      expect(inspected).toHaveProperty('trigger.routine', true);
       const replaced = await call('manage_workflow_triggers', {
         request: {
           action: 'update',
@@ -520,6 +525,7 @@ it.each(['http', 'stdio'])(
         },
       });
       expect(replaced.trigger.tags).toBeUndefined();
+      expect(replaced).not.toHaveProperty('trigger.routine');
     } finally {
       vi.unstubAllEnvs();
       await client.close();

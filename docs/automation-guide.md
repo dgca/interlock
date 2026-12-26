@@ -17,6 +17,12 @@ To start runs from GitHub issues, begin with the [GitHub issue intake starter](h
 
 Build and test the target [workflow](build-workflow.md) before enabling recurring starts. If an automation pauses or work waits, inspect its warning and the run's [waiting reason](troubleshooting.md).
 
+## Mark runs as routine
+
+For a frequent poll, select **Mark runs as routine** to hide completed runs without pending attention from the main **Runs** view and library [Report](reports.md) by default. Choose **Show routine** to include them.
+
+Waited workflows, Batch items and Parallel branches inherit the setting recorded on the parent run, even after you edit the automation. **Start and continue** breaks that inheritance. Work started separately through the runs API stays independent, and an event handler uses its own trigger setting.
+
 ## Review access before enabling
 
 When a workflow or one of its children uses Full access, a permission policy or workspace hooks, Interlock saves the automation disabled until you approve. Check the inputs, agent permissions and hooks, then select the trust checkbox and choose **Approve and enable**. Full access lets an agent run commands outside the worktree with your user privileges.
