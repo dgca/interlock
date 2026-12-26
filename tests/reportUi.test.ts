@@ -11,6 +11,13 @@ import {
   reportFilterSchema,
   type WorkflowReport,
 } from '@interlock/core';
+import {
+  report,
+  activeRun,
+  wait,
+  dashboard,
+  pendingReport,
+} from './fixtures/reportUi';
 import { routes } from '../packages/ui/src/routes';
 import { paths, runReturnLocation } from '../packages/ui/src/routes/paths';
 
@@ -48,25 +55,7 @@ vi.mock('../packages/ui/src/lib/api', async () => {
         dashboard: {
           query: async (input: unknown) => {
             const report = (await query(input)) as WorkflowReport;
-            const { totalRuns, completedRuns, failedRuns, cancelledRuns } =
-              report.terminalOutcomes;
-            return {
-              report,
-              previous: null,
-              trend: [],
-              spendByStage: [],
-              counts: {
-                current: {
-                  runs: totalRuns,
-                  completed: completedRuns,
-                  failed: failedRuns,
-                  cancelled: cancelledRuns,
-                },
-                previous: null,
-              },
-              limited: false,
-              ...dashboardOverrides,
-            };
+            return { ...dashboard(report), ...dashboardOverrides };
           },
         },
       },
@@ -91,98 +80,8 @@ vi.mock('../packages/ui/src/components/ConnectDialog/ConnectDialog', () => ({
   ConnectDialog: () => null,
 }));
 
-function report(totalRuns = 4): WorkflowReport {
-  const empty = calculateDistribution([]);
-  return {
-    filter: { limit: 1000 },
-    generatedAt: '2026-11-07T00:00:00.000Z',
-    window: { since: null, until: null },
-    summary: {
-      totalRuns,
-      durationMs: empty,
-      admissionQueueWaitMs: empty,
-      humanWaitMs: empty,
-    },
-    stages: [],
-    nodes: [],
-    claims: {
-      newSession: empty,
-      continuingSession: empty,
-      totalAttempts: 0,
-      leaseExpiries: 0,
-      failures: 0,
-      transientRecoveries: 0,
-      stalls: 0,
-    },
-    usage: {
-      tokens: {
-        inputTokens: 0,
-        outputTokens: 0,
-        cachedInputTokens: 0,
-        reasoningOutputTokens: 0,
-      },
-      costs: [
-        {
-          currency: 'USD',
-          amountMicros: totalRuns * 1_000_000,
-          formatted: `${totalRuns}.0000 USD`,
-        },
-      ],
-      coverage: {
-        measuredPercentage: 100,
-        unknownPercentage: 0,
-        measuredAttempts: totalRuns,
-        unknownAttempts: 0,
-        totalAttempts: totalRuns,
-      },
-      byRun: [],
-      byNode: [],
-      byModel: [],
-      byProvider: [],
-    },
-    terminalOutcomes: {
-      totalRuns,
-      completedRuns: totalRuns,
-      failedRuns: 0,
-      cancelledRuns: 0,
-      activeRuns: 0,
-      exitNodes: [],
-      unattendedCompletionRate: 100,
-      humanEscalationRate: 0,
-    },
-  };
-}
-
 let activeRuns: object[] = [];
 let attentionRuns: object[] = [];
-const activeRun = (
-  title: string,
-  hoursWaiting: number,
-  projection: Record<string, unknown>,
-) => {
-  const since = new Date(Date.now() - hoursWaiting * 3_600_000).toISOString();
-  return {
-    id: title,
-    workflowId: 'w1',
-    workflowName: 'Tagged work',
-    title,
-    version: 1,
-    status: 'waiting',
-    createdAt: since,
-    updatedAt: since,
-    executionCount: 1,
-    stage: null,
-    actor: 'agent',
-    waiting: null,
-    ...projection,
-  };
-};
-const wait = (kind: string, hoursWaiting: number) => ({
-  kind,
-  detail: { runId: 'r', nodeId: 'n' },
-  since: new Date(Date.now() - hoursWaiting * 3_600_000).toISOString(),
-});
-
 let root: Root;
 let container: HTMLDivElement;
 let router: ReturnType<typeof createMemoryRouter>;
@@ -401,15 +300,6 @@ it('keeps the current filtered report when an earlier request finishes later', a
   expect(runCount()).toContain('1');
 });
 
-function pendingReport() {
-  let resolve!: (value: WorkflowReport) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<WorkflowReport>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
 function expectNoMetrics() {
   expect(runCountLabel()).toBeUndefined();
   expect(container.textContent).not.toContain('Attributed Spend');
@@ -791,4 +681,130 @@ it('falls back to report defaults on malformed filters and counts active runs ou
   ).toBe('Wall time');
   expect(card('Runs')).toContain('1200 active · 0 finished');
   expect(card('Success rate')).toContain('No completed or failed runs');
+});
+
+it('reveals prior-only routine matches and preserves filters across scope changes', async () => {
+  const empty = {
+    runs: 0,
+    completed: 0,
+    failed: 0,
+    cancelled: 0,
+    hiddenRoutineCount: 0,
+  };
+  dashboardOverrides = {
+    counts: { current: empty, previous: { ...empty, hiddenRoutineCount: 3 } },
+  };
+  query.mockImplementation(({ includeRoutine, workflowId }) =>
+    Promise.resolve(report(includeRoutine || workflowId ? 1 : 0)),
+  );
+  const filters =
+    'period=24h&basis=activeMs&tags=' +
+    encodeURIComponent(JSON.stringify({ type: 'poll' }));
+  await mount('/report?' + filters);
+  expect(container.textContent).toContain('Routine runs are hidden');
+  const toggle = container.querySelector<HTMLButtonElement>(
+    'button[aria-pressed="false"][title]',
+  )!;
+  expect(toggle.title).toContain('3 in the previous period');
+  act(() => toggle.focus());
+  await click('Show routine (3)');
+  expect(document.activeElement).toBe(toggle);
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
+  const shown = '/report?' + filters + '&routine=1';
+  expect(router.state.location.search).toBe(shown.slice('/report'.length));
+  expect(summaries).toHaveBeenCalledWith(
+    expect.objectContaining({ tab: 'history', includeRoutine: true }),
+  );
+  await act(async () => router.navigate(shown + '&workflow=w1'));
+  expect(container.textContent).not.toContain('Hide routine');
+  expect(reportFilterSchema.parse(query.mock.lastCall![0]).workflowId).toBe(
+    'w1',
+  );
+  await act(async () => router.navigate(-1));
+  await click('Hide routine');
+  expect(router.state.location.search).toBe('?' + filters);
+  expect(container.textContent).toContain('Routine runs are hidden');
+});
+
+it('ignores older history for the period toggle and handles an invalid URL choice', async () => {
+  query.mockResolvedValue(report(0));
+  summaries.mockImplementation(({ tab, includeRoutine }) =>
+    Promise.resolve({
+      items:
+        tab === 'history' && includeRoutine
+          ? [activeRun('Old poll', 72, {})]
+          : [],
+      hiddenRoutineCount: 9,
+      counts: { active: 0, attention: 0, history: 0 },
+      total: 0,
+    }),
+  );
+  await mount('/report?period=24h&routine=true');
+  expect(container.textContent).toContain('No runs in this period');
+  expect(container.textContent).not.toMatch(
+    /Show routine|Hide routine|Old poll/,
+  );
+  expect(
+    reportFilterSchema.parse(query.mock.lastCall![0]).includeRoutine,
+  ).toBeUndefined();
+  await act(async () => router.navigate('/report?period=24h&routine=1'));
+  expect(container.textContent).toContain('Old poll');
+  const toggle = [...container.querySelectorAll('button')].find(
+    (b) => b.textContent === 'Hide routine',
+  )!;
+  act(() => toggle.focus());
+  await click('Hide routine');
+  expect(document.activeElement).toBe(
+    container.querySelector('button[aria-haspopup="dialog"]'),
+  );
+  expect(container.textContent).not.toContain('Old poll');
+});
+
+it('isolates pending and failed routine requests and refreshes only the selected population', async () => {
+  const old = pendingReport();
+  query
+    .mockReturnValueOnce(old.promise)
+    .mockRejectedValueOnce(new Error('Poll query failed'));
+  await mount();
+  await act(async () => router.navigate('/report?routine=1'));
+  expect(container.textContent).toContain('Poll query failed');
+  expect(container.textContent).not.toContain('No runs in this period');
+  await act(async () => {
+    old.resolve(report(1));
+    await old.promise;
+  });
+  expectNoMetrics();
+  await click('Refresh');
+  expect(reportFilterSchema.parse(query.mock.lastCall![0]).includeRoutine).toBe(
+    true,
+  );
+  expect(runCount()).toContain('4');
+  query.mockRejectedValueOnce(new Error('Poll refresh failed'));
+  await click('Refresh');
+  expect(container.textContent).toContain('Figures may be out of date');
+  expect(runCount()).toContain('4');
+  await click('Refresh');
+  expect(container.textContent).not.toContain('Figures may be out of date');
+});
+
+it('keeps keyboard focus when hiding routine runs needs an uncached read', async () => {
+  await mount('/report?routine=1');
+  const next = pendingReport();
+  query.mockReturnValueOnce(next.promise);
+  const toggle = [...container.querySelectorAll('button')].find(
+    (b) => b.textContent === 'Hide routine',
+  )!;
+  act(() => toggle.focus());
+  await click('Hide routine');
+  expect(document.activeElement).toBe(toggle);
+  expectNoMetrics();
+  dashboardOverrides = {
+    counts: { current: { hiddenRoutineCount: 4 }, previous: null },
+  };
+  await act(async () => {
+    next.resolve(report(0));
+    await next.promise;
+  });
+  expect(toggle.textContent).toBe('Show routine (4)');
+  expect(document.activeElement).toBe(toggle);
 });

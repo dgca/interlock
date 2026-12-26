@@ -98,7 +98,7 @@ export function createMcpServer(
   );
   tool(
     'workflow_report',
-    'Report durations, waits, reliability, exits and measured cost/coverage for one workflow or the library. Newest runs only (default 500, max 5000). Filter by inclusive createdAt range (UTC, default unrestricted) and all exact case-sensitive tag pairs before sampling. activeMs excludes overlapping pauses once. Mixed scalar costs return costMicros:null and currency:"mixed". Totals and byAlias separate currencies. usage.pricing shows derived prices and unpriced models. usage.byAlias groups retained assignment alias/revision/candidate by reported model/provider. Null alias includes unknowns and run overhead.',
+    'Report durations, waits, reliability, exits and measured cost/coverage for one workflow or the library. Newest runs only (default 500, max 5000). Library reports omit routine completions without pending attention unless includeRoutine:true. Filter by inclusive createdAt range (UTC, default unrestricted) and all exact case-sensitive tag pairs before sampling. activeMs excludes overlapping pauses once. Mixed scalar costs return costMicros:null and currency:"mixed". Totals and byAlias separate currencies. usage.pricing shows derived prices and unpriced models. usage.byAlias groups retained assignment alias/revision/candidate by reported model/provider. Null alias includes unknowns and run overhead.',
     reportFilterSchema,
     (filter) => client.report.summary(filter),
   );

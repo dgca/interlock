@@ -16,7 +16,7 @@ import {
   workspacePage,
 } from '../../design-system';
 
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { useReportScope } from './useReportScope';
 
 import { RefreshCw, AlertCircle } from 'lucide-react';
@@ -26,6 +26,7 @@ import { trpc, useQuery } from '../../lib/query';
 import { ReportLoadingContent } from './ReportSkeleton';
 import { ReportApprovals } from './ReportApprovals';
 import styles from './WorkflowReportView.module.css';
+import { RoutineToggle } from '../runs/RoutineToggle';
 import { RunTagFilter, AppliedRunTagFilters } from '../runs/RunTagFilter';
 import { PricingNote } from '../runs/PricingNote';
 import {
@@ -43,6 +44,8 @@ import { basisMetric, formatMs, periodLabels } from './reportFormat';
  */
 export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
   const {
+    showRoutine,
+    setShowRoutine,
     timeBasis,
     setTimeBasis,
     timePreset,
@@ -57,6 +60,7 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
     basisMetric(value, timeBasis);
 
   const tagFilterId = useId();
+  const tagFilterTrigger = useRef<HTMLButtonElement>(null);
   const workflowsQuery = useQuery(
     trpc.workflows.catalog.queryOptions(undefined, { enabled: !workflowId }),
   );
@@ -76,6 +80,9 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
   }
   const input = {
     workflowId: selectedWorkflowId,
+    ...(selectedWorkflowId === undefined && showRoutine
+      ? { includeRoutine: true }
+      : {}),
     limit: 1000,
     ...(tags !== undefined ? { tags } : {}),
   };
@@ -113,6 +120,10 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
   const usage = report?.usage;
   const noRuns =
     report?.summary.totalRuns === 0 && !dashboard?.previous?.summary.totalRuns;
+
+  const currentHidden = dashboard?.counts.current.hiddenRoutineCount ?? 0;
+  const previousHidden = dashboard?.counts.previous?.hiddenRoutineCount ?? 0;
+  const hiddenCount = currentHidden + previousHidden;
 
   const controls = (
     <>
@@ -152,11 +163,25 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
         aria-label="Filter by time window"
       />
       <RunTagFilter
+        triggerRef={tagFilterTrigger}
         filterId={tagFilterId}
         key={selectedWorkflowId ?? 'all'}
         value={tags}
         onChange={setTags}
       />
+      {!selectedWorkflowId && (
+        <RoutineToggle
+          shown={showRoutine}
+          hiddenCount={loading && !dashboard ? undefined : hiddenCount}
+          onChange={setShowRoutine}
+          fallbackFocus={tagFilterTrigger}
+          description={
+            !showRoutine && dashboard?.counts.previous
+              ? `${currentHidden} hidden this period, ${previousHidden} in the previous period.`
+              : undefined
+          }
+        />
+      )}
     </>
   );
   const refresh = (
@@ -198,6 +223,11 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
               color="red"
             >
               {error}
+              {dashboard && (
+                <Text size="sm">
+                  Figures may be out of date. Choose Refresh to try again.
+                </Text>
+              )}
             </Alert>
           )}
 
@@ -205,7 +235,12 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
 
           {dashboard && report && (
             <Stack gap="lg">
-              {noRuns ? (
+              {noRuns && hiddenCount > 0 ? (
+                <EmptyState
+                  title="Routine runs are hidden"
+                  description="Choose Show routine to include completed routine runs and their spend."
+                />
+              ) : noRuns ? (
                 <EmptyState
                   title="No runs in this period"
                   description="Durations, outcomes and spend appear after runs start in the selected period."
@@ -221,6 +256,7 @@ export function WorkflowReportView({ workflowId }: { workflowId?: string }) {
               )}
               <DashboardLimitNotice dashboard={dashboard} limit={input.limit} />
               <DashboardRuns
+                includeRoutine={input.includeRoutine}
                 workflowId={selectedWorkflowId}
                 returnTo={returnTo}
                 tags={tags}

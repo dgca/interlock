@@ -39,6 +39,12 @@ export const reportFilterSchema = z
         'Every exact case-sensitive pair must match; max 16 pairs, keys/values max 64 characters.',
       ),
     workflowId: z.string().trim().min(1).max(256).optional(),
+    includeRoutine: z
+      .boolean()
+      .optional()
+      .describe(
+        'Include completed routine runs without pending attention in library reports, including their usage and spend. Workflow reports always include them.',
+      ),
     since: reportDateBoundSchema(true).optional(),
     until: reportDateBoundSchema(false).optional(),
     limit: z.number().int().min(1).max(5000).default(500),

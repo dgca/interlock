@@ -573,6 +573,7 @@ export function parseReportArgs(args: string[]) {
   const { values } = parseArgs({
     args,
     options: {
+      'include-routine': { type: 'boolean' },
       workflow: { type: 'string' },
       since: { type: 'string' },
       until: { type: 'string' },
@@ -582,6 +583,7 @@ export function parseReportArgs(args: string[]) {
     },
   });
   const filter: ReportFilter = {
+    ...(values['include-routine'] ? { includeRoutine: true } : {}),
     workflowId: values.workflow,
     since: values.since,
     until: values.until,
@@ -602,6 +604,9 @@ export function formatWorkflowReport(report: WorkflowReport): string {
     `Generated at: ${report.generatedAt}`,
     `Window: since=${report.window.since ?? 'all'} until=${report.window.until ?? 'all'}`,
     `Workflow filter: ${report.filter.workflowId ?? 'all'}`,
+    report.filter.workflowId || report.filter.includeRoutine
+      ? 'Routine completions: included'
+      : 'Routine completions without pending attention: excluded (use --include-routine)',
     '============================================================',
     '',
     'SUMMARY',

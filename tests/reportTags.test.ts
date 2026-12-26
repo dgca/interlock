@@ -243,16 +243,21 @@ it('uses the covering tag index in the actual report selection query', () => {
   const prepare = db.prepare.bind(db);
   let reportSql = '';
   vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
-    if (sql.includes('SELECT value FROM documents')) reportSql = sql;
+    if (sql.includes('SELECT d.value FROM page CROSS JOIN documents'))
+      reportSql = sql;
     return prepare(sql);
   });
   expect(
     store
-      .runsForReport({ tags: { repo: tags.repo, batch: tags.batch }, limit: 1 })
+      .runsForReport(
+        { tags: { repo: tags.repo, batch: tags.batch }, limit: 1 },
+        [],
+      )
       .map((r) => r.id),
   ).toEqual(['indexed']);
   expect(reportSql).toContain('run_tags');
   const plan = prepare('EXPLAIN QUERY PLAN ' + reportSql).all(
+    '[]',
     'repo',
     tags.repo,
     'batch',
@@ -513,8 +518,20 @@ it('builds the dashboard from the same report, with exact counts, the previous w
   ]);
   expect(dashboard.limited).toBe(false);
   expect(dashboard.counts).toEqual({
-    current: { runs: 3, completed: 2, failed: 1, cancelled: 0 },
-    previous: { runs: 1, completed: 1, failed: 0, cancelled: 0 },
+    current: {
+      runs: 3,
+      completed: 2,
+      failed: 1,
+      cancelled: 0,
+      hiddenRoutineCount: 0,
+    },
+    previous: {
+      runs: 1,
+      completed: 1,
+      failed: 0,
+      cancelled: 0,
+      hiddenRoutineCount: 0,
+    },
   });
   // A limit below the window's runs samples the report but keeps exact counts.
   const limited = await caller.report.dashboard({ ...filter, limit: 2 });
@@ -525,4 +542,132 @@ it('builds the dashboard from the same report, with exact counts, the previous w
   const allTime = await caller.report.dashboard({ workflowId: wf.id });
   expect(allTime.previous).toBeNull();
   expect(allTime.trend).toEqual([]);
+});
+
+it('excludes routine completions before sampling and counting either report window', async () => {
+  const { store, engine, workflowId } = setup();
+  const caller = appRouter.createCaller({ engine });
+  const filter = {
+    tags,
+    since: '2026-11-08T00:00:00Z',
+    until: '2026-11-15T00:00:00Z',
+    limit: 2,
+  };
+  for (const day of [1, 8]) {
+    seed(store, workflowId, 'success-' + day, day);
+    const failure = seed(store, workflowId, 'failure-' + day, day + 1);
+    failure.updatedAt = failure.executions[0].completedAt = new Date(
+      Date.parse(failure.createdAt) + 30000,
+    ).toISOString();
+    store.put('runs', { ...failure, status: 'failed', routine: true });
+  }
+  const baseline = await caller.report.dashboard(filter);
+  for (const day of [3, 4, 5, 10, 11, 12]) {
+    const run = seed(store, workflowId, 'poll-' + day, day);
+    store.put('runs', { ...run, routine: true });
+  }
+  const extra = seed(store, workflowId, 'wrong-tag', 14, { repo: tags.repo });
+  store.put('runs', { ...extra, routine: true });
+  const dashboard = await caller.report.dashboard(filter);
+  const visible = {
+    runs: 2,
+    completed: 1,
+    failed: 1,
+    cancelled: 0,
+    hiddenRoutineCount: 3,
+  };
+  expect(dashboard.counts).toEqual({ current: visible, previous: visible });
+  expect(dashboard.limited).toBe(false);
+  expect(content(dashboard.report)).toEqual(content(baseline.report));
+  expect(dashboard.previous).toEqual(baseline.previous);
+  expect(dashboard.trend).toEqual(baseline.trend);
+  expect(dashboard.spendByStage).toEqual(baseline.spendByStage);
+  for (const window of [dashboard.report, dashboard.previous!])
+    expect(window.summary.durationMs.median).toBe(20000);
+  const limited = await caller.report.dashboard({
+    ...filter,
+    includeRoutine: true,
+  });
+  expect(limited.limited).toBe(true);
+  expect(limited.report.summary.totalRuns).toBe(2);
+  expect(limited.previous?.summary.totalRuns).toBe(2);
+  const full = await caller.report.dashboard({
+    ...filter,
+    includeRoutine: true,
+    limit: 5,
+  });
+  expect(full.limited).toBe(false);
+  expect(full.counts).toEqual(limited.counts);
+  for (const counts of [full.counts.current, full.counts.previous])
+    expect(counts).toEqual({
+      ...visible,
+      runs: 5,
+      completed: 4,
+      hiddenRoutineCount: 0,
+    });
+  expect(full.report.usage.tokens.inputTokens).toBe(100);
+  expect(full.report.usage.costs[0].amountMicros).toBe(100);
+  expect(full.previous?.usage.costs[0].amountMicros).toBe(30);
+});
+
+it('counts hidden matches at adjacent window boundaries without hydrating unrelated payloads', async () => {
+  const { store, engine, workflowId } = setup();
+  const caller = appRouter.createCaller({ engine });
+  const selected = seed(store, workflowId, 'start', 8);
+  const prior = seed(store, workflowId, 'prior', 7);
+  store.put('runs', {
+    ...prior,
+    routine: true,
+    createdAt: '2026-11-07T23:59:59.999Z',
+  });
+  const unrelated = seed(store, workflowId, 'unrelated', 9, { repo: 'other' });
+  store.transaction(() => {
+    for (let i = 0; i < 250; i++)
+      store.put('runs', { ...unrelated, id: 'other-' + i });
+  });
+  const parse = vi.spyOn(JSON, 'parse');
+  const dashboard = await caller.report.dashboard({
+    tags,
+    since: selected.createdAt,
+    until: '2026-11-10T00:00:00Z',
+  });
+  const payloads = parse.mock.calls
+    .map(([value]) => value)
+    .filter((value) => typeof value === 'string' && value.includes('"input":'));
+  parse.mockRestore();
+  expect(payloads.some((value) => value.includes('"id":"start"'))).toBe(true);
+  expect(
+    payloads.some((value) => value.includes('"id":"start-execution"')),
+  ).toBe(true);
+  expect(payloads.join('')).not.toMatch(/prior|other-|unrelated/);
+  expect(dashboard.counts.current).toMatchObject({
+    runs: 1,
+    hiddenRoutineCount: 0,
+  });
+  expect(dashboard.counts.previous).toMatchObject({
+    runs: 0,
+    hiddenRoutineCount: 1,
+  });
+  const all = await caller.report.dashboard({ tags });
+  expect(all.counts.previous).toBeNull();
+  expect(all.counts.current.hiddenRoutineCount).toBe(1);
+  expect(all.trend).toEqual([]);
+});
+
+it('preserves insertion order at the sample boundary for equal creation times', () => {
+  const { store, engine, workflowId } = setup();
+  const first = seed(store, workflowId, 'first', 3);
+  store.put('runs', { ...first, routine: true });
+  seed(store, workflowId, 'second', 3);
+  seed(store, workflowId, 'third', 3);
+  for (const [filter, expected] of [
+    [{}, 'second'],
+    [{ includeRoutine: true }, 'first'],
+    [{ workflowId }, 'first'],
+  ] as const)
+    expect(
+      engine
+        .report({ ...filter, limit: 1 })
+        .usage.byRun.map((run) => run.runId),
+    ).toEqual([expected]);
 });

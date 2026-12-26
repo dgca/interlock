@@ -2,7 +2,15 @@ import type {
   RequestSummary,
   RunAttention,
   RunAttentionReason,
+  ReportFilter,
 } from '@interlock/core';
+import type { Engine } from './index.js';
+
+export function reportAttentionIds(engine: Engine, filter: ReportFilter) {
+  return filter.workflowId === undefined && !filter.includeRoutine
+    ? engine.runAttention().map(({ runId }) => runId)
+    : [];
+}
 
 /** The legacy run summary retains a representative step for existing callers. */
 export function runAttention(requests: RequestSummary[]): RunAttention[] {

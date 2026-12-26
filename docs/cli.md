@@ -400,6 +400,7 @@ To restore a backup onto a fresh `INTERLOCK_DATA_DIR` volume, see [Restore an in
 
 - `doctor` exits with code `1` for a failure, and `0` for passing checks or warnings. `--live` makes model requests, so use it only when you want them.
 - `doctor` summarizes the running engine's `Storage paths` (data directory, database, protected-value key, API token, spool, and managed worktrees) and `Operator config` (mode, listener, `publicUrl`, safety defaults, active overrides, and config file status), with every effective path, value, and source in `doctor --json`. When a non-loopback advertised URL uses plain HTTP with `allowInsecurePublicUrl`, `doctor` adds an `Insecure public URL` warning row. The report omits the API token itself.
+- Library reports hide completed routine runs without pending attention by default. Use `interlock report --include-routine` to include their usage and cost within the sample limit. Reports with `--workflow` always include them.
 - `report` also takes `--since` and `--until` (ISO datetimes), `--limit N` and `--tag KEY=VALUE`. Dates must stay within years 0000–9999 once rounded to UTC. See [Reports](reports.md) and [Troubleshooting](troubleshooting.md).
 
 ## Environment variables

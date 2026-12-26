@@ -11,7 +11,8 @@ import { Store } from '@interlock/storage';
 import { createClient } from '@interlock/client';
 import { blankDefinition, type Run } from '@interlock/core';
 import { createApp } from '../packages/server/src/app';
-import { runCommand } from '../packages/cli/src/commands';
+import { commandHelp } from '../packages/cli/src/usage';
+import { formatWorkflowReport, runCommand } from '../packages/cli/src/commands';
 
 let discovery: unknown;
 it.each(['http', 'stdio'])(
@@ -85,6 +86,13 @@ it.each(['http', 'stdio'])(
         maximum: 5000,
       });
       expect(reportTool.description).toContain('before sampling');
+      expect(reportTool.inputSchema.properties?.includeRoutine).toMatchObject({
+        type: 'boolean',
+      });
+      expect(
+        JSON.stringify(reportTool.inputSchema.properties?.includeRoutine),
+      ).toContain('Workflow reports always include');
+      expect(reportTool.description).toContain('includeRoutine:true');
       const tags = { repo: 'dgca/interlock', batch: 'factory=7', empty: '' };
       const request = {
         workflowId: workflow.id,
@@ -403,6 +411,84 @@ it.each(['http', 'stdio'])(
         await expect(
           api.system.report.query({ tags: badTags as any }),
         ).rejects.toThrow();
+      }
+      const routine = {
+        ...noMillisRun,
+        id: 'poll',
+        tags: { type: 'poll' },
+        status: 'completed' as const,
+        routine: true,
+      };
+      store.put('runs', routine);
+      const base = {
+        tags: routine.tags,
+        since: routine.createdAt,
+        until: routine.createdAt,
+      };
+      for (const [options, expected] of [
+        [{}, 0],
+        [{ includeRoutine: false }, 0],
+        [{ includeRoutine: true }, 1],
+        [{ workflowId: workflow.id }, 1],
+        [{ workflowId: workflow.id, includeRoutine: false }, 1],
+      ] as const) {
+        const filter = { ...base, ...options };
+        const shared = await api.report.summary.query(filter);
+        expect(shared.usage.byRun.map((run) => run.runId)).toEqual(
+          expected ? ['poll'] : [],
+        );
+        const dashboard = await api.report.dashboard.query(filter);
+        expect(dashboard.counts.current).toMatchObject({
+          runs: expected,
+          hiddenRoutineCount: 1 - expected,
+        });
+        for (const other of [
+          dashboard.report,
+          await api.system.report.query(filter),
+          (await call('workflow_report', filter)) as typeof shared,
+        ]) {
+          expect(other.usage).toEqual(shared.usage);
+          expect(other.filter).toEqual(shared.filter);
+        }
+      }
+      const invalidRoutine = { includeRoutine: 'true' };
+      expect(
+        (
+          await client.callTool({
+            name: 'workflow_report',
+            arguments: invalidRoutine,
+          })
+        ).isError,
+      ).toBe(true);
+      for (const procedure of [
+        api.report.summary,
+        api.system.report,
+        api.report.dashboard,
+      ])
+        await expect(
+          procedure.query(invalidRoutine as never),
+        ).rejects.toThrow();
+      expect(commandHelp('report')).toContain('--include-routine');
+      for (const args of [
+        [],
+        ['--include-routine'],
+        ['--workflow', workflow.id],
+      ]) {
+        const cliReport = (await runCommand([
+          'report',
+          '--json',
+          '--tag',
+          'type=poll',
+          '--since',
+          routine.createdAt,
+          ...args,
+        ])) as import('@interlock/core').WorkflowReport;
+        expect(cliReport.summary.totalRuns).toBe(args.length ? 1 : 0);
+        expect(formatWorkflowReport(cliReport)).toContain(
+          args.length
+            ? 'Routine completions: included'
+            : 'excluded (use --include-routine)',
+        );
       }
       const trigger = await call('manage_workflow_triggers', {
         request: {

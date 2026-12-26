@@ -509,8 +509,10 @@ export class Store {
     boardRuns(this.db, ...args);
   finishedBoardRuns = (...args: Tail<Parameters<typeof finishedBoardRuns>>) =>
     finishedBoardRuns(this.db, ...args);
-  runsForReport = (filter: ReportFilter) => runsForReport(this.db, filter);
-  countReportRuns = (filter: ReportFilter) => countReportRuns(this.db, filter);
+  runsForReport = (filter: ReportFilter, attentionIds: string[]) =>
+    runsForReport(this.db, filter, attentionIds);
+  countReportRuns = (filter: ReportFilter, attentionIds: string[]) =>
+    countReportRuns(this.db, filter, attentionIds);
   queuedRuns(): Run[] {
     return readRuns(
       this.db,

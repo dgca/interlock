@@ -68,7 +68,8 @@ Boards: board <view|types|save-type|save|hold|release>
 Workflow change proposals: proposals <list|get|create|approve|reject|reapply|settings>
 Access tokens: tokens [list [--all] | create <name> <execute|author|operate|admin> | revoke <id>]
 Remote runner: runner <pair <url> [--name NAME] [--root PATH] [--harness HARNESS] | start [--config PATH] | pending | approve <code> | deny <code>>
-Workflow performance and cost report: report [--workflow <id>] [--since <ISO datetime>] [--until <ISO datetime>] [--limit <n>] [--tag KEY=VALUE ...] [--json]
+Workflow performance and cost report: report [--include-routine] [--workflow <id>] [--since <ISO datetime>] [--until <ISO datetime>] [--limit <n>] [--tag KEY=VALUE ...] [--json]
+Library reports hide routine completions without pending attention. Use --include-routine for their usage and spend within the sample limit. Workflow reports always include them.
 Report dates must be valid ISO datetimes whose rounded UTC bounds stay within years 0000 through 9999.
 System readiness check: doctor [--live] [--json]
 Online backup snapshot: backup <destination> [--db PATH] [--json]

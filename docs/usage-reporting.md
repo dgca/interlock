@@ -258,10 +258,13 @@ Attempt groups include `wallMs`, `pausedMs`, and `activeMs`, with null values wh
 
 Use `interlock report`, the MCP tool `workflow_report`, the shared API `report.summary`, or the UI **Report** view (`/report` or a workflow's **Report** tab) to generate operational performance and cost reports over a single workflow or across the entire library.
 
+Library reports now exclude completed runs recorded as routine when they have no outstanding attention. To recover the previous population, including routine usage and spend, use `--include-routine` or set `includeRoutine` to `true` in `workflow_report`, `report.summary`, its alias `system.report` or `report.dashboard`. Omission and `false` use the library default. With `workflowId`, routine runs always count. Each period applies this rule before the sample limit.
+
 Reports select the newest matching runs by creation time. Optional `since` and `until` timestamps are inclusive and accept ISO datetimes with a timezone offset. Equivalent offsets and omitted fractional seconds select the same instants. Bounds are normalized to UTC for comparison with stored millisecond timestamps. Finer lower bounds round up and finer upper bounds round down to stored milliseconds. The rounded UTC bound must stay within `0000-01-01T00:00:00.000Z` through `9999-12-31T23:59:59.999Z`. Invalid calendar dates, malformed offsets and bounds outside that range return validation errors. Omitted dates impose no restriction. The sample limit defaults to 500 and accepts 1 through 5000 runs. The UI initially selects the past seven days and requests up to 1000 runs.
 
 ```sh
 interlock report
+interlock report --include-routine --json
 interlock report --workflow WORKFLOW_ID --since 2026-01-01T00:00:00Z --limit 50
 interlock report --tag repo=dgca/interlock --tag batch=factory-7 --json
 ```
@@ -272,6 +275,7 @@ MCP `workflow_report` and shared `report.summary` accept the same filter:
 
 ```json
 {
+  "includeRoutine": true,
   "tags": { "repo": "dgca/interlock", "batch": "factory-7" },
   "since": "2026-01-01T00:00:00Z",
   "limit": 50

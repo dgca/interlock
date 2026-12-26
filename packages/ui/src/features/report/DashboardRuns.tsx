@@ -75,11 +75,13 @@ function ListSkeleton() {
 /** Runs needing a person or blocked now, and the latest runs, independent of the report period. */
 export function DashboardRuns({
   workflowId,
+  includeRoutine,
   tags,
   returnTo,
 }: {
   returnTo: string;
   workflowId?: string;
+  includeRoutine?: boolean;
   tags?: Record<string, string>;
 }) {
   const scope = { workflowId, tags };
@@ -101,6 +103,7 @@ export function DashboardRuns({
     trpc.runs.summaries.queryOptions({
       ...scope,
       tab: 'history',
+      includeRoutine,
       limit: shownRecent,
     }),
   );
@@ -222,7 +225,11 @@ export function DashboardRuns({
           loading={<ListSkeleton />}
         >
           {recent.length === 0 ? (
-            <Text size="sm">No runs yet.</Text>
+            <Text size="sm">
+              {history.data?.hiddenRoutineCount
+                ? 'Only hidden routine runs match.'
+                : 'No runs yet.'}
+            </Text>
           ) : (
             <ul className={styles.list}>
               {recent.map((run) => (

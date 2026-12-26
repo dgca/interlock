@@ -41,6 +41,7 @@ import type { Action } from '../../lib/useActionFeedback';
 import { useMediaQuery } from '@mantine/hooks';
 import { ArrowRight, ChevronDown, MoreHorizontal } from 'lucide-react';
 import { RunListBoard, type BoardPreview } from './RunListBoard';
+import { RoutineToggle } from './RoutineToggle';
 import { RunTagFilter, AppliedRunTagFilters } from './RunTagFilter';
 
 const pageSize = 100;
@@ -264,15 +265,12 @@ export function RunList({
       {!workflowId &&
         selectedMode !== 'stages' &&
         (selectedShowRoutine || hiddenRoutine > 0) && (
-          <Button
-            variant="secondary"
-            aria-pressed={selectedShowRoutine}
-            onClick={() => changeShowRoutine(!selectedShowRoutine)}
-          >
-            {selectedShowRoutine
-              ? 'Hide routine'
-              : `Show routine (${hiddenRoutine})`}
-          </Button>
+          <RoutineToggle
+            shown={selectedShowRoutine}
+            hiddenCount={hiddenRoutine}
+            onChange={changeShowRoutine}
+            fallbackFocus={tagFilterTrigger}
+          />
         )}
     </>
   );
