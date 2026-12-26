@@ -21,6 +21,8 @@ export function useReportScope(workflowId?: string) {
 
   return {
     selectedWorkflowId,
+    showRoutine: search.get('routine') === '1',
+    setShowRoutine: (show: boolean) => update('routine', show ? '1' : null),
     timePreset:
       period === '24h' || period === '30d' || period === 'all' ? period : '7d',
     timeBasis: basis === 'activeMs' || basis === 'pausedMs' ? basis : 'wall',

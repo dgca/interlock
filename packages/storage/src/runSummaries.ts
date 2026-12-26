@@ -3,6 +3,17 @@ import type { DatabaseSync } from 'node:sqlite';
 
 const active = "r.status IN ('queued', 'running', 'waiting')";
 const attention = 'r.id IN (SELECT value FROM attention_ids)';
+export const withAttention =
+  'WITH attention_ids AS (SELECT value FROM json_each(?))';
+
+// Runs and Report both select from run_metadata r with the current attention card IDs.
+export function hiddenRoutine(
+  query: Pick<RunSummaryQuery, 'workflowId' | 'includeRoutine'>,
+) {
+  if (query.workflowId !== undefined || query.includeRoutine) return '0';
+  return `COALESCE(json_extract(r.value, '$.routine'), 0) = 1 AND r.status = 'completed' AND NOT (${attention})`;
+}
+
 const tabFilter = { active, attention, history: `NOT (${active})` };
 const currentStep = "json_extract(r.execution, '$.kind')";
 
@@ -46,12 +57,8 @@ export function runSummaries(
         : "json_extract(r.value, '$.batchNodeId') IS NULL AND json_extract(r.value, '$.parallelBranch') IS NULL",
     );
   const scope = filters.join(' AND ');
-  const hideRoutine =
-    query.workflowId === undefined && query.includeRoutine !== true;
-  const routineCompleted = `COALESCE(json_extract(r.value, '$.routine'), 0) = 1 AND r.status = 'completed' AND NOT (${attention})`;
-  const visibility = hideRoutine ? `AND NOT (${routineCompleted})` : '';
-  const withAttention =
-    'WITH attention_ids AS (SELECT value FROM json_each(?))';
+  const hidden = hiddenRoutine(query);
+  const visibility = `AND NOT (${hidden})`;
   const indexedRuns = 'run_metadata r';
   const countRow = db
     .prepare(
@@ -60,7 +67,7 @@ export function runSummaries(
     SELECT count(*) FILTER (WHERE ${active}) AS active,
       count(*) FILTER (WHERE ${attention}) AS attention,
       count(*) FILTER (WHERE ${tabFilter.history} ${visibility}) AS history,
-      ${hideRoutine ? `count(*) FILTER (WHERE ${routineCompleted})` : '0'} AS hiddenRoutineCount
+      count(*) FILTER (WHERE ${hidden}) AS hiddenRoutineCount
     FROM ${indexedRuns} WHERE ${scope}
   `,
     )

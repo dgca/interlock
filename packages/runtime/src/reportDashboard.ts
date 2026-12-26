@@ -1,13 +1,14 @@
 import {
-  calculateDistribution,
   reportDateBoundMs,
   reportFilterSchema,
   type ReportFilter,
   type Run,
   type WorkflowReport,
 } from '@interlock/core';
+import { reportAttentionIds } from './runAttention.js';
 import type { Engine } from './index.js';
-import { generateWorkflowReport, type Elapsed } from './report.js';
+import { elapsedDistribution, type Elapsed } from './reportElapsed.js';
+import { generateWorkflowReport } from './report.js';
 
 const hourMs = 3_600_000;
 const dayMs = 24 * hourMs;
@@ -37,6 +38,7 @@ type DashboardStageSpend = {
 };
 
 type RunCounts = {
+  hiddenRoutineCount: number;
   runs: number;
   completed: number;
   failed: number;
@@ -60,14 +62,6 @@ function bucketCount(spanMs: number) {
   if (spanMs <= 2 * dayMs) return 12;
   if (spanMs <= 14 * dayMs) return 7;
   return 10;
-}
-
-function elapsedDistribution(values: Elapsed[]) {
-  return {
-    ...calculateDistribution(values.map((value) => value.wallMs)),
-    pausedMs: calculateDistribution(values.map((value) => value.pausedMs)),
-    activeMs: calculateDistribution(values.map((value) => value.activeMs)),
-  };
 }
 
 function trend(
@@ -156,13 +150,20 @@ export function generateReportDashboard(
   input: ReportFilter,
 ): ReportDashboard {
   const filter = reportFilterSchema.parse(input);
+  const attentionIds = reportAttentionIds(engine, filter);
   const observed: { run: Run; duration: Elapsed }[] = [];
   const measured = new Map<string, number>();
-  const report = generateWorkflowReport(engine.store, engine, filter, {
-    run: (run, duration) => observed.push({ run, duration }),
-    node: (nodeId, _attempts, count) => measured.set(nodeId, count),
-  });
-  const current = engine.store.countReportRuns(filter);
+  const report = generateWorkflowReport(
+    engine.store,
+    engine,
+    filter,
+    {
+      run: (run, duration) => observed.push({ run, duration }),
+      node: (nodeId, _attempts, count) => measured.set(nodeId, count),
+    },
+    attentionIds,
+  );
+  const current = engine.store.countReportRuns(filter, attentionIds);
   if (filter.since === undefined)
     return {
       report,
@@ -183,8 +184,14 @@ export function generateReportDashboard(
     since: new Date(sinceMs - spanMs).toISOString(),
     until: new Date(sinceMs - 1).toISOString(),
   };
-  const previous = generateWorkflowReport(engine.store, engine, previousFilter);
-  const before = engine.store.countReportRuns(previousFilter);
+  const previous = generateWorkflowReport(
+    engine.store,
+    engine,
+    previousFilter,
+    {},
+    attentionIds,
+  );
+  const before = engine.store.countReportRuns(previousFilter, attentionIds);
   return {
     report,
     previous: comparison(previous),

@@ -1,10 +1,15 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { definitionSchema, type Run } from '@interlock/core';
 import { Engine } from '@interlock/runtime';
 import { exportWorkflows } from '@interlock/runtime/transfer';
 import { Store } from '@interlock/storage';
+import { appRouter } from '../packages/server/src/router';
 
 const engines: Engine[] = [];
+const directories: string[] = [];
 
 afterEach(() => {
   vi.useRealTimers();
@@ -12,10 +17,15 @@ afterEach(() => {
     e.stop();
     e.store.close();
   }
+  for (const dir of directories.splice(0))
+    rmSync(dir, { recursive: true, force: true });
 });
 
-function createEngine() {
-  const engine = new Engine(new Store(':memory:'), process.cwd());
+function createEngine(dir?: string) {
+  const engine = new Engine(
+    new Store(dir ? join(dir, 'state.db') : ':memory:'),
+    dir ?? process.cwd(),
+  );
   engines.push(engine);
   return engine;
 }
@@ -36,7 +46,9 @@ it('stamps routine: true on runs started by routine schedule and event triggers 
   vi.useFakeTimers();
   const baseMs = Date.parse('2026-06-01T12:00:00.000Z');
   vi.setSystemTime(baseMs);
-  const e = createEngine();
+  const dir = mkdtempSync(join(tmpdir(), 'interlock-routine-'));
+  directories.push(dir);
+  const e = createEngine(dir);
 
   const pollWf = e.create(
     'Routine poll',
@@ -193,9 +205,20 @@ it('stamps routine: true on runs started by routine schedule and event triggers 
     },
   });
   expect(updated.trigger?.routine).toBeUndefined();
+  e.stop();
+  e.store.close();
+  engines.pop();
+  const reopened = createEngine(dir);
+  expect(reopened.run(firstRunId).routine).toBe(true);
+  expect(reopened.report({}).summary.totalRuns).toBe(0);
+  expect(
+    reopened
+      .report({ includeRoutine: true })
+      .usage.byRun.map((run) => run.runId),
+  ).toEqual(expect.arrayContaining([firstRunId, successor.id, handlerRun.id]));
 });
 
-it('hides completed routine runs from global Runs by default while keeping failures, attention, and workflow views visible', () => {
+it('hides completed routine runs from global Runs by default while keeping failures, attention, and workflow views visible', async () => {
   const e = createEngine();
   const realWf = e.create('Feature build', '', simpleDef());
   e.publish(realWf.id);
@@ -222,7 +245,7 @@ it('hides completed routine runs from global Runs by default while keeping failu
       executions: [],
       createdAt,
       updatedAt: createdAt,
-      ...(routine ? { routine: true } : {}),
+      ...(routine !== undefined ? { routine } : {}),
       ...(status === 'failed' ? { error: 'GitHub 500' } : {}),
     };
     e.store.put('runs', run);
@@ -345,4 +368,75 @@ it('hides completed routine runs from global Runs by default while keeping failu
     'poll-failed',
     'poll-149',
   ]);
+
+  for (const status of ['queued', 'running'] as const)
+    seedRun(
+      status,
+      pollWf.id,
+      pollWf.name,
+      status,
+      '2026-06-01T13:00:00.000Z',
+      true,
+    );
+  seedRun(
+    'manual',
+    pollWf.id,
+    pollWf.name,
+    'completed',
+    '2026-06-01T13:01:00.000Z',
+    false,
+  );
+  seedRun(
+    'separate',
+    realWf.id,
+    realWf.name,
+    'completed',
+    '2026-06-01T13:02:00.000Z',
+  );
+  // A stalled successor directs attention to its completed chain root.
+  const waiting = e.store.get<Run>('runs', 'poll-waiting')!;
+  e.store.put('runs', {
+    ...waiting,
+    chain: { rootRunId: 'poll-149', previousRunId: 'poll-149', index: 2 },
+  });
+  const stall = {
+    id: 'stall',
+    runId: waiting.id,
+    executionId: 'waiting-step',
+    nodeId: 'exit',
+    kind: 'runStallMs',
+    since: waiting.createdAt,
+    detectedAt: '2026-06-01T13:03:00.000Z',
+    thresholdMs: 60000,
+    activeMs: 3600000,
+  };
+  e.store.put('stalls', stall);
+  const attention = vi.spyOn(e, 'runAttention');
+  const caller = appRouter.createCaller({ engine: e });
+  const dashboard = await caller.report.dashboard({
+    since: '2026-06-01T00:00:00Z',
+  });
+  expect(attention).toHaveBeenCalledTimes(1);
+  expect(dashboard.counts.current.hiddenRoutineCount).toBe(149);
+  expect(dashboard.report.usage.byRun.map((run) => run.runId).sort()).toEqual([
+    'manual',
+    'poll-149',
+    'poll-cancelled',
+    'poll-failed',
+    'poll-waiting',
+    'queued',
+    'real-0',
+    'real-1',
+    'real-2',
+    'running',
+    'separate',
+  ]);
+  expect(
+    (await caller.runs.summaries({ tab: 'history' })).hiddenRoutineCount,
+  ).toBe(149);
+  e.store.put('stalls', { ...stall, resolvedAt: '2026-06-01T13:04:00.000Z' });
+  expect(
+    (await caller.report.dashboard()).counts.current.hiddenRoutineCount,
+  ).toBe(150);
+  expect(e.report({}).summary.totalRuns).toBe(10);
 });

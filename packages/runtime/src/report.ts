@@ -1,6 +1,5 @@
 import {
   reportFilterSchema,
-  calculateDistribution,
   heldMs,
   elapsedExcludingPausesMs,
   formatCurrencyAmount,
@@ -28,6 +27,13 @@ import {
   type ModelAliasSelection,
 } from '@interlock/core';
 import type { Store } from '@interlock/storage';
+import {
+  zeroElapsed,
+  addElapsed,
+  elapsedDistribution,
+  type Elapsed,
+} from './reportElapsed.js';
+import { reportAttentionIds } from './runAttention.js';
 import type { Engine } from './index.js';
 import { approvalsReport } from './reportApprovals.js';
 
@@ -43,25 +49,6 @@ interface RecoveryEventRecord {
   }[];
 }
 
-export type Elapsed = ReturnType<typeof elapsedExcludingPausesMs>;
-const zeroElapsed = (): Elapsed => ({ wallMs: 0, pausedMs: 0, activeMs: 0 });
-function addElapsed(total: Elapsed, interval: Elapsed): void {
-  total.wallMs += interval.wallMs;
-  total.pausedMs += interval.pausedMs;
-  total.activeMs += interval.activeMs;
-}
-function elapsedDistribution(intervals: Elapsed[]) {
-  return {
-    ...calculateDistribution(intervals.map((interval) => interval.wallMs)),
-    pausedMs: calculateDistribution(
-      intervals.map((interval) => interval.pausedMs),
-    ),
-    activeMs: calculateDistribution(
-      intervals.map((interval) => interval.activeMs),
-    ),
-  };
-}
-
 /** Receives each run with its counted duration, and each node's measured attempts. */
 export type ReportObserver = {
   run?: (run: Run, duration: Elapsed) => void;
@@ -72,10 +59,14 @@ export function generateWorkflowReport(
   engine: Engine,
   input: ReportFilter,
   observe: ReportObserver = {},
+  attentionIds?: string[],
 ): WorkflowReport {
   const reportNowMs = Date.now();
   const filter = reportFilterSchema.parse(input);
-  const runs = store.runsForReport(filter);
+  const runs = store.runsForReport(
+    filter,
+    attentionIds ?? reportAttentionIds(engine, filter),
+  );
 
   // If no runs found
   if (runs.length === 0) {

@@ -5,46 +5,58 @@ import {
   type Run,
 } from '@interlock/core';
 import { readRuns } from './runExecutions.js';
+import { hiddenRoutine, withAttention } from './runSummaries.js';
 
-export function runsForReport(db: DatabaseSync, filter: ReportFilter): Run[] {
-  // Tool calls are not runs of the workflow; their steps count under the caller.
-  const conditions = [
-    "collection = 'runs'",
-    "json_extract(value, '$.toolCall') IS NULL",
-  ];
-  const params: (string | number)[] = [];
-
+function reportScope(filter: ReportFilter, attentionIds: string[]) {
+  const conditions = ["json_extract(r.value, '$.toolCall') IS NULL"];
+  const params = [JSON.stringify(attentionIds)];
   for (const [key, value] of Object.entries(filter.tags ?? {})) {
     conditions.push(
       'id IN (SELECT run_id FROM run_tags WHERE tag_key = ? AND tag_value = ?)',
     );
     params.push(key, value);
   }
-
   if (filter.workflowId !== undefined) {
-    conditions.push("json_extract(value, '$.workflowId') = ?");
+    conditions.push('workflow_id = ?');
     params.push(filter.workflowId);
   }
   if (filter.since !== undefined) {
-    conditions.push("json_extract(value, '$.createdAt') >= ?");
+    conditions.push('created_at >= ?');
     params.push(new Date(reportDateBoundMs(filter.since, true)).toISOString());
   }
   if (filter.until !== undefined) {
-    conditions.push("json_extract(value, '$.createdAt') <= ?");
+    conditions.push('created_at <= ?');
     params.push(new Date(reportDateBoundMs(filter.until, false)).toISOString());
   }
+  return {
+    where: conditions.join(' AND '),
+    params,
+    hidden: hiddenRoutine(filter),
+  };
+}
 
-  const limit = filter.limit ?? 500;
-  params.push(limit);
-
-  const sql = `
-    SELECT value FROM documents
-    WHERE ${conditions.join(' AND ')}
-    ORDER BY json_extract(value, '$.createdAt') DESC
-    LIMIT ?
-  `;
-
-  return withToolSteps(db, readRuns<Run>(db, db.prepare(sql).all(...params)));
+export function runsForReport(
+  db: DatabaseSync,
+  filter: ReportFilter,
+  attentionIds: string[],
+): Run[] {
+  const { where, params, hidden } = reportScope(filter, attentionIds);
+  // Preserve document insertion order when creation timestamps tie at the limit.
+  const rows = db
+    .prepare(
+      `
+    ${withAttention}, page AS MATERIALIZED (
+      SELECT r.id, r.created_at, r.position FROM run_metadata r
+      WHERE ${where} AND NOT (${hidden})
+      ORDER BY r.created_at DESC, r.position ASC LIMIT ?
+    )
+    SELECT d.value FROM page CROSS JOIN documents d
+      ON d.collection = 'runs' AND d.id = page.id
+    ORDER BY page.created_at DESC, page.position ASC
+  `,
+    )
+    .all(...params, filter.limit ?? 500);
+  return withToolSteps(db, readRuns<Run>(db, rows));
 }
 
 /** Append each run's tool call steps to its executions, so node stats include them. */
@@ -68,46 +80,34 @@ function withToolSteps(db: DatabaseSync, runs: Run[]) {
 }
 
 /** Exact run counts for a report window from the indexed run metadata, without the run limit. */
-export function countReportRuns(db: DatabaseSync, filter: ReportFilter) {
-  const conditions = [
-    "json_extract(value, '$.cancellationKind') IS NOT 'join'",
-    "json_extract(value, '$.toolCall') IS NULL",
-  ];
-  const params: string[] = [];
-  for (const [key, value] of Object.entries(filter.tags ?? {})) {
-    conditions.push(
-      'id IN (SELECT run_id FROM run_tags WHERE tag_key = ? AND tag_value = ?)',
-    );
-    params.push(key, value);
-  }
-  if (filter.workflowId !== undefined) {
-    conditions.push('workflow_id = ?');
-    params.push(filter.workflowId);
-  }
-  if (filter.since !== undefined) {
-    conditions.push('created_at >= ?');
-    params.push(new Date(reportDateBoundMs(filter.since, true)).toISOString());
-  }
-  if (filter.until !== undefined) {
-    conditions.push('created_at <= ?');
-    params.push(new Date(reportDateBoundMs(filter.until, false)).toISOString());
-  }
+export function countReportRuns(
+  db: DatabaseSync,
+  filter: ReportFilter,
+  attentionIds: string[],
+) {
+  const { where, params, hidden } = reportScope(filter, attentionIds);
   const row = db
     .prepare(
-      `SELECT count(*) AS runs,
-        count(*) FILTER (WHERE status = 'completed') AS completed,
-        count(*) FILTER (WHERE status = 'failed') AS failed,
-        count(*) FILTER (WHERE status = 'cancelled') AS cancelled
-      FROM run_metadata WHERE ${conditions.join(' AND ')}`,
+      `
+    ${withAttention}
+    SELECT count(*) AS runs,
+      count(*) FILTER (WHERE status = 'completed') AS completed,
+      count(*) FILTER (WHERE status = 'failed') AS failed,
+      count(*) FILTER (WHERE status = 'cancelled') AS cancelled,
+      count(*) FILTER (WHERE ${hidden}) AS hiddenRoutineCount
+    FROM run_metadata r WHERE ${where} AND json_extract(r.value, '$.cancellationKind') IS NOT 'join'
+  `,
     )
     .get(...params) as Record<
-    'runs' | 'completed' | 'failed' | 'cancelled',
+    'runs' | 'completed' | 'failed' | 'cancelled' | 'hiddenRoutineCount',
     number
   >;
+  // Only completions can be hidden. Keep exact totals without a second scan.
   return {
-    runs: row.runs,
-    completed: row.completed,
+    runs: row.runs - row.hiddenRoutineCount,
+    completed: row.completed - row.hiddenRoutineCount,
     failed: row.failed,
     cancelled: row.cancelled,
+    hiddenRoutineCount: row.hiddenRoutineCount,
   };
 }
