@@ -164,6 +164,7 @@ export class ToolCalls {
     assertContract(node.inputSchema, args, `${tool.name} arguments`);
     const time = new Date(this.host.engine.nowMs()).toISOString();
     const run: Run = {
+      ...(parent.routine ? { routine: true } : {}),
       ...(parent.tags ? { tags: structuredClone(parent.tags) } : {}),
       ...(parent.triggerChain
         ? { triggerChain: [...parent.triggerChain] }

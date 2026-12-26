@@ -70,8 +70,10 @@ export class ChildRuns {
       const step = dispatched.executions.at(-1)!;
       const child = step.childRunIds.length
         ? this.run(step.childRunIds[0])
-        : this.newRun(node.workflowId, version, step.input, run.id);
-      child.parentMode = 'detached';
+        : this.newRun(node.workflowId, version, step.input, {
+            id: run.id,
+            mode: 'detached',
+          });
       delete child.callerExecutor; // Detached starts keep their own agent.
       child.parentExecutionId = step.id;
       this.save(child);
@@ -166,7 +168,7 @@ export class ChildRuns {
             node.workflowId,
             this.pinnedVersion(node),
             step.input,
-            run.id,
+            { id: run.id, mode: 'wait' },
           );
           step.childRunIds.push(child.id);
           step.nextItem++;
@@ -183,7 +185,7 @@ export class ChildRuns {
           node.kind === 'batch' ? run.workflowId : node.workflowId,
           node.kind === 'batch' ? run.version : this.pinnedVersion(node),
           value[execution.nextItem],
-          run.id,
+          { id: run.id, mode: 'wait' },
           node.kind === 'batch' ? node.id : undefined,
         );
         if (node.kind === 'batch') {
@@ -280,7 +282,7 @@ export class ChildRuns {
           run.workflowId,
           run.version,
           structuredClone(execution.input),
-          run.id,
+          { id: run.id, mode: 'wait' },
           undefined,
           undefined,
           undefined,

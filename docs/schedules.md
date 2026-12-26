@@ -18,7 +18,9 @@ Library and workflow named holds block fires and queued promotion. Re-enabling a
 
 Each fire commits its captured input, published version, run receipt, outcome and next slot atomically. Its RunStarts request ID is `schedule:<triggerId>:<slotIso>`. Restart or competing fire attempts cannot start another run for the same slot. This start guarantee does not make multiple competing server processes supported for other engine execution.
 
-Optional `config.tags` captures static run tags on every accepted fire, with the [ordinary 16-pair and 64-character bounds](idempotent-run-starts.md#tag-and-filter-runs). Updating tags affects future runs. Existing runs keep their capture. Tags transfer with trigger configuration. Optional `config.routine: true` (**Mark runs as routine** in the UI) marks runs started by the schedule so completed runs are hidden from the main **Runs** view by default while failed runs, runs needing attention, and the workflow's own **Runs** tab remain visible; use **Show routine** in **Runs** to inspect them.
+Optional `config.tags` captures static run tags on every accepted fire, with the [ordinary 16-pair and 64-character bounds](idempotent-run-starts.md#tag-and-filter-runs). Updating tags affects future runs. Existing runs keep their capture. Tags transfer with trigger configuration.
+
+Enable [**Mark runs as routine**](automations.md#mark-runs-as-routine) with `config.routine: true` to hide completed polls without pending attention from the main **Runs** view and library **Report** by default. Waited workflows, Batch items and Parallel branches inherit the poll's setting. Detached workflows and work started separately through the runs API remain independent.
 
 ## Inspect and recover
 
