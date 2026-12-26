@@ -1,5 +1,14 @@
 # @type_of/interlock
 
+## 0.3.8
+
+### Patch Changes
+
+- 1406147: The Mac app now checks for updates at launch and hourly while it runs, even with the window closed. Updates download in the background. Choose when to restart from **Update ready** in the sidebar or install on quit.
+- 17571bb: Manage harnesses, agent presets, execution and diagnostics in Settings. In the Mac app, choose where to keep your library, copy or move it, start empty or return to an existing library.
+- a9fc0ba: Library reports now hide completed routine runs without pending attention by default. Use **Show routine**, `interlock report --include-routine` or `includeRoutine: true` in the API or MCP to include their usage and spend. Workflow reports still include them.
+- 1daedd7: Match selected workflow tabs to the panel below them so Runs and other sections open without a visible seam.
+
 ## 0.3.7
 
 ### Patch Changes
