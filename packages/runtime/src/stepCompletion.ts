@@ -1,7 +1,6 @@
 import {
   assertContract,
   assertOwnPropertyContract,
-  type ComparisonRunContext,
   hasFailureRoute,
   hasTimeoutRoute,
   InterlockError,
@@ -26,6 +25,7 @@ import { ResultProcessingError } from './engineTypes.js';
 import type { ExecutorManager } from './executors/manager.js';
 import { buildExecutionProvenance, calculateVisitCount } from './nodeData.js';
 import type { RunChains } from './runChains.js';
+import type { RunCreation } from './runCreation.js';
 import type { WorkResources } from './workResources.js';
 
 /**
@@ -42,15 +42,7 @@ export class StepCompletion {
       run: Pick<Run, 'workflowId' | 'version'>,
     ) => WorkflowDefinition,
     private readonly cancelTree: (id: string) => void,
-    private readonly newRun: (
-      workflowId: string,
-      version: number,
-      input: Json,
-      parentRunId?: string,
-      batchNodeId?: string,
-      comparison?: ComparisonRunContext,
-      continuedFrom?: Run,
-    ) => Run,
+    private readonly newRun: RunCreation['newRun'],
     private readonly chains: RunChains,
     private readonly executors: ExecutorManager,
     private readonly resources: WorkResources,

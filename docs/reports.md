@@ -18,9 +18,11 @@ Use the controls at the top of the page:
 - Run tags, to compare a subset of runs.
 - **Duration basis**: **Wall time**, **Active time** or **Paused time**. Active time excludes declared library and workflow pauses. It measures elapsed time, not processor activity or time spent generating model responses.
 
-With **All workflows** selected, Report hides completed runs marked routine unless they still need attention. Failed, cancelled and active runs stay visible. Report uses the flag recorded on each run. Changing a trigger leaves past runs unchanged. Work started separately by a poll stays visible unless it has its own routine flag.
+With **All workflows** selected, Report hides completed runs marked routine unless they still need attention. Failed, cancelled and active runs stay visible. Report uses the flag recorded on each run. Changing a trigger leaves past runs unchanged.
 
-Choose **Show routine** to include those runs and their reported usage and spend within the sample limit. The number on the button counts hidden matches across this period and the previous one, even if all matches are hidden. Choose **Hide routine** to return to the default. Selecting a workflow or opening its **Report** tab always includes routine runs. Clearing the workflow filter restores your library choice.
+When an [automation marks runs as routine](automations.md#mark-runs-as-routine), waited workflows, Batch items and Parallel branches inherit that setting. A failed child stays visible even if its parent completes. Detached workflows and work started separately by a poll keep their own classification. Agent tool calls contribute step statistics to the caller without adding runs to the report.
+
+Choose **Show routine** to include routine completions and their reported usage and spend within the sample limit. The number on the button counts hidden matches across this period and the previous one, even if all matches are hidden. Choose **Hide routine** to return to the default. Selecting a workflow or opening its **Report** tab always includes routine runs. Clearing the workflow filter restores your library choice.
 
 The report URL keeps the workflow, period, duration basis, applied tags and routine choice (`routine=1` to show). Bookmark it or use **Back to report** from a run to restore those choices. Relative periods move with the current time.
 

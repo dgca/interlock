@@ -62,7 +62,7 @@ export class RunCreation {
     workflowId: string,
     version: number,
     input: Json,
-    parentRunId?: string,
+    caller?: { id: string; mode: 'wait' | 'detached' },
     batchNodeId?: string,
     comparison?: import('@interlock/core').ComparisonRunContext,
     continuedFrom?: Run,
@@ -73,6 +73,7 @@ export class RunCreation {
     parentExecutionId?: string,
     startedBy?: string,
   ): Run {
+    const parentRunId = caller?.id;
     const w = this.workflow(workflowId);
     // Preserve existing dispatch-time failures for invalid nested pins; cleanup
     // dependencies are rejected before startup so deleted history is not replayed.
@@ -106,33 +107,32 @@ export class RunCreation {
       );
     if (!parentRunId)
       assertContract(definition.inputSchema, input, 'Workflow input');
+    let parent: Run | undefined;
     let depth = 0,
-      parent = parentRunId;
-    while (parent) {
+      ancestor = parentRunId;
+    while (ancestor) {
       if (++depth > 10)
         throw new InterlockError('Nested workflow depth exceeded 10');
-      parent = this.run(parent).parentRunId;
+      const current = this.run(ancestor);
+      parent ??= current;
+      ancestor = current.parentRunId;
     }
-    comparison ??= parentRunId ? this.run(parentRunId).comparison : undefined;
+    comparison ??= parent?.comparison;
     const capturedPrompts = comparison
       ? this.testbench.promptsFor(comparison)
       : undefined;
-    const inherit =
-      continuedFrom ??
-      (sameWorkflowChild && parentRunId ? this.run(parentRunId) : undefined);
+    const inherit = continuedFrom ?? (sameWorkflowChild ? parent : undefined);
     const time = now();
-    triggerChain ??=
-      continuedFrom?.triggerChain ??
-      (parentRunId ? this.run(parentRunId).triggerChain : undefined);
+    triggerChain ??= continuedFrom?.triggerChain ?? parent?.triggerChain;
     const versionPolicy =
       continuedFrom?.versionPolicy ??
-      (batchNodeId && parentRunId
-        ? this.run(parentRunId).versionPolicy
+      (batchNodeId && parent
+        ? parent.versionPolicy
         : startOptions?.versionPolicy);
-    const tags =
-      continuedFrom?.tags ??
-      startOptions?.tags ??
-      (parentRunId ? this.run(parentRunId).tags : undefined);
+    const tags = continuedFrom?.tags ?? startOptions?.tags ?? parent?.tags;
+    const routine = caller
+      ? caller.mode === 'wait' && parent?.routine
+      : continuedFrom?.routine || startOptions?.routine;
     const run: Run = {
       ...(tags !== undefined ? { tags: structuredClone(tags) } : {}),
       ...(triggerChain ? { triggerChain: [...triggerChain] } : {}),
@@ -140,9 +140,7 @@ export class RunCreation {
         ? { startRequestId: startOptions.requestId }
         : {}),
       ...(startedBy ? { startedBy } : {}),
-      ...(continuedFrom?.routine || startOptions?.routine
-        ? { routine: true }
-        : {}),
+      ...(routine ? { routine: true } : {}),
       ...(startOptions?.externalTask
         ? { externalTask: startOptions.externalTask }
         : {}),
@@ -161,6 +159,7 @@ export class RunCreation {
       version,
       ...(versionPolicy ? { versionPolicy } : {}),
       parentRunId,
+      ...(caller?.mode === 'detached' ? { parentMode: 'detached' } : {}),
       batchNodeId,
       ...(parallelBranch ? { parallelBranch, parentExecutionId } : {}),
       status: 'running',

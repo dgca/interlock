@@ -120,6 +120,7 @@ it('runs a tool call as a linked child run without charging route steps', async 
   const agent = parent.executions.at(-1)!;
   expect(agent.childRunIds).toEqual([result.runId]);
   expect(parent.executions).toHaveLength(2);
+  expect(e.run(result.runId)).not.toHaveProperty('routine');
   expect(e.run(result.runId)).toMatchObject({
     parentRunId: runId,
     parentExecutionId: agent.id,
@@ -147,6 +148,29 @@ it('runs a tool call as a linked child run without charging route steps', async 
   expect(e.store.countReportRuns({ workflowId }, []).runs).toBe(1);
   const [tree] = e.history.preview({ workflowId }).items;
   expect(tree).toMatchObject({ rootRunId: runId, runCount: 1 });
+});
+
+it('marks tool calls as routine and reports their steps under the caller', async () => {
+  const { e, runId, workId, token } = claimed();
+  e.store.put('runs', { ...e.run(runId), routine: true });
+  const result = await e.callTool({
+    workId,
+    token,
+    name: 'run_checks',
+    arguments: { target: 'all' },
+  });
+  expect(e.run(result.runId)).toMatchObject({
+    parentRunId: runId,
+    routine: true,
+  });
+  e.submit(workId, token, {});
+  expect(e.store.countReportRuns({}, [])).toMatchObject({
+    runs: 0,
+    hiddenRoutineCount: 1,
+  });
+  const report = e.report({ includeRoutine: true });
+  expect(report.usage.byRun.map((run) => run.runId)).toEqual([runId]);
+  expect(report.nodes.map((node) => node.nodeId)).toContain('checks');
 });
 
 it('authorises calls by the current claim and enforces per-edge limits', async () => {
