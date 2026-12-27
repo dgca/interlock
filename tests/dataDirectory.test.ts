@@ -119,6 +119,7 @@ it.each([
       token,
       keysDir,
       spool,
+      runs,
       workspaces,
       trialRoot,
       logRoot,
@@ -129,6 +130,7 @@ it.each([
     expect(keysDir).toEqual({ path: keyPath, source });
     expect(token).toEqual({ path: join(keyPath, 'api-token'), source });
     expect(spool.path).toBe(join(home, '.interlock/interlock.db.scripts'));
+    expect(runs.path).toBe(join(home, '.interlock/runs'));
     expect(workspaces.path).toBe(join(home, '.interlock/workspaces'));
     expect(trialRoot).toBe(join(home, '.interlock/evaluation-trials'));
     expect(logRoot).toBe(join(home, '.interlock/logs'));
@@ -147,6 +149,7 @@ it.each([
     expect(development.database).toEqual(checkout);
     expect(development.token.path).toBe(join(root, 'custom/api-token'));
     expect(development.spool.path).toBe(`${checkout.path}.scripts`);
+    expect(development.runs.path).toBe(join(root, 'checkout/.interlock/runs'));
     expect(development.workspaces.path).toBe(
       join(root, 'checkout/.interlock/workspaces'),
     );
@@ -447,6 +450,7 @@ it('authenticates CLI and checkout stdio clients and reports the running engine 
         path: join(dataDir, 'script-spool'),
         source: 'INTERLOCK_DATA_DIR',
       },
+      runs: { path: join(dataDir, 'runs'), source: 'INTERLOCK_DATA_DIR' },
       workspaces: {
         path: join(dataDir, 'workspaces'),
         source: 'INTERLOCK_DATA_DIR',

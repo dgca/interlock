@@ -274,7 +274,7 @@ export function createMcpServer(
   );
   tool(
     'manage_executors',
-    'Manage Agent harnesses. Double-quote shell variable arguments. list checks integrations. Paired detection.client.runFolders:1 indicates support only. Device operators configure sharedRunFolders locally. models needs profileId. save_settings and save need expectedRevision (0 for new profiles). Omit operator-fixed allowedRoots. Null profile concurrency is unlimited. Pending tickets count. New profiles start disabled. executor:null opts out. inspect reads attempts and requests. transcript pages by sequence (50 default, max 100 or 256 KiB), expires after 14 days. message requires active executionId and unique requestId. Check receipt with both IDs. Never auto-resend unknown deliveries. respond needs exact IDs from workflow_requests. retry_model replaces needs_model. stop interrupts. Before reconcile with confirmStopped:true verify jobs, stops and human requests settled. Only interrupted or ended needs_human attempts qualify. Deadline retries await reconciliation. Spent tickets cannot reclaim.',
+    'Manage Agent harnesses. Double-quote shell variable arguments. list checks integrations. Paired detection.client.runFolders:1 indicates support only. Device operators configure sharedRunFolders locally. models needs profileId. save_settings and save need expectedRevision (0 for new profiles). Operator-configured shared roots are read-only. Omit allowedRoots when fixed. Null profile concurrency is unlimited. Pending tickets count. New profiles start disabled. executor:null opts out. inspect reads attempts and requests. transcript pages by sequence (50 default, max 100 or 256 KiB), expires after 14 days. message requires active executionId and unique requestId. Check receipt with both IDs. Never auto-resend unknown deliveries. respond needs exact IDs from workflow_requests. retry_model replaces needs_model. stop interrupts. Before reconcile with confirmStopped:true verify jobs, stops and human requests settled. Only interrupted or ended needs_human attempts qualify. Deadline retries await reconciliation. Spent tickets cannot reclaim.',
     { request: executorOperationSchema },
     ({ request }) =>
       client.executors.manage(
@@ -635,7 +635,7 @@ export function createMcpServer(
   );
   tool(
     'list_work',
-    'Discover available Agent assignments. runId includes all of its descendants, including detached work after the parent completes; omit it to list all work. Summary fields return identity, ancestry, context, counts and lease policy without payloads; fields:"full" returns the captured assignment. claim_work also returns it. Version moves keep existing work unchanged. availableUntil is the unclaimed deadline, and executor and managedExecution show automatic dispatch. An empty list is not completion: inspect get_run_briefing blockers and lifecycles and wait. Timers advance independently.',
+    'Find available Agent work globally or under runId, including detached descendants after completion. Summaries omit payloads. full and claim_work return the captured assignment, unchanged by version moves. availableUntil is the unclaimed deadline. executor and managedExecution show automatic dispatch. Empty can mean blocked. Check get_run_briefing and wait. Timers advance independently.',
     {
       runId: z.string().optional(),
       fields: z
@@ -708,7 +708,7 @@ export function createMcpServer(
   );
   tool(
     'submit_result',
-    "Submit JSON within a 16 MiB request envelope that satisfies the captured output contract and resultRules; preflight_result checks the same without submitting. A rejection's resultCheck gives claimUsable, nextAction and diagnostics; correct the output under the same active claim. Stop subprocesses and resource use first. Acceptance releases reservations, while rejection keeps them. An identical retry recovers the acceptance; changed output or invalid ownership rejects. The summary response gives workId and workRunId, the continuation runId and runStatus, projections, cursor, and next work and action. Use the continuation runId and cursor with wait_for_run_change. Inspect the briefing for blocked or queued runs; no available work is not completion. detail:full inspects the immediate assignment run. get_run_result reads the transformed output; usage reporting is separate.",
+    'Submit JSON matching the captured contract and resultRules (16 MiB envelope). preflight_result checks without submitting. Stop subprocesses and resource use first. Acceptance releases reservations. Rejection retains them. Check resultCheck.claimUsable, nextAction and diagnostics before correcting. Retry identical output with the same token to recover acceptance. Changed output or invalid ownership rejects. Summary identifies workId, workRunId and continuation runId. Use runId and cursor with wait_for_run_change. Check briefing for blockers even if no work is available. get_run_result reads transformed output. Report usage separately.',
     {
       detail: mcpMutationDetailSchema,
       limit: continuationLimitSchema,
@@ -735,7 +735,7 @@ export function createMcpServer(
   registerAssignmentTools(tool, client);
   tool(
     'fail_work',
-    'Report a failed assignment attempt. Use manage_work_hold for recoverable blockers. Consumes failureCount against maxAttempts budget. Executors must stop using resources and stop subprocesses before reporting failure. If retry attempts remain, work becomes available with a fresh timeout interval; otherwise exhausted attempts fail the run. Defaults to detail:"summary" with workId, workRunId, continuation runId, bounded nextWork and nextCall; detail:"full" returns the work-owning run inspection.',
+    'Report failure after stopping subprocesses and resource use. Use manage_work_hold for recoverable blockers. Increments failureCount. Remaining attempts reopen work with a fresh timeout, otherwise the run fails. Summary gives the assignment workRunId and continuation runId. full inspects the assignment run.',
     {
       detail: mcpMutationDetailSchema,
       limit: continuationLimitSchema,

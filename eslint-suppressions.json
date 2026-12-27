@@ -942,25 +942,25 @@
   },
   "tests/agentHandoff.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 6
+      "count": 4
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 5
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 11
-    },
-    "@typescript-eslint/no-unsafe-call": {
       "count": 9
     },
+    "@typescript-eslint/no-unsafe-call": {
+      "count": 3
+    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 74
+      "count": 66
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 8
+      "count": 2
     },
     "@typescript-eslint/require-await": {
-      "count": 31
+      "count": 25
     }
   },
   "tests/authoringLayout.test.ts": {
@@ -2452,16 +2452,16 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 5
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 12
+      "count": 11
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3

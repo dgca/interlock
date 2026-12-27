@@ -239,11 +239,22 @@ it.each(['http', 'stdio'])(
       expect(
         JSON.stringify(await call('get_run', { id: started.runId })),
       ).not.toContain(claimed.token);
-      await call('submit_result', {
+      const submission = {
         workId: claimed.id,
         token: claimed.token,
         output: null,
+      };
+      const summary = await call('submit_result', submission);
+      expect(summary).not.toHaveProperty('runFolder');
+      const submissionReplay = await call('submit_result', {
+        ...submission,
+        detail: 'full',
       });
+      expect(submissionReplay).toMatchObject({
+        run: { id: started.runId, status: 'completed' },
+        runFolder: details.runFolder,
+      });
+      expect(JSON.stringify(submissionReplay)).not.toContain(claimed.token);
       const preview = await call<Preview>('manage_run_history', {
         request: { action: 'preview', workflowId: workflow.id },
       });

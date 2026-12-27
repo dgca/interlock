@@ -2,6 +2,7 @@ import { RunDetails } from './RunDetails';
 import {
   Tabs,
   PageTabList,
+  VisuallyHidden,
   CopyButton,
   Menu,
   Button,
@@ -655,7 +656,7 @@ export function RunInspector({
         subtitle={
           <div className={styles.metadata}>
             <StatusBadge status={runDisplayStatus(run)} />
-            <span>{summaryContext}</span>
+            <span aria-hidden="true">{summaryContext}</span>
           </div>
         }
         actions={narrow ? undefined : headerActions}
@@ -697,6 +698,7 @@ export function RunInspector({
               : summaryTitle}
           </strong>
         )}
+        <VisuallyHidden>{summaryContext}</VisuallyHidden>
         {run.chain && data.chain && (
           <span>
             Chain run {run.chain.index} · {data.chain.maxRuns} run limit

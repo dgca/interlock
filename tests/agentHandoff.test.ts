@@ -11,11 +11,15 @@ import { Engine } from '@interlock/runtime';
 import { Store } from '@interlock/storage';
 import { batchDefinition } from './fixtures/batch';
 import { blankDefinition, nodeSchema } from '@interlock/core';
-import { workflowCall } from './fixtures/detached';
+import { independentSuccessorWork, workflowCall } from './fixtures/detached';
 import { parallelDefinition } from './fixtures/parallel';
 import { AgentHandoff } from '../packages/ui/src/features/runs/AgentHandoff';
 import { RunInspector } from '../packages/ui/src/features/runs/RunInspector';
-const graph = vi.hoisted(() => ({ props: undefined as any }));
+import type { RunGraph } from '../packages/ui/src/features/runs/RunGraph';
+type GraphProps = Parameters<typeof RunGraph>[0];
+const graph = vi.hoisted(() => ({
+  props: undefined as GraphProps | undefined,
+}));
 const rpc = vi.hoisted(() => ({
   get: vi.fn(),
   work: vi.fn(),
@@ -38,7 +42,7 @@ vi.mock('../packages/ui/src/lib/api', async () => {
   };
 });
 vi.mock('../packages/ui/src/features/runs/RunGraph', () => ({
-  RunGraph: (props: any) => {
+  RunGraph: (props: GraphProps) => {
     graph.props = props;
     return null;
   },
@@ -85,6 +89,7 @@ beforeEach(() => {
   writeText.mockReset().mockResolvedValue(undefined);
   onConnect.mockReset();
   onOpen.mockReset();
+  graph.props = undefined;
   rpc.preview.mockReset().mockResolvedValue({ total: 1 });
   rpc.cancel.mockReset();
   detail = {
@@ -132,9 +137,9 @@ async function render(id = 'root-run') {
     ),
   );
 }
-async function click(name: string) {
+async function click(name: string, scope: ParentNode = container) {
   await act(async () =>
-    Array.from(container.querySelectorAll('button'))
+    Array.from(scope.querySelectorAll('button'))
       .find((b) => b.textContent === name)!
       .click(),
   );
@@ -163,7 +168,6 @@ it('keeps missing-definition history selectable and omits graph and retry', asyn
       at: new Date().toISOString(),
     },
   ];
-  graph.props = undefined;
   rpc.work.mockResolvedValue([]);
   await render();
   expect(graph.props).toBeUndefined();
@@ -246,7 +250,9 @@ it('keeps a chosen Batch item selected across live updates without substituting 
     detail = engine.inspect(run.id);
     rpc.work.mockResolvedValue(engine.available(run.id));
     await render(run.id);
-    await act(async () => graph.props.onSelect('work'));
+    await click('Graph');
+    act(() => graph.props!.onSelect('batch'));
+    act(() => graph.props!.onSelect('work'));
     expect(container.textContent).not.toContain('Copy assignment JSON');
     await click('Copy instructions for agent');
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining(run.id));
@@ -277,7 +283,7 @@ it('keeps a chosen Batch item selected across live updates without substituting 
     engine.submit(work.id, claim.token!, 'second result');
     detail = engine.inspect(run.id);
     await act(async () => refreshQueries(client));
-    expect(graph.props.selected).toBe('work');
+    expect(graph.props!.selected).toBe('work');
     expect(
       container.querySelector('[data-json-label="Input"]')?.textContent,
     ).toBe('"first"');
@@ -314,8 +320,9 @@ it('shows active detached work after parent completion without a parent handoff 
     );
     expect(container.textContent).not.toContain('Waiting for an agent');
     expect(container.textContent).toContain('Started independently');
-    expect(graph.props.progress.agent.state).toBe('completed');
-    await act(async () => graph.props.onSelect('agent'));
+    await click('Graph');
+    expect(graph.props!.progress.agent.state).toBe('completed');
+    act(() => graph.props!.onSelect('agent'));
     expect(container.textContent).toContain('Started run');
     expect(
       container.querySelector('[data-json-label="Output"]')?.textContent,
@@ -512,10 +519,15 @@ it('inspects a Parallel path and its attempts within the selected visit', async 
     expect(container.textContent).not.toContain('Child runs');
     const visits = Array.from(
       container.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'),
-    ).filter((button) => button.textContent?.includes('ReviewsParallel'));
+    ).filter(
+      (button) =>
+        button.querySelector('strong')?.textContent === 'Reviews' &&
+        button.querySelector('small')?.textContent?.includes('Parallel'),
+    );
     expect(visits).toHaveLength(2);
     await act(async () => visits[0].click());
-    await act(async () => graph.props.onSelect('r0'));
+    await click('Graph');
+    act(() => graph.props!.onSelect('r0'));
     expect(
       container.querySelector('aside [data-json-label="Output"]')?.textContent,
     ).toBe('"first result"');
@@ -523,8 +535,11 @@ it('inspects a Parallel path and its attempts within the selected visit', async 
     expect(visits[1].getAttribute('aria-expanded')).toBe('false');
     expect(onOpen).not.toHaveBeenCalled();
 
+    await click('Activity');
     await act(async () => visits[1].click());
-    const path = container.querySelector('section[aria-label="spec"]')!;
+    const path = document
+      .getElementById(visits[1].getAttribute('aria-controls')!)!
+      .querySelector('section[aria-label="spec"]')!;
     const attempts = path.querySelectorAll<HTMLButtonElement>('button');
     expect(attempts).toHaveLength(2);
     expect(attempts[0].textContent).toContain('failed');
@@ -554,35 +569,7 @@ it('inspects a Parallel path and its attempts within the selected visit', async 
 });
 
 function chainWithIndependentSuccessorWork(engine: Engine) {
-  const publish = (d = blankDefinition()) => {
-    const w = engine.create('Continuation scope', '', d);
-    engine.publish(w.id);
-    return w.id;
-  };
-  const finish = (id: string) => {
-    const work = engine.available(id).find((w) => w.runId === id)!;
-    const claimed = engine.claim(work.id, {
-      workerId: 'regression',
-      freshContext: false,
-      tools: [],
-      skills: [],
-    });
-    engine.submit(claimed.id, claimed.token!, null);
-  };
-  const leaf = publish();
-  const d = workflowCall(leaf, 'detached', true);
-  d.nodes[d.nodes.length - 1] = nodeSchema.parse({
-    ...d.nodes.at(-1)!,
-    continueAsNew: { maxRuns: 2 },
-  });
-  const first = engine.start(publish(d), null).run;
-  finish(engine.store.runs().find((r) => r.parentRunId === first.id)!.id);
-  finish(first.id);
-  engine.pump();
-  const successor = engine.run(first.id).chain!.nextRunId!;
-  finish(successor);
-  engine.pump();
-  const child = engine.store.runs().find((r) => r.parentRunId === successor)!;
+  const { first, successor, child, finish } = independentSuccessorWork(engine);
   expect(engine.run(first.id).status).toBe('completed');
   expect(engine.run(successor).status).toBe('failed');
   expect(
@@ -602,10 +589,20 @@ function chainWithIndependentSuccessorWork(engine: Engine) {
   return { first: first.id, successor, child: child.id, finish };
 }
 
-const cancellationActions = () =>
-  [...container.querySelectorAll('button')]
+function cancellationActions() {
+  const actions = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Run actions"]',
+  )!;
+  if (actions.getAttribute('aria-expanded') !== 'true')
+    act(() => actions.click());
+  const items = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ];
+  expect(items.some((item) => item.textContent === 'Run version')).toBe(true);
+  return items
     .map((button) => button.textContent)
     .filter((label) => label?.startsWith('Cancel run'));
+}
 
 it('offers one cancellation preview for an active run', async () => {
   await render();
@@ -624,7 +621,7 @@ it('opens tree cancellation from a completed predecessor whose terminal successo
       includeDetached: true,
       limit: 1,
     });
-    await click('Cancel run…');
+    await click('Cancel run…', document.querySelector('[role="menu"]')!);
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog.textContent).toContain('No active runs in this selection.');
     await act(async () =>
@@ -885,13 +882,14 @@ it('keeps request errors and accepted versus forwarded results scoped while chan
     },
   ];
   await render();
-  await act(async () => graph.props.onSelect('fetch'));
+  await click('Graph');
+  act(() => graph.props!.onSelect('fetch'));
   const sidebar = container.querySelector('aside')!;
   expect(sidebar.textContent).toContain('Service unavailable');
   expect(
     sidebar.querySelector('[data-json-label="HTTP request"]')?.textContent,
   ).toContain('example.test');
-  await act(async () => graph.props.onSelect('script'));
+  act(() => graph.props!.onSelect('script'));
   expect(sidebar.textContent).not.toContain('Service unavailable');
   expect(sidebar.querySelector('[data-json-label="HTTP request"]')).toBeNull();
   expect(
@@ -946,7 +944,8 @@ it('retains falsy polling output and copies the exact external-input target from
     startedAt: new Date().toISOString(),
   });
   await act(async () => refreshQueries(client));
-  await act(async () => graph.props.onSelect('input'));
+  await click('Graph');
+  act(() => graph.props!.onSelect('input'));
   await click('Copy submission target');
   expect(JSON.parse(writeText.mock.calls[0][0])).toEqual({
     runId: 'root-run',
