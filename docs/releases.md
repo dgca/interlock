@@ -75,6 +75,8 @@ Test catalog discovery, explicit imports, existing/customized copies, another-co
 
 The macOS desktop application (`packages/desktop`) packages the engine and UI into `Interlock.app` using Electron and electron-builder.
 
+For a signed daily build from merged changes, see [Use a local Mac build](development.md#use-a-local-mac-build). The commands below produce packaging artifacts without switching the installed app.
+
 ### Build and package locally
 
 From the repository root, build the workspace dependencies (`pnpm build`), then run:
@@ -89,7 +91,7 @@ pnpm --filter @interlock/desktop dist:mac
 
 For both architectures, run `pnpm --filter @interlock/desktop build` after the root build. Then run `pnpm --filter @interlock/desktop exec electron-builder --mac --dir --arm64 --x64 -c electron-builder.mjs --publish never` and `node packages/desktop/scripts/check-helpers.mjs`. Each app must contain an executable, signed `Contents/Resources/bin/interlock-link` with both arm64 and x86_64 slices. The release job checks both apps before upload.
 
-Local helper builds use ad-hoc signatures. Administrator operations require a signed release app. The desktop build pins the signing team from `APPLE_TEAM_ID`. Before upload, the release job checks the app and helper identifiers and verifies both signatures against that team. Use a disposable Mac for authorization checks.
+The desktop compile step signs the helper ad hoc. Administrator operations require the app and helper to be signed with the pinned Developer ID team, as they are in a release or a signed local daily build. The desktop build pins the signing team from `APPLE_TEAM_ID`. Before upload, the release job checks the app and helper identifiers and verifies both signatures against that team. Use a disposable Mac for authorization checks.
 
 ### Code signing and notarization
 

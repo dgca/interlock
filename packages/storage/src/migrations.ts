@@ -405,7 +405,7 @@ export const migrations: readonly Migration[] = [
 type Migration = { version: number; up: (db: DatabaseSync) => void };
 export type MigrationResult = { from: number; to: number; backup?: string };
 
-function version(db: DatabaseSync, latest: number): number {
+export function schemaVersion(db: DatabaseSync, latest: number): number {
   const tables = db
     .prepare(
       "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
@@ -484,7 +484,7 @@ export function migrate(
       db.prepare('PRAGMA data_version').get()!.data_version;
     const before = dataVersion();
     const latest = plan.at(-1)!.version;
-    const current = version(db, latest);
+    const current = schemaVersion(db, latest);
     if (current === latest) return { from: current, to: latest };
     if (current > 0 && path !== ':memory:')
       snapshot = backup(db, path, current, latest);

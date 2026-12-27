@@ -25,6 +25,26 @@ pnpm build
 pnpm start
 ```
 
+## Use a local Mac build
+
+Use this on an Apple Silicon development Mac with Xcode command line tools, write access to `/Applications`, an official `/Applications/Interlock.app` at version 0.3.8 or newer, and its team's Developer ID Application identity in the login keychain. Install dependencies with `pnpm install --frozen-lockfile`. Use your normal account and the default desktop engine port (4310). The script supports the default library and a folder selected in Settings. Remove environment overrides for the database, data directory, config and key file first.
+
+```sh
+pnpm desktop:local status
+pnpm desktop:local build
+pnpm desktop:local activate
+```
+
+**First switch.** Keep the official app open while building. Once the build finishes, save edits, let work finish and quit Interlock normally before activating. Never choose **Quit Anyway** to make an update proceed. If you have already quit, `pnpm desktop:local update` combines build and activation.
+
+**Subsequent updates.** Run `pnpm desktop:local update`. A disposable Git worktree builds the fetched `origin/main` commit regardless of your current branch. Local versions end in `-local.g<commit>`. The build signs the app and CLI helper, skips notarization and distribution, and disables release updates in this app. Only build trusted code. To test a specific reviewed commit, use `pnpm desktop:local build --ref <commit>` followed by `activate`. Build requires a revision with local update support.
+
+Activation checks the signed app's own CLI and storage schema on a temporary database. It requests a guarded quit from a running local build. If blocked, finish active runs, save edits and close dialogs, then retry `pnpm desktop:local activate` without rebuilding. Stop a separately running engine yourself. The command creates and checks a library backup, exchanges bundles at the same path and checks the listener and database lock against the new app process. An existing app CLI link follows the switch. Separate npm installs and shell PATH precedence stay unchanged.
+
+**Recovery.** Run `pnpm desktop:local rollback` to switch to the preceding app or `pnpm desktop:local stable` to return to the last saved official release and resume its normal updates. Both keep current data. Check the change history for workflow or settings format changes before switching back. Equal database schema versions alone cannot guarantee older software understands new records. A schema downgrade is refused. Only pass `--allow-migration` to `update` or `activate` after reviewing a requested upgrade and accepting that older apps may no longer open the library. Update the tooling checkout first if it predates the target schema.
+
+If health verification fails, inspect the app and run `status` before attempting rollback. The new app may already have started work. The script never forces it to quit or restores a backup automatically. Keep `~/Library/Application Support/Interlock Local` private. Each `switch-*` folder can contain the previous app and a sensitive `library/` snapshot with keys, token, spool, config and saved desktop preferences. Worktrees and external files stay in place. See [backup recovery](upgrading.md) before manual restoration. Retention is manual. Keep the paths shown by `status` and any backups you need when removing older `build-*` and `switch-*` folders.
+
 ## Check a change
 
 ```sh
