@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, constants } from 'node:fs';
+import { copyFileSync, constants, existsSync } from 'node:fs';
 
 import { createClient } from '@interlock/client';
 import { isDatabaseLocked } from '@interlock/server/start';
@@ -87,8 +87,11 @@ export async function launch(
     ): Promise<{ canceled: boolean; filePaths: string[] }>;
     showErrorBox(title: string, content: string): void;
   },
-  options: Omit<DesktopLifecycleOptions, 'workdir'>,
+  options: Omit<DesktopLifecycleOptions, 'workdir'> & {
+    expectedDatabase?: string;
+  },
 ) {
+  const { expectedDatabase, ...engineOptions } = options;
   let replacement: DesktopSettings | undefined;
   let damaged = false;
   let path = desktopSettingsPath();
@@ -106,6 +109,21 @@ export async function launch(
       const paths = savedPaths(settings);
       path = location(paths);
       const pending = readTransfer();
+      // A local switch backs up one library before launching. Login shell
+      // overrides or edited settings must not redirect that guarded launch.
+      if (
+        expectedDatabase !== undefined &&
+        (paths.database.path !== expectedDatabase ||
+          !existsSync(expectedDatabase) ||
+          pending ||
+          override() ||
+          process.env.INTERLOCK_SECRET_KEY_FILE !== undefined ||
+          process.env.INTERLOCK_CONFIG !== undefined ||
+          options.port !== 4310)
+      )
+        throw new Error(
+          'Local update stopped. The selected library or engine settings changed.',
+        );
       if (
         pending &&
         settings.committedSwitch !== pending.id &&
@@ -127,7 +145,7 @@ export async function launch(
             ' before retrying.',
         );
       lifecycle = new DesktopEngineLifecycle({
-        ...options,
+        ...engineOptions,
         paths,
         workdir: damaged
           ? process.env.INTERLOCK_WORKDIR || process.env.HOME || '/'
@@ -151,6 +169,7 @@ export async function launch(
       return { lifecycle, state };
     } catch (error) {
       await lifecycle?.stop();
+      if (expectedDatabase !== undefined) throw error;
       replacement = undefined;
       const canChoose = !(error instanceof PortConflict) && !override();
       const buttons = canChoose

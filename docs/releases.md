@@ -75,6 +75,8 @@ Test catalog discovery, explicit imports, existing/customized copies, another-co
 
 The macOS desktop application (`packages/desktop`) packages the engine and UI into `Interlock.app` using Electron and electron-builder.
 
+For a signed daily build from merged changes, see [Use a local Mac build](development.md#use-a-local-mac-build). The commands below produce packaging artifacts without switching the installed app.
+
 ### Build and package locally
 
 From the repository root, build the workspace dependencies (`pnpm build`), then run:

@@ -6,7 +6,7 @@ const version = rootPackage.version;
 export default {
   appId: 'com.typeof.interlock',
   productName: 'Interlock',
-  buildVersion: version,
+  buildVersion: version.replace(/-local\.g[0-9a-f]{12}$/u, ''),
   extraMetadata: {
     version,
   },

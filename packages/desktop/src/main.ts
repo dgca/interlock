@@ -16,6 +16,8 @@ import { VERSION } from '@interlock/core/version';
 import { hydrateProcessEnv, probeLoginPath } from './shellEnv.js';
 import { readDesktopSettings, writeDesktopSettings } from './settings.js';
 import { launch } from './launch.js';
+import { claimInstance, isLocalQuit, quitForLocalUpdate } from './localQuit.js';
+import { readTransfer } from './libraryTransfer.js';
 import { LocationChange } from './locationChange.js';
 import { bindSettings } from './settingsBridge.js';
 import { type DesktopEngineLifecycle } from './lifecycle.js';
@@ -48,7 +50,8 @@ import {
 
 declare const INTERLOCK_SIGNING_TEAM: string;
 
-const gotTheLock = app.requestSingleInstanceLock();
+const localBuild = app.isPackaged && /-local\.g[0-9a-f]{12}$/.test(VERSION);
+const gotTheLock = claimInstance(app, localBuild, process.argv);
 if (!gotTheLock) {
   app.quit();
 }
@@ -98,6 +101,16 @@ function explainBlockedRestart(win?: BrowserWindow) {
   });
 }
 
+async function checkForUpdates() {
+  if (!localBuild) return updater.checkForUpdates();
+  dialog.showMessageBoxSync({
+    type: 'info',
+    message: 'Interlock is running a local build',
+    detail:
+      'Run pnpm desktop:local update in the Interlock repository to update this build.',
+  });
+}
+
 function updateMenus(updaterStatus = updater.getStatus()): void {
   const menuContext: MenuContextOptions = {
     mode: lifecycle.getMode() === 'owned' ? 'owned' : 'attached',
@@ -124,7 +137,7 @@ function updateMenus(updaterStatus = updater.getStatus()): void {
       if (!change?.busy) handleInstallCli();
     },
     onCheckUpdates: () => {
-      if (!change?.busy) void updater.checkForUpdates();
+      if (!change?.busy) void checkForUpdates();
     },
     onApplyUpdate: () => {
       if (updater.hasUnsavedEdits) explainBlockedRestart(mainWindow);
@@ -217,7 +230,28 @@ function handleInstallCli() {
   if (mainWindow) commandLine?.show(mainWindow);
 }
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv, _cwd, data) => {
+  if (isLocalQuit(localBuild, argv, data)) {
+    if (!mainWindow || !change) return;
+    void quitForLocalUpdate(
+      lifecycle,
+      change,
+      () => BrowserWindow.getAllWindows(),
+      () =>
+        isQuitting ||
+        pickingWorkdir ||
+        !!commandLine?.open ||
+        updater.hasUnsavedEdits ||
+        !!readTransfer(),
+      () => {
+        isQuitting = true;
+        notificationTracker.stop();
+        unsubscribeEngine?.();
+        app.quit();
+      },
+    ).catch((error) => console.error('Local update blocked:', error));
+    return;
+  }
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
@@ -268,6 +302,7 @@ app.on('before-quit', (event) => {
 });
 
 const startup = app.whenReady().then(async () => {
+  if (!gotTheLock) return;
   const initialEnv = { ...process.env };
   let loginPath: string | undefined;
   hydrateProcessEnv({
@@ -311,8 +346,15 @@ const startup = app.whenReady().then(async () => {
     BrowserWindow,
     (title, body) => dialog.showErrorBox(title, body),
   );
+  const libraryFlag = '--interlock-local-library=';
+  const expectedDatabase = localBuild
+    ? process.argv
+        .find((arg) => arg.startsWith(libraryFlag))
+        ?.slice(libraryFlag.length)
+    : undefined;
   const started = await launch(dialog, {
     port,
+    expectedDatabase,
     guardWorkdir: async () =>
       !commandLine?.open &&
       !change?.busy &&
@@ -352,8 +394,9 @@ const startup = app.whenReady().then(async () => {
 
   let autoUpdater: UpdaterLike | undefined;
   try {
-    autoUpdater = (await import('electron-updater'))
-      .autoUpdater as unknown as UpdaterLike;
+    if (!localBuild)
+      autoUpdater = (await import('electron-updater'))
+        .autoUpdater as unknown as UpdaterLike;
   } catch {
     // The desktop shell also works without a packaged updater.
   }
@@ -429,7 +472,7 @@ const startup = app.whenReady().then(async () => {
       app.quit();
     },
     workdir: () => handleChangeWorkdir(true),
-    updates: () => updater.checkForUpdates(),
+    updates: checkForUpdates,
     cli: handleInstallCli,
     cliStatus: () => cli.status(),
     cliOpen: () => !!commandLine?.open,
