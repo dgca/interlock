@@ -147,17 +147,23 @@ it('copies the registered host path and keeps manual work and retention edits sc
     );
     expect(app.engine.folders.settings().days).toBe(null);
     const runId = new URL(app.routes.terminal).pathname.split('/').at(-1)!;
-    const store = app.engine.store;
-    const folder = store.get<{ id: string }>('runFolders', runId)!;
-    store.put('runFolders', { ...folder, state: 'removing' });
-    store.put('removingRunFolders', { id: runId });
+    app.seedPendingCleanup();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
     const recover = card.getByRole('button', { name: 'Keep remaining files' });
     await recover.waitFor();
     expect(await card.innerText()).toContain(runId);
     expect(await page.evaluate(() => document.body.scrollWidth)).toBe(390);
-    await recover.press('Enter');
+    const label = card.getByText('Run ' + runId, { exact: true });
+    expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await select.focus();
+    await page.keyboard.press('Tab');
+    expect(await recover.evaluate((el) => document.activeElement === el)).toBe(
+      true,
+    );
+    await page.keyboard.press('Enter');
     await recover.waitFor({ state: 'hidden' });
     expect(app.engine.folders.settings().pending).toBeNull();
     expect(app.engine.inspect(runId).runFolder).toEqual({

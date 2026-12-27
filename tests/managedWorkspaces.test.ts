@@ -434,6 +434,63 @@ it('keeps a worktree with uncommitted changes on completion and on cancel', asyn
   }
 });
 
+it('removes an eligible run folder without changing the result, history or retained Git worktree', async () => {
+  const f = setup();
+  const engine = f.open();
+  const helper = join(f.root, 'interlock-run-fs');
+  execFileSync('cc', ['-O2', 'packages/runtime/native/run-fs.c', '-o', helper]);
+  vi.spyOn(engine.folders, 'executable').mockReturnValue(helper);
+  const workflow = publish(engine, {
+    workspace: { repository: f.repository },
+    nodes: [
+      { id: 'entry', kind: 'entry', label: 'In' },
+      agent('work'),
+      { id: 'exit', kind: 'exit', label: 'Out' },
+    ],
+    edges: [
+      { id: 'a', source: 'entry', target: 'work' },
+      { id: 'b', source: 'work', target: 'exit' },
+    ],
+  });
+  const { run } = engine.start(workflow, {});
+  const work = await until(engine, () => engine.available(run.id)[0]);
+  const claim = engine.claim(work.id, worker);
+  const checkout = work.resolvedCwd!;
+  const file = join(checkout, 'uncommitted.txt');
+  writeFileSync(file, 'keep this change');
+  engine.submit(work.id, claim.token!, { report: 'complete' });
+  await until(
+    engine,
+    () => engine.workspaces.get(run.id)?.state === 'retained',
+  );
+  const before = engine.inspect(run.id);
+  if (before.runFolder?.state !== 'available') throw Error('Expected a folder');
+  const path = before.runFolder.path;
+  writeFileSync(join(path, 'scratch'), 'temporary');
+  expect(before.run.output).toEqual({ report: 'complete' });
+  engine.folders.configure({
+    expectedRevision: 0,
+    days: 1,
+    acknowledgeDeletion: true,
+  });
+  vi.spyOn(engine, 'nowMs').mockReturnValue(Date.now() + 2 * 86400000);
+  engine.pump();
+  const after = engine.inspect(run.id);
+  expect(after.runFolder).toEqual({ state: 'removed' });
+  expect(existsSync(path)).toBe(false);
+  expect(after.run).toEqual(before.run);
+  expect(after.workspace).toEqual(before.workspace);
+  expect(f.worktrees()).toContain(checkout);
+  expect(readFileSync(file, 'utf8')).toBe('keep this change');
+  const item = engine.history.preview({ rootRunIds: [run.id] }).items[0];
+  engine.history.delete({
+    roots: [{ runId: run.id, confirmation: item.confirmation! }],
+    acknowledgeHistoryLoss: true,
+  });
+  expect(engine.store.get('runFolders', run.id)).toBeUndefined();
+  expect(readFileSync(file, 'utf8')).toBe('keep this change');
+});
+
 it('fails a run whose branch already exists and leaves that branch alone', async () => {
   const f = setup();
   const engine = f.open();

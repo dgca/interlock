@@ -130,12 +130,14 @@ export function FolderRetention({
                     Leave any remaining files in place and stop tracking this
                     cleanup. Retrying the run requires a new empty folder.
                   </Text>
-                  <Button
-                    disabled={dirty || busy}
-                    onClick={() => void save(current.pending)}
-                  >
-                    Keep remaining files
-                  </Button>
+                  <Group mt="xs" p={4}>
+                    <Button
+                      disabled={dirty || busy}
+                      onClick={() => void save(current.pending)}
+                    >
+                      Keep remaining files
+                    </Button>
+                  </Group>
                 </>
               )}
             </Alert>

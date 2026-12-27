@@ -162,6 +162,15 @@ export async function preview(ui?: string) {
     pairing.approve({ pairId: pair.pairId });
     return {
       ...app,
+      seedPendingCleanup() {
+        // Simulate a stop after reservation, before touching any files.
+        const id = terminal.id;
+        const folder = engine.store.get<{ id: string }>('runFolders', id)!;
+        engine.store.transaction(() => {
+          engine.store.put('runFolders', { ...folder, state: 'removing' });
+          engine.store.put('removingRunFolders', { id });
+        });
+      },
       routes: Object.fromEntries(
         Object.entries({
           normal,
@@ -186,6 +195,7 @@ export async function preview(ui?: string) {
 }
 if (process.argv[1]?.endsWith('inspectorPreview.ts')) {
   const app = await preview();
+  if (process.argv.includes('--pending-cleanup')) app.seedPendingCleanup();
   console.log(app.routes);
   process.once('SIGINT', () => void app.close());
   process.once('SIGTERM', () => void app.close());

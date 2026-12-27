@@ -170,6 +170,95 @@ it.each([true, false])(
       expect(engine.inspect(run.id).runFolder).toEqual({ state: 'removed' });
   },
 );
+it.each(['manual', 'automatic', 'workflow'])(
+  'preserves only folder reconciliation data after %s history deletion and cleans up after restart',
+  (mode) => {
+    const root = setup();
+    const { run, runFolder } = engine.start(publish(), {
+      input: 'private input',
+    });
+    if (runFolder?.state !== 'available') throw Error('Expected a folder');
+    const claim = engine.claim(engine.available(run.id)[0].id, worker);
+    engine.submit(claim.id, claim.token!, { result: 'private result' });
+    const completed = engine.run(run.id);
+    expect(completed.output).toEqual({ result: 'private result' });
+    const note = join(runFolder.path, 'notes');
+    writeFileSync(note, 'private file');
+    const finished = now;
+    now += 3600000;
+    if (mode === 'manual') {
+      const item = engine.history.preview({ rootRunIds: [run.id] }).items[0];
+      engine.history.delete({
+        roots: [{ runId: run.id, confirmation: item.confirmation! }],
+        acknowledgeHistoryLoss: true,
+      });
+    } else if (mode === 'automatic') {
+      engine.retention.configure({
+        expectedRevision: 0,
+        policy: { maxCompletedRuns: 0 },
+      });
+      // History uses wall time and protects runs updated in the last minute.
+      const clock = vi
+        .spyOn(Date, 'now')
+        .mockReturnValue(Date.parse(completed.updatedAt) + 3600000);
+      engine.pump();
+      clock.mockRestore();
+      expect(engine.retention.status().lastSweep).toMatchObject({
+        deletedRuns: 1,
+      });
+    } else engine.deleteWorkflow(run.workflowId);
+
+    expect(engine.store.get('runs', run.id)).toBeUndefined();
+    expect(engine.store.get('work', claim.id)).toBeUndefined();
+    expect(engine.store.forRuns('events', new Set([run.id]))).toEqual([]);
+    expect(readFileSync(note, 'utf8')).toBe('private file');
+    expect(engine.store.get('runFolders', run.id)).toEqual({
+      id: run.id,
+      generation: runFolder.generation,
+      state: 'ready',
+      finished,
+      settled: true,
+      identity: expect.any(String) as string,
+      anchor: {
+        id: expect.any(String) as string,
+        db: expect.any(String) as string,
+        parent: expect.any(String) as string,
+        root: expect.any(String) as string,
+        library: runFolder.library,
+        path: join(root, 'runs'),
+      },
+    });
+    close();
+    setup(root);
+    now = finished + 86400000 - 1;
+    engine.folders.configure(policy);
+    engine.pump();
+    expect(readFileSync(note, 'utf8')).toBe('private file');
+    now += 60001;
+    engine.pump();
+    expect(existsSync(runFolder.path)).toBe(false);
+    expect(engine.store.get('runs', run.id)).toBeUndefined();
+    expect(engine.store.get('runFolders', run.id)).toBeUndefined();
+    expect(engine.folders.settings().pending).toBeNull();
+  },
+);
+it('never treats missing history alone as permission to remove a folder', () => {
+  const root = setup();
+  const { run, path } = start();
+  engine.cancel(run.id);
+  writeFileSync(join(path, 'notes'), 'keep');
+  // Simulate a missing history row without the transactional safety record.
+  engine.store.remove('runs', run.id);
+  engine.folders.configure(policy);
+  close();
+  now += 86400000;
+  setup(root);
+  engine.pump();
+  expect(readFileSync(join(path, 'notes'), 'utf8')).toBe('keep');
+  expect(engine.store.get('runFolders', run.id)).toMatchObject({
+    state: 'ready',
+  });
+});
 it('protects uncertain jobs and rejects a replacement on later cleanup', () => {
   setup();
   const { run, path } = start();
