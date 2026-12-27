@@ -111,6 +111,10 @@ export function resolveDataPaths(
           path: `${databaseFile}.scripts`,
           source: `database path (${database.source})`,
         },
+    runs: {
+      path: join(dataDir ?? databaseDir, 'runs'),
+      source: dataDir ? directorySource : `database path (${database.source})`,
+    },
     workspaces: {
       path: join(dataDir ?? databaseDir, 'workspaces'),
       source: dataDir ? directorySource : `database path (${database.source})`,

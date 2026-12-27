@@ -139,6 +139,7 @@ it.each([1440, 390])(
       const row = page.getByRole('row', { name: /Studio Laptop/ });
       await row.waitFor();
       await row.getByText('Offline', { exact: true }).waitFor();
+      await row.getByText('Run folders on engine host only').waitFor();
       await row.getByText('Claude Code', { exact: true }).waitFor();
       await row.getByText('Codex', { exact: true }).waitFor();
       await row.getByText('/Users/dev/repos', { exact: true }).waitFor();
@@ -185,6 +186,7 @@ it.each([1440, 390])(
             waitMs: 50,
             limit: 1,
             capabilities: {
+              runFolders: 1,
               harnesses: ['claude-code', 'codex'],
               root: '/Users/dev/repos',
             },
@@ -198,6 +200,7 @@ it.each([1440, 390])(
       const onlineRow = page.getByRole('row', { name: /Studio Laptop/ });
       await onlineRow.waitFor();
       await onlineRow.getByText('Online', { exact: true }).waitFor();
+      await onlineRow.getByText('Shared run folders supported').waitFor();
 
       await page
         .getByRole('button', { name: 'Advanced settings for Studio Laptop' })

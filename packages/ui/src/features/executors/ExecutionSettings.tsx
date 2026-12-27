@@ -1,3 +1,4 @@
+import { FolderRetention } from '../runs/FolderRetention';
 import {
   NativeSelect,
   NumberInput,
@@ -26,6 +27,7 @@ export function ExecutionSettings({
 }) {
   const inputId = useId();
   const [stallDirty, setStallDirty] = useState(false);
+  const [folderDirty, setFolderDirty] = useState(false);
   const [retentionDirty, setRetentionDirty] = useState(false);
   const [approvalDirty, setApprovalDirty] = useState(false);
   const [permissionsDirty, setPermissionsDirty] = useState(false);
@@ -81,6 +83,7 @@ export function ExecutionSettings({
         dirty ||
           stallDirty ||
           retentionDirty ||
+          folderDirty ||
           approvalDirty ||
           permissionsDirty,
       ),
@@ -88,6 +91,7 @@ export function ExecutionSettings({
       dirty,
       stallDirty,
       retentionDirty,
+      folderDirty,
       approvalDirty,
       permissionsDirty,
       onDirty,
@@ -240,6 +244,10 @@ export function ExecutionSettings({
       <section id="history-retention" className={workspacePage.card}>
         <h3 className={styles.settingsHeading}>History retention</h3>
         <RetentionSettings showHeading={false} onDirty={setRetentionDirty} />
+      </section>
+      <section id="folder-retention" className={workspacePage.card}>
+        <h3 className={styles.settingsHeading}>Run folder retention</h3>
+        <FolderRetention onDirty={setFolderDirty} />
       </section>
       <section
         id="script-approval"

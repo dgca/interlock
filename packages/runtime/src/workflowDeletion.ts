@@ -1,3 +1,4 @@
+import { retainFolders } from './runFolders.js';
 import {
   InterlockError,
   type Workflow,
@@ -129,6 +130,7 @@ export class WorkflowDeletion {
           'Cancel or finish active runs before deleting this workflow.',
         );
       this.executors.assertDelete(removed);
+      retainFolders(this.store, removed);
       for (const work of this.store.work())
         if (removed.has(work.runId)) this.store.remove('work', work.id);
       this.usage.removeRuns(removed);
@@ -166,6 +168,7 @@ export class WorkflowDeletion {
         throw new InterlockError(
           'Pending lifecycle deliveries retain this source history until dispatch or suppression.',
         );
+
       this.starts.deleted(removed);
       for (const collection of [
         'externalInputValues',

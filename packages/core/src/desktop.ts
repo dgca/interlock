@@ -22,6 +22,8 @@ export interface DesktopStatus {
 }
 export interface DesktopSettingsBridge {
   status(): Promise<DesktopStatus | null>;
+  canOpenRunFolder?(): Promise<boolean>;
+  openRunFolder?(id: string): Promise<void>;
   cliStatus?(): Promise<CliStatus>;
   choose(): Promise<FolderChoice | null>;
   apply(mode: LibraryMode, request: string): Promise<DesktopStatus>;

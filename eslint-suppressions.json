@@ -4,13 +4,10 @@
       "count": 26
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 16
+      "count": 15
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 8
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 4
     }
   },
   "packages/cli/src/json.ts": {
@@ -921,9 +918,6 @@
   },
   "packages/ui/src/routes/index.tsx": {
     "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
@@ -2410,22 +2404,7 @@
     }
   },
   "tests/runHistoryTransport.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 12
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 19
-    },
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
   },

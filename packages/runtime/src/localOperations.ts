@@ -1,3 +1,4 @@
+import { inspectFolder } from './runFolders.js';
 import { rmSync } from 'node:fs';
 import {
   InterlockError,
@@ -222,6 +223,10 @@ export class LocalOperations {
         environment?.env,
         Boolean(this.startupSettings?.enforceMinimalScriptEnv.value),
       );
+      const folder = environment
+        ? undefined
+        : inspectFolder(this.store, run.id);
+      const runDir = folder?.state === 'available' ? folder.path : undefined;
       const bindings = Object.fromEntries(
         (operation.environment ?? []).map((entry) => [
           entry.name,
@@ -282,6 +287,7 @@ export class LocalOperations {
               INTERLOCK_API_TOKEN: undefined,
               INTERLOCK_EXECUTION_PROVENANCE_FILE: provenanceFile,
               ...bindings,
+              INTERLOCK_RUN_DIR: runDir,
             },
             resolved.secrets.length > 0,
             provenanceFile,
@@ -337,6 +343,7 @@ export class LocalOperations {
           INTERLOCK_API_TOKEN: server.apiToken,
           INTERLOCK_EXECUTION_PROVENANCE_FILE: provenanceFile,
           ...bindings,
+          INTERLOCK_RUN_DIR: runDir,
         }).catch((error: unknown) => {
           // E2BIG comes from spawn before the Script process can start.
           if (
@@ -349,6 +356,7 @@ export class LocalOperations {
               INTERLOCK_WORKSPACE_BRANCH: context.INTERLOCK_WORKSPACE_BRANCH,
               INTERLOCK_EXECUTION_PROVENANCE_FILE: provenanceFile,
               ...bindings,
+              INTERLOCK_RUN_DIR: runDir,
             });
           throw error;
         });

@@ -1,3 +1,4 @@
+import { registerFolder } from './runFolders.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   AccessTokenRevokedError,
@@ -202,6 +203,7 @@ export class ToolCalls {
         ? { modelAliasCaptures: parent.modelAliasCaptures }
         : {}),
     };
+    registerFolder(this.store, run.id);
     this.host.save(run);
     this.host.event(run, 'run.started', `Tool call ${tool.name}`);
     execution.childRunIds.push(run.id);

@@ -1,0 +1,185 @@
+import { chromium } from 'playwright';
+import { expect, it, vi } from 'vitest';
+import { preview } from './inspectorPreview';
+
+it('follows the exact visit, preserves deliberate selections and restores narrow keyboard focus', async () => {
+  const app = await preview();
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1360, height: 900 },
+    });
+    page.setDefaultTimeout(4000);
+    const runId = new URL(app.routes.long).pathname.split('/').at(-1)!;
+    const { run, currentVisit } = app.engine.inspect(runId);
+    const ancestor = run.executions.at(-1)!;
+    expect(ancestor.childRunIds).toContain(currentVisit!.runId);
+    await page.goto(app.routes.long);
+    const selected = page.locator('[data-visit][aria-pressed=true]');
+    await selected.waitFor();
+    expect(await selected.getAttribute('data-visit')).toBe(
+      currentVisit!.executionId,
+    );
+    expect(await selected.getAttribute('data-owner')).toBe(currentVisit!.runId);
+    expect(
+      await page
+        .locator('[data-visit="' + ancestor.id + '"]')
+        .getAttribute('aria-expanded'),
+    ).toBe('true');
+    const old = page.getByRole('button', { name: /Validate example 14 / });
+    await old.click();
+    const oldId = await old.getAttribute('data-visit');
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    expect(await selected.getAttribute('data-visit')).toBe(oldId);
+    await page.getByRole('button', { name: 'Jump to current' }).click();
+    expect(await selected.getAttribute('data-visit')).toBe(
+      currentVisit!.executionId,
+    );
+    for (const width of [1024, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(app.routes.normal);
+      const row = page
+        .locator('[data-visit]')
+        .filter({ hasText: 'Review release notes' });
+      await row.press('Enter');
+      const back = page.getByRole('button', { name: 'Back to activity' });
+      await back.press('Enter');
+      await vi.waitFor(async () =>
+        expect(await row.evaluate((el) => document.activeElement === el)).toBe(
+          true,
+        ),
+      );
+      expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
+    }
+  } finally {
+    await browser.close();
+    await app.close();
+  }
+});
+
+it('copies the registered host path and keeps manual work and retention edits scoped', async () => {
+  const app = await preview();
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1360, height: 900 },
+      permissions: ['clipboard-read', 'clipboard-write'],
+    });
+    page.setDefaultTimeout(4500);
+    await page.goto(app.routes.agent);
+    await page
+      .getByRole('button', { name: 'Copy instructions for agent' })
+      .click();
+    await page.getByRole('button', { name: 'Instructions copied' }).waitFor();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+      new URL(app.routes.agent).pathname.split('/').at(-1)!,
+    );
+    await page
+      .getByRole('button', { name: 'Claim for manual completion' })
+      .click();
+    const draft = page.getByLabel('Result JSON');
+    await draft.fill('"draft"');
+    await page.getByRole('tab', { name: 'Run details' }).click();
+    expect(
+      await page.getByRole('button', { name: 'Open folder' }).count(),
+    ).toBe(0);
+    await page.getByRole('button', { name: 'Copy path' }).click();
+    await page.getByText('Path copied.').waitFor();
+    const id = new URL(app.routes.agent).pathname.split('/').at(-1)!;
+    expect(app.engine.inspect(id).runFolder).toMatchObject({
+      scope: 'engine-host',
+      path: await page.evaluate(() => navigator.clipboard.readText()),
+    });
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    expect(await draft.inputValue()).toBe('"draft"');
+    let renewals = 0;
+    page.on('request', (req) => {
+      if (req.url().includes('work.renew')) renewals++;
+    });
+    await page.route('**/*runs.get*', (route) => route.abort());
+    await page.getByRole('button', { name: 'Renew claim' }).click();
+    await page.getByText(/Showing the last update/).waitFor();
+    expect(await draft.inputValue()).toBe('"draft"');
+    await page.unroute('**/*runs.get*');
+    await page.getByRole('button', { name: 'Retry run details' }).click();
+    await page
+      .getByText(/Showing the last update/)
+      .waitFor({ state: 'hidden' });
+    expect(await draft.inputValue()).toBe('"draft"');
+    expect(renewals).toBe(1);
+    await page.goto(app.url + '/settings/ai');
+    await page.getByText('Execution', { exact: true }).first().click();
+    const card = page.locator('#folder-retention');
+    const select = card.locator('select');
+    const save = card.getByRole('button', { name: 'Save', exact: true });
+    expect(await select.inputValue()).toBe('keep');
+    expect(await save.isDisabled()).toBe(true);
+    await select.selectOption('timed');
+    await card.getByText(/permanently delete/).waitFor();
+    const days = card.getByLabel('Days after a run finishes');
+    await days.fill('0');
+    expect(await save.isDisabled()).toBe(true);
+    await days.fill('12');
+    app.engine.folders.configure({ days: null, expectedRevision: 0 });
+    await save.click();
+    await card.getByText(/Reload before saving/).waitFor();
+    expect(await days.inputValue()).toBe('12');
+    await card.getByRole('button', { name: 'Reload' }).click();
+    await vi.waitFor(async () =>
+      expect(await select.inputValue()).toBe('keep'),
+    );
+    expect(app.engine.folders.settings().days).toBe(null);
+  } finally {
+    await browser.close();
+    await app.close();
+  }
+});
+
+it('retains the graph viewport and the last recorded Activity selection through a pending node', async () => {
+  const app = await preview();
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1360, height: 900 },
+    });
+    page.setDefaultTimeout(4000);
+    await page.goto(app.routes.normal);
+    await page
+      .getByRole('button', { name: /Workflow input/ })
+      .first()
+      .click();
+    const selected = page.locator('[data-visit][aria-pressed=true]');
+    const initial = await selected.getAttribute('data-visit');
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    const viewport = page.locator('.react-flow__viewport');
+    await page.locator('.react-flow__controls-zoomin').click();
+    const transform = await viewport.evaluate(
+      (el) => (el as HTMLElement).style.transform,
+    );
+    const pending = page.locator('.react-flow__node[data-id="exit"]');
+    await pending.press('Enter');
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    expect(await selected.getAttribute('data-visit')).toBe(initial);
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    expect(await pending.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      await viewport.evaluate((el) => (el as HTMLElement).style.transform),
+    ).toBe(transform);
+    await page.goto(app.routes.deleted);
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    await page.getByRole('button', { name: 'View activity' }).click();
+    await page.getByRole('heading', { name: 'Workflow result' }).waitFor();
+    await page.goto(app.routes.queued);
+    await page.getByText('No steps recorded yet.').waitFor();
+    await page.goto(app.routes.missing);
+    await page.getByRole('tab', { name: 'Run details' }).click();
+    await page.getByText(/Run folder unavailable/).waitFor();
+    expect(await page.getByRole('button', { name: 'Copy path' }).count()).toBe(
+      0,
+    );
+  } finally {
+    await browser.close();
+    await app.close();
+  }
+});

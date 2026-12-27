@@ -1,3 +1,4 @@
+import { lstatSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
@@ -28,6 +29,13 @@ const runnerConfigSchema = z
     clientId: z.string().trim().min(1),
     token: z.string().trim().min(1),
     root: z.string().trim().min(1),
+    sharedRunFolders: z
+      .object({
+        enabled: z.literal(true),
+        root: z.string().startsWith('/').max(4096),
+      })
+      .strict()
+      .optional(),
     harness: z.enum(runnerHarnessIds).optional(),
   })
   .strict();
@@ -146,7 +154,13 @@ export function loadRunnerConfig(
       { cause: error },
     );
   }
-  return runnerConfigSchema.parse(raw);
+  const parsed = runnerConfigSchema.parse(raw);
+  if (parsed.sharedRunFolders) {
+    const stat = lstatSync(resolved);
+    if (!stat.isFile() || stat.uid !== process.getuid?.() || stat.mode & 0o077)
+      throw Error('Shared run folders require an owner-only config file.');
+  }
+  return parsed;
 }
 
 /** Read an existing runner config if present and valid; otherwise return undefined. */

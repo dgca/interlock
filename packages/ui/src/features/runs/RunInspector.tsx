@@ -1,6 +1,7 @@
+import { RunDetails } from './RunDetails';
 import {
-  LoadingSkeleton,
-  Placeholder,
+  Tabs,
+  PageTabList,
   CopyButton,
   Menu,
   Button,
@@ -8,11 +9,9 @@ import {
   Group,
   ActionError,
   PageHeader,
-  workspacePage,
 } from '../../design-system';
 import { formatDuration } from '../workflows/DurationInput';
 import { PauseBanner } from '../pauses/PauseControls';
-import { CapturedMemory } from '../memory/CapturedMemory';
 import {
   runDisplayTitle,
   type NodeExecution,
@@ -24,15 +23,15 @@ import {
 import type { Action } from '../../lib/useActionFeedback';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { useMediaQuery } from '@mantine/hooks';
+import { RunTimeline, rowsFor } from './RunTimeline';
+type Choice = { nodeId: string; runId?: string; executionId?: string };
+
 import { paths } from '../../routes/paths';
-import { ExternalTaskLink } from '../../components/ExternalTaskLink';
 import { needsManagedAttention } from '../executors/managedStatus';
 import {
   ArrowLeft,
   ShieldCheck,
   ArrowUpRight,
-  ChevronDown,
   ChevronRight,
   Square,
   Download,
@@ -40,16 +39,10 @@ import {
 } from 'lucide-react';
 
 import { isConfirmedWriteRejection } from '../../lib/isConfirmedWriteRejection';
-import { api, download, errorMessage } from '../../lib/api';
-import {
-  refreshQueries,
-  trpc,
-  useQuery,
-  useQueryClient,
-} from '../../lib/query';
-
+import { api, download } from '../../lib/api';
+import { useRunSnapshot } from './useRunSnapshot';
+import { InspectorSkeleton, views } from './InspectorSkeleton';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
-import { RunWorkspace } from './RunWorkspace';
 import { RunGraph } from './RunGraph';
 import { runProgress, statusLabels, isConnectedClaim } from './runProgress';
 import { ExecutionProposals } from '../proposals/ExecutionProposals';
@@ -59,13 +52,10 @@ import { StepData } from './StepData';
 import { WorkPanel } from './WorkPanel';
 import { manualClaims } from './manualClaims';
 import styles from './RunInspector.module.css';
-import { ComparisonContext } from './ComparisonContext';
-import { RunUsage } from './RunUsage';
 import { RetryFailedStep } from './RetryFailedStep';
 import { RunVersionDialog } from './RunVersionDialog';
 import { RunCancellationDialog } from './RunCancellationDialog';
 import { runDisplayStatus, runProjectionLabels } from './runProjectionText';
-import { RunTags } from './RunTags';
 import { ChildRunLinks, ToolCallLinks } from './LinkedRuns';
 import { nodeTypeLabel } from '../workflows/nodePresentation';
 import {
@@ -82,54 +72,6 @@ const stallLabels = {
 };
 type RunReturn = { executionId: string; label: string };
 
-function TimelineStep({
-  step,
-  owner,
-  index,
-  expanded,
-  selected,
-  running,
-  onSelect,
-}: {
-  step: NodeExecution;
-  owner: Run;
-  index?: number;
-  expanded?: boolean;
-  selected: boolean;
-  running: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected}
-      aria-expanded={expanded}
-      aria-controls={expanded ? `paths-${step.id}` : undefined}
-      className={`${styles.step} ${index === undefined ? styles.pathStep : ''} ${selected ? styles.selected : ''}`}
-    >
-      {index !== undefined && (
-        <span className={styles.index}>
-          {String(index + 1).padStart(2, '0')}
-        </span>
-      )}
-      {expanded === true && <ChevronDown size={14} aria-hidden="true" />}
-      {expanded === false && <ChevronRight size={14} aria-hidden="true" />}
-      <div className={styles.stepContent}>
-        <strong>{step.label}</strong>
-        <small>
-          {nodeTypeLabel(step.kind, Boolean(step.humanInput))} · v
-          {step.version ?? owner.version} ·{' '}
-          {new Date(step.startedAt).toLocaleTimeString()}
-        </small>
-      </div>
-      <StatusBadge
-        status={step.status === 'waiting' && running ? 'running' : step.status}
-      />
-    </button>
-  );
-}
-
 export function RunInspector({
   id,
   onBack,
@@ -137,6 +79,8 @@ export function RunInspector({
   act,
   onConnect,
   initialExecutionId,
+  initialTab,
+  onTab,
   returnLabel,
   requestHref,
 }: {
@@ -144,6 +88,8 @@ export function RunInspector({
   onBack: (status: RunStatus) => void;
   onOpen: (id: string, executionId?: string, returnTo?: RunReturn) => void;
   initialExecutionId?: string;
+  initialTab?: string;
+  onTab?: (tab: string) => void;
   returnLabel?: string;
   requestHref?: (target: RequestTarget, executionId: string) => string;
   act: Action;
@@ -156,57 +102,75 @@ export function RunInspector({
   const [retrying, setRetrying] = useState(false);
   const [retryRequested, setRetryRequested] = useState(false);
   const [retryError, setRetryError] = useState('');
-  const narrow = useMediaQuery('(max-width: 1100px)');
-  const [timelineOpen, setTimelineOpen] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const overview = useRef<HTMLElement>(null);
+  const origin = useRef<HTMLElement | null>(null);
+  const position = useRef(0);
+  const [narrow, setNarrow] = useState(false);
+  const [drill, setDrill] = useState(!!initialExecutionId);
+  const [tab, setTab] = useState(initialTab ?? 'activity');
+  const [visited, setVisited] = useState(initialTab === 'graph');
+  const [result, setResult] = useState<boolean>();
+  const [follow, setFollow] = useState(!initialExecutionId);
+  const [activity, setActivity] = useState<Choice>();
+  const [graph, setGraph] = useState<Choice>();
+  const [jump, setJump] = useState(0);
   const [versionDialog, setVersionDialog] = useState(false);
   const runActions = useRef<HTMLButtonElement>(null);
   const [cancellationDialog, setCancellationDialog] = useState(false);
-  const client = useQueryClient();
-  const detailOptions = trpc.runs.get.queryOptions({ id, full: true });
-  const workOptions = trpc.work.list.queryOptions({ runId: id });
-  const cancellationOptions = trpc.runs.previewCancellation.queryOptions({
-    id,
-    includeDetached: true,
-    limit: 1,
-  });
-  const detail = useQuery(detailOptions);
-  const workQuery = useQuery(workOptions);
-  const cancellation = useQuery(cancellationOptions);
-  const refresh = () => {
-    for (const { queryKey } of [
-      detailOptions,
-      workOptions,
-      cancellationOptions,
-    ])
-      void refreshQueries(client, { queryKey, exact: true });
-  };
-  const data =
-    detail.data && workQuery.data && cancellation.data
-      ? {
-          ...detail.data,
-          availableWork: workQuery.data,
-          cancellableRunCount: cancellation.data.total,
-        }
-      : undefined;
-  const failure = detail.error ?? workQuery.error ?? cancellation.error;
-  const error = failure ? errorMessage(failure) : '';
-  const [selected, setSelected] = useState<{
-    nodeId: string;
-    runId?: string;
-    executionId?: string;
-  }>();
-  const [collapsedParallelVisit, setCollapsedParallelVisit] =
-    useState<string>();
+  const { data, detail, error, refresh, retryReads, snapshot } =
+    useRunSnapshot(id);
+  const selected = tab === 'graph' ? graph : activity;
+  const current = data?.currentVisit;
+  const [linked, setLinked] = useState(initialExecutionId);
+  const targetId = linked ?? current?.executionId;
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page) return;
+    const observer = new ResizeObserver((entries) =>
+      setNarrow(entries[0].contentRect.width < 900),
+    );
+    observer.observe(page);
+    return () => observer.disconnect();
+  }, [!!data]);
+  useEffect(() => {
+    if (!data || tab !== 'activity' || (!follow && !linked) || !targetId)
+      return;
+    const frame = requestAnimationFrame(() => {
+      const pane = overview.current;
+      const row = pane?.querySelector<HTMLElement>(
+        '[data-visit="' + CSS.escape(targetId) + '"]',
+      );
+      const scroll = narrow ? pageRef.current : pane;
+      if (!row || !scroll) return;
+      const r = row.getBoundingClientRect(),
+        box = scroll.getBoundingClientRect();
+      if (r.bottom > box.bottom || r.top < box.top)
+        scroll.scrollTop += r.top - box.top - box.height / 2 + r.height / 2;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [!!data, follow, tab, targetId, jump, narrow, linked]);
+  function changeTab(value: string | null) {
+    if (!value) return;
+    if (value === 'graph') setVisited(true);
+    setTab(value);
+    onTab?.(value);
+    setDrill(false);
+    if (narrow && pageRef.current) pageRef.current.scrollTop = 0;
+  }
+  function back() {
+    setDrill(false);
+    requestAnimationFrame(() => {
+      origin.current?.focus({ preventScroll: true });
+      if (pageRef.current) pageRef.current.scrollTop = position.current;
+    });
+  }
   useEffect(() => {
     if (!focusReview.current) return;
     focusReview.current = false;
     detailRef.current?.focus();
     detailRef.current?.scrollIntoView?.({ block: 'start' });
-  }, [selected]);
-  const retryReads = () => {
-    for (const read of [detail, workQuery, cancellation])
-      if (read.error) void read.refetch({ cancelRefetch: false });
-  };
+  }, [selected, drill, result]);
   useEffect(() => {
     if (!data) return;
     const drafts = resultDrafts.current;
@@ -229,42 +193,46 @@ export function RunInspector({
         <Button onClick={retryReads}>Retry run details</Button>
       </div>
     ) : (
-      <LoadingSkeleton label="Loading run…" className={styles.page}>
-        <header className={workspacePage.header} data-two-line>
-          <div className={workspacePage.headerHeading}>
-            <Placeholder h={28} w={32} />
-            <div>
-              <Placeholder h={16} w="min(42vw, 200px)" />
-              <Placeholder mt={8} h={10} w={60} />
-            </div>
-          </div>
-        </header>
-        <div className={styles.liveSummary}>
-          <Placeholder h={15} w="min(55vw, 220px)" />
-        </div>
-        <div className={styles.body}>
-          <div className={styles.detail}>
-            <div className="inspector-heading">
-              <Placeholder h={16} w="55%" />
-            </div>
-            <div className="inspector-fields">
-              <Placeholder h={100} />
-            </div>
-          </div>
-          <div className={styles.overview}>
-            <div className={styles.graph}>
-              <Placeholder mt="xl" mx="auto" h={72} w="min(42%, 180px)" />
-            </div>
-          </div>
-        </div>
-      </LoadingSkeleton>
+      <InspectorSkeleton />
     );
   const { run, definition, events, children, work } = data;
   const select = (target: NonNullable<typeof selected>, focus = false) => {
-    focusReview.current =
-      focus || window.matchMedia?.('(max-width: 1100px)').matches;
-    setCollapsedParallelVisit(undefined);
-    setSelected(target);
+    if (narrow && !drill) {
+      origin.current = document.activeElement as HTMLElement;
+      position.current = pageRef.current?.scrollTop ?? 0;
+    }
+    focusReview.current = focus || narrow;
+    setFollow(false);
+    if (tab !== 'graph' || target.executionId) setLinked(undefined);
+    if (tab === 'graph' && !target.executionId && !activity && targetId) {
+      const source = [run, ...data.descendants].find((r) =>
+        r.executions.some((e) => e.id === targetId),
+      );
+      const step = source?.executions.find((e) => e.id === targetId);
+      if (step)
+        setActivity({
+          nodeId: step.nodeId,
+          executionId: step.id,
+          runId: source?.id,
+        });
+    }
+    setDrill(narrow);
+    if (target.executionId || tab !== 'graph') {
+      setActivity(target);
+      setResult(false);
+    }
+    if (
+      tab === 'graph' ||
+      (definition?.nodes.some((n) => n.id === target.nodeId) &&
+        (!target.runId ||
+          target.runId === id ||
+          data.descendants.some(
+            (r) =>
+              r.id === target.runId &&
+              (r.batchNodeId || r.parallelBranch || r.toolCall),
+          )))
+    )
+      setGraph(target);
   };
   const retry = async (
     closeDialog?: () => void,
@@ -321,13 +289,13 @@ export function RunInspector({
       ['queued', 'running', 'waiting'].includes(r.status),
   );
   const requestedOwner =
-    !selected && initialExecutionId
+    !selected && targetId
       ? [run, ...descendants].find((candidate) =>
-          candidate.executions.some((e) => e.id === initialExecutionId),
+          candidate.executions.some((e) => e.id === targetId),
         )
       : undefined;
   const requestedExecution = requestedOwner?.executions.find(
-    (e) => e.id === initialExecutionId,
+    (e) => e.id === targetId,
   );
   const nodeId =
     selected?.nodeId ??
@@ -351,16 +319,21 @@ export function RunInspector({
   const pathOwner =
     owner?.parallelBranch && owner.parentRunId === run.id ? owner : undefined;
   const parallelVisit = pathOwner
-    ? run.executions.find((e) => e.id === pathOwner.parentExecutionId)
+    ? run.executions.find(
+        (e) =>
+          e.id === pathOwner.parentExecutionId ||
+          e.childRunIds.includes(pathOwner.id),
+      )
     : execution?.kind === 'parallel'
       ? execution
       : undefined;
   const progress = runProgress(run, definition, descendants, allWork);
   const graphProgress =
-    parallelVisit &&
-    run.executions.findLast((step) => step.nodeId === parallelVisit.nodeId)
-      ?.id !== parallelVisit.id
-      ? runProgress(run, definition, descendants, allWork, parallelVisit).nodes
+    execution && owner
+      ? runProgress(run, definition, descendants, allWork, parallelVisit, {
+          owner,
+          execution,
+        }).nodes
       : progress.nodes;
   const nodeProgress = nodeId ? graphProgress[nodeId] : undefined;
   const projection = runProjectionLabels(run);
@@ -373,9 +346,14 @@ export function RunInspector({
     : run.waiting?.kind === 'human_request' && attentionStatus
       ? attentionStatus
       : (projection.waiting ?? projection.activity ?? progress.status);
+  const currentLabel =
+    runIndex
+      .get(current?.runId ?? '')
+      ?.executions.find((e) => e.id === current?.executionId)?.label ??
+    progress.nodeLabel;
   const summaryContext = [
     projection.stage,
-    progress.nodeLabel !== projection.stage ? progress.nodeLabel : null,
+    currentLabel !== projection.stage ? currentLabel : null,
     projection.actor,
   ]
     .filter(Boolean)
@@ -418,9 +396,7 @@ export function RunInspector({
   const openWorkflow = (child: Run, executionId?: string) => {
     const parent = child.parentRunId && runIndex.get(child.parentRunId);
     const caller =
-      parent &&
-      (parent.id === run.id ||
-        (parent.parallelBranch && parent.parentRunId === run.id))
+      parent && runIndex.has(parent.id)
         ? parent.executions.find((step) => step.childRunIds.includes(child.id))
         : undefined;
     if (caller)
@@ -477,6 +453,7 @@ export function RunInspector({
   }
   const command = reviews.length === 1 ? reviews[0].command : undefined;
   const reviewWork = (w: (typeof allWork)[number]) => {
+    changeTab('activity');
     const owner = runIndex.get(w.runId);
     if (
       owner &&
@@ -504,33 +481,7 @@ export function RunInspector({
           return child ? [child] : [];
         })
       : [];
-  const group = definition?.nodes.find(
-    (candidate) =>
-      candidate.kind === 'parallel' && candidate.id === parallelVisit?.nodeId,
-  );
-  const pathRows = parallelVisit
-    ? [
-        ...parallelVisit.childRunIds.flatMap((id) => {
-          const child = runIndex.get(id);
-          return child?.parallelBranch
-            ? [
-                {
-                  id: child.parallelBranch.id,
-                  key: child.parallelBranch.key,
-                  run: child,
-                },
-              ]
-            : [];
-        }),
-        ...(group?.kind === 'parallel' &&
-        parallelVisit.status !== 'completed' &&
-        (parallelVisit.version ?? run.version) === run.version
-          ? group.branches
-              .slice(parallelVisit.nextItem)
-              .map((branch) => ({ ...branch, run: undefined }))
-          : []),
-      ]
-    : [];
+  const pathRows = rowsFor(parallelVisit, runIndex, run, definition);
   const pathStatus = (child?: Run) =>
     child
       ? (progress.runStates[child.id] ?? child.status)
@@ -543,10 +494,7 @@ export function RunInspector({
     (work) => work.executor && work.managedExecution?.executionId,
   );
   const connectedClaim = selectedWork.some(isConnectedClaim);
-  const collapsible =
-    narrow &&
-    (connectedClaim || managedSelection) &&
-    ['running', 'waiting'].includes(run.status);
+
   const stepState =
     execution &&
     !nodeProgress?.items.some((item) => item.execution?.id === execution.id)
@@ -571,8 +519,126 @@ export function RunInspector({
     (run.status === 'completed' ||
       (run.status === 'failed' && run.output !== undefined)) &&
     !run.chain?.nextRunId;
+  const showResult =
+    tab === 'activity' &&
+    hasWorkflowResult &&
+    (result ?? (!activity && !linked));
+  const stopFollowing = () => {
+    if (follow && execution && tab === 'activity') {
+      setActivity({
+        executionId: execution.id,
+        nodeId: execution.nodeId,
+        runId: owner?.id,
+      });
+      setFollow(false);
+    }
+  };
+  function jumpToCurrent() {
+    setFollow(true);
+    setActivity(undefined);
+    setGraph(undefined);
+    setLinked(undefined);
+    setResult(false);
+    setJump((n) => n + 1);
+  }
+
+  const headerActions = (
+    <div className={styles.headerActions}>
+      {data.chain &&
+        !data.chain.cancelledAt &&
+        ['queued', 'running', 'waiting', 'failed'].includes(
+          data.chain.latestStatus,
+        ) && (
+          <Button
+            onClick={() =>
+              void act(async () => {
+                await api.runs.cancel.mutate({ id, scope: 'chain' });
+              }, 'Run chain stopped.')
+            }
+          >
+            <Square />
+            Stop chain
+          </Button>
+        )}
+      {run.status === 'failed' &&
+        definition &&
+        !detail.error &&
+        !detail.isPaused &&
+        !data.handledFailure &&
+        !run.parallelBranch && (
+          <RetryFailedStep
+            key={`${run.id}:${run.version}:${run.versionRevision}:${run.cursor}:${run.executions.at(-1)?.id}`}
+            run={run}
+            runIndex={runIndex}
+            definition={definition}
+            busy={retrying}
+            retry={retry}
+          />
+        )}
+      <Menu position="bottom-end" withinPortal returnFocus={!versionDialog}>
+        <Menu.Target>
+          <Button
+            ref={runActions}
+            aria-label="Run actions"
+            variant="secondary"
+            leftSection={<MoreHorizontal size={16} aria-hidden="true" />}
+          >
+            {!narrow && 'Run actions'}
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {data.cancellableRunCount > 0 && (
+            <Menu.Item
+              leftSection={<Square size={16} />}
+              onClick={() => setCancellationDialog(true)}
+            >
+              Cancel run…
+            </Menu.Item>
+          )}
+          {!run.parallelBranch && (
+            <Menu.Item onClick={() => setVersionDialog(true)}>
+              Run version
+            </Menu.Item>
+          )}
+          {run.chain?.previousRunId && (
+            <Menu.Item onClick={() => onOpen(run.chain!.previousRunId!)}>
+              Previous run
+            </Menu.Item>
+          )}
+          {run.chain?.nextRunId && (
+            <Menu.Item onClick={() => onOpen(run.chain!.nextRunId!)}>
+              Next run
+            </Menu.Item>
+          )}
+          {data.counterpartRunId && (
+            <Menu.Item onClick={() => onOpen(data.counterpartRunId!)}>
+              {run.comparison?.side === 'baseline'
+                ? 'Candidate run'
+                : 'Baseline run'}
+            </Menu.Item>
+          )}
+          {run.parentRunId && !returnLabel && !parallelParent && (
+            <Menu.Item
+              onClick={() => onOpen(run.parentRunId!, run.parentExecutionId)}
+            >
+              {run.parentMode === 'detached' ? 'Started by' : 'Parent run'}
+            </Menu.Item>
+          )}
+          <Menu.Item
+            leftSection={<Download size={16} />}
+            onClick={() => download(`run-${id}.json`, data)}
+          >
+            Export run
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    </div>
+  );
   return (
     <div
+      ref={pageRef}
+      data-narrow={narrow}
+      data-tab={tab}
       className={`${styles.page} ${!definition ? styles.withoutDefinition : ''} ${run.comparison ? styles.comparison : ''}`}
     >
       <PageHeader
@@ -588,122 +654,13 @@ export function RunInspector({
         }
         subtitle={
           <div className={styles.metadata}>
-            {(run.title || run.externalTask?.title) && (
-              <span>{run.workflowName}</span>
-            )}
-            <span>Version {run.version}</span>
-            <code title={run.id}>{run.id.slice(0, 8)}</code>
-            {run.startedBy && <span>Started by {run.startedBy}</span>}
-            <ExternalTaskLink task={run.externalTask} />
             <StatusBadge status={runDisplayStatus(run)} />
-            <ComparisonContext comparison={run.comparison} />
+            <span>{summaryContext}</span>
           </div>
         }
-        actions={
-          <div className={styles.headerActions}>
-            {data.chain &&
-              !data.chain.cancelledAt &&
-              ['queued', 'running', 'waiting', 'failed'].includes(
-                data.chain.latestStatus,
-              ) && (
-                <Button
-                  onClick={() =>
-                    void act(async () => {
-                      await api.runs.cancel.mutate({ id, scope: 'chain' });
-                    }, 'Run chain stopped.')
-                  }
-                >
-                  <Square />
-                  Stop chain
-                </Button>
-              )}
-            {run.status === 'failed' &&
-              definition &&
-              !detail.error &&
-              !detail.isPaused &&
-              !data.handledFailure &&
-              !run.parallelBranch && (
-                <RetryFailedStep
-                  key={`${run.id}:${run.version}:${run.versionRevision}:${run.cursor}:${run.executions.at(-1)?.id}`}
-                  run={run}
-                  runIndex={runIndex}
-                  definition={definition}
-                  busy={retrying}
-                  retry={retry}
-                />
-              )}
-            {data.cancellableRunCount > 0 && (
-              <Button onClick={() => setCancellationDialog(true)}>
-                <Square />
-                Cancel run…
-              </Button>
-            )}
-            <Menu
-              position="bottom-end"
-              withinPortal
-              returnFocus={!versionDialog}
-            >
-              <Menu.Target>
-                <Button
-                  ref={runActions}
-                  variant="secondary"
-                  leftSection={<MoreHorizontal size={16} aria-hidden="true" />}
-                >
-                  Run actions
-                </Button>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {!run.parallelBranch && (
-                  <Menu.Item onClick={() => setVersionDialog(true)}>
-                    Run version
-                  </Menu.Item>
-                )}
-                {run.chain?.previousRunId && (
-                  <Menu.Item onClick={() => onOpen(run.chain!.previousRunId!)}>
-                    Previous run
-                  </Menu.Item>
-                )}
-                {run.chain?.nextRunId && (
-                  <Menu.Item onClick={() => onOpen(run.chain!.nextRunId!)}>
-                    Next run
-                  </Menu.Item>
-                )}
-                {data.counterpartRunId && (
-                  <Menu.Item onClick={() => onOpen(data.counterpartRunId!)}>
-                    {run.comparison?.side === 'baseline'
-                      ? 'Candidate run'
-                      : 'Baseline run'}
-                  </Menu.Item>
-                )}
-                {run.parentRunId && !returnLabel && !parallelParent && (
-                  <Menu.Item
-                    onClick={() =>
-                      onOpen(run.parentRunId!, run.parentExecutionId)
-                    }
-                  >
-                    {run.parentMode === 'detached'
-                      ? 'Started by'
-                      : 'Parent run'}
-                  </Menu.Item>
-                )}
-                <Menu.Item
-                  leftSection={<Download size={16} />}
-                  onClick={() => download(`run-${id}.json`, data)}
-                >
-                  Export run
-                </Menu.Item>
-              </Menu.Dropdown>
-            </Menu>
-          </div>
-        }
+        actions={narrow ? undefined : headerActions}
+        titleAction={narrow ? headerActions : undefined}
       />
-      {Object.keys(run.tags ?? {}).length > 0 && (
-        <details className={styles.tags}>
-          <summary>Tags ({Object.keys(run.tags!).length})</summary>
-          <RunTags tags={run.tags} />
-        </details>
-      )}
-      <RunWorkspace workspace={data.workspace} />
       {versionDialog && (
         <RunVersionDialog
           key={id}
@@ -748,7 +705,7 @@ export function RunInspector({
         {data.handledFailure && (
           <span>Failure handled by parent recovery.</span>
         )}
-        {!command && <span>{summaryContext}</span>}
+
         {!command && attentionStatus && attentionStatus !== summaryTitle && (
           <span>{attentionStatus}</span>
         )}
@@ -764,43 +721,37 @@ export function RunInspector({
           href={reviewHref}
           onSelect={reviewWork}
         />
-        {hasWorkflowResult && <a href="#workflow-result">View result</a>}
+        {hasWorkflowResult && (
+          <Button
+            onClick={() => {
+              origin.current = document.activeElement as HTMLElement;
+              position.current = pageRef.current?.scrollTop ?? 0;
+              changeTab('activity');
+              setResult(true);
+              setDrill(narrow);
+              focusReview.current = true;
+            }}
+          >
+            View result
+          </Button>
+        )}
         {hasHandoff && (
           <AgentHandoff key={run.id} runId={run.id} onConnect={onConnect} />
         )}
       </div>
       {error && (
         <Group align="center">
+          {snapshot && (
+            <span>
+              Showing the last update from{' '}
+              {new Date(snapshot.at).toLocaleTimeString()}.
+            </span>
+          )}
           <ActionError message={error} />
           <Button onClick={retryReads}>Retry run details</Button>
         </Group>
       )}
       <ActionError message={retryError} />
-      {!!run.variableCaptures?.length && (
-        <details className={styles.independent}>
-          <summary>Captured variables</summary>
-          {run.variableCaptures.map((v) => (
-            <p key={v.referenceId}>
-              {v.name} · {v.kind === 'secret' ? 'Secret' : 'Config'} · value
-              revision {v.valueRevision}
-            </p>
-          ))}
-        </details>
-      )}
-      {!!run.promptSnapshots?.length && (
-        <details className={styles.independent}>
-          <summary>Captured prompts</summary>
-          {run.promptSnapshots.map((prompt) => (
-            <details key={prompt.id}>
-              <summary>
-                {prompt.name} · revision {prompt.revision}
-              </summary>
-              <p className="assignment-prompt">{prompt.content}</p>
-            </details>
-          ))}
-        </details>
-      )}
-      <CapturedMemory run={run} className={styles.independent} />
       {independent.length > 0 && (
         <div className={styles.independent}>
           <p>
@@ -817,127 +768,587 @@ export function RunInspector({
           </div>
         </div>
       )}
-      <div className={styles.body}>
-        <aside
-          ref={detailRef}
-          tabIndex={-1}
-          aria-label="Selected step"
-          className={`${styles.detail} ${managedSelection ? styles.managedDetail : ''}`}
-        >
-          <div className="inspector-heading">
-            <div className={styles.stepTitle}>
-              <h2>{stepTitle}</h2>
-              {connectedClaim && <StatusBadge status="claimed" />}
-            </div>
-            {!managedSelection && !connectedClaim && (
-              <div className={styles.stepMeta}>
-                {kindLabel !== stepTitle && <span>{kindLabel}</span>}
-                <StatusBadge status={stepStatus} />
-              </div>
+      <Tabs
+        keepMounted
+        keepMountedMode="display-none"
+        unstyled
+        value={tab}
+        onChange={changeTab}
+        className={styles.views}
+      >
+        <PageTabList items={views} label="Run views" />
+        <RunDetails data={data} />
+        <div className={styles.body} hidden={tab === 'details'}>
+          <aside
+            hidden={narrow && !drill}
+            ref={detailRef}
+            tabIndex={-1}
+            aria-label="Selected step"
+            className={`${styles.detail} ${managedSelection ? styles.managedDetail : ''}`}
+          >
+            {narrow && (
+              <Button variant="ghost" onClick={back}>
+                <ArrowLeft size={16} />
+                Back to {tab === 'graph' ? 'graph' : 'activity'}
+              </Button>
             )}
-            {pathOwner && parallelVisit ? (
-              <div className={styles.pathScope}>
-                <button
-                  type="button"
-                  className={styles.pathBack}
-                  aria-label={`Back to ${parallelVisit.label}`}
-                  onClick={() => selectExecution(parallelVisit, run, true)}
-                >
-                  <ArrowLeft size={14} />
-                  {parallelVisit.label}
-                </button>
-                <span aria-hidden="true">/</span>
-                <span>{pathOwner.parallelBranch?.key}</span>
+            {showResult ? (
+              <div className={styles.log}>
+                {' '}
+                {hasWorkflowResult && (
+                  <section id="workflow-result" className={styles.result}>
+                    <h3>Workflow result</h3>
+                    {typeof run.output === 'string' ? (
+                      <pre>{run.output}</pre>
+                    ) : (
+                      <JsonEditor label="Output" value={run.output} />
+                    )}
+                  </section>
+                )}
               </div>
             ) : (
-              selectedWork[0] &&
-              assignmentScope(selectedWork[0]) && (
-                <p className={styles.stepScope}>
-                  {assignmentScope(selectedWork[0])}
-                </p>
-              )
-            )}
-          </div>
-          <div className="inspector-fields">
-            {selectedWork.map((w) => {
-              const key = `${w.id}:${w.attempt}`;
-              return (
-                <WorkPanel
-                  key={w.id}
-                  work={w}
-                  linkedRequests={
-                    attention.includes(w) ? w.pendingAgentRequests : undefined
-                  }
-                  details={
-                    <StepData
-                      execution={execution}
-                      input={run.input}
-                      assignments={[w]}
-                    />
-                  }
-                  onRefresh={refresh}
-                  draft={resultDrafts.current.get(key)}
-                  onDraftChange={(value) => {
-                    if (value === undefined) resultDrafts.current.delete(key);
-                    else resultDrafts.current.set(key, value);
-                  }}
-                />
-              );
-            })}
-            {progressLabel &&
-              !waitingForInput &&
-              !execution?.resumeAt &&
-              !execution?.check &&
-              !selectedWork.length &&
-              !statusLabels.has(progressLabel.toLowerCase()) && (
-                <p className={styles.progressLabel}>{progressLabel}</p>
-              )}
-            {owner && execution && (
-              <ExecutionProposals runId={owner.id} executionId={execution.id} />
-            )}
-            {node?.batchId && (
-              <section>
-                <h3>Item executions</h3>
-                <p className="hint">
-                  Select an item to inspect its own input, output, and
-                  assignment.
-                </p>
-                <div className={styles.linkedRuns}>
-                  {nodeProgress?.items.length ? (
-                    nodeProgress.items.map((item) => (
+              <>
+                <div className="inspector-heading">
+                  <div className={styles.stepTitle}>
+                    <h2>{stepTitle}</h2>
+                    {connectedClaim && <StatusBadge status="claimed" />}
+                  </div>
+                  {!managedSelection && !connectedClaim && (
+                    <div className={styles.stepMeta}>
+                      {kindLabel !== stepTitle && <span>{kindLabel}</span>}
+                      <StatusBadge status={stepStatus} />
+                    </div>
+                  )}
+                  {pathOwner && parallelVisit ? (
+                    <div className={styles.pathScope}>
                       <button
-                        key={item.run.id}
-                        className={`${styles.child} ${owner?.id === item.run.id ? styles.selected : ''}`}
+                        type="button"
+                        className={styles.pathBack}
+                        aria-label={`Back to ${parallelVisit.label}`}
                         onClick={() =>
-                          setSelected({ nodeId: node.id, runId: item.run.id })
+                          selectExecution(parallelVisit, run, true)
                         }
                       >
-                        <span>
-                          Item {item.index + 1}
-                          <small>{item.run.id.slice(0, 8)}</small>
-                        </span>
-                        <StatusBadge status={item.state} />
+                        <ArrowLeft size={14} />
+                        {parallelVisit.label}
                       </button>
-                    ))
+                      <span aria-hidden="true">/</span>
+                      <span>{pathOwner.parallelBranch?.key}</span>
+                    </div>
                   ) : (
-                    <p className="hint">No items have started yet.</p>
+                    selectedWork[0] &&
+                    assignmentScope(selectedWork[0]) && (
+                      <p className={styles.stepScope}>
+                        {assignmentScope(selectedWork[0])}
+                      </p>
+                    )
                   )}
                 </div>
-              </section>
+                <div className="inspector-fields">
+                  {selectedWork.map((w) => {
+                    const key = `${w.id}:${w.attempt}`;
+                    return (
+                      <WorkPanel
+                        key={w.id}
+                        work={w}
+                        linkedRequests={
+                          attention.includes(w)
+                            ? w.pendingAgentRequests
+                            : undefined
+                        }
+                        details={
+                          <StepData
+                            execution={execution}
+                            input={owner?.input ?? run.input}
+                            assignments={[w]}
+                          />
+                        }
+                        onRefresh={refresh}
+                        draft={resultDrafts.current.get(key)}
+                        onDraftChange={(value) => {
+                          if (value === undefined)
+                            resultDrafts.current.delete(key);
+                          else resultDrafts.current.set(key, value);
+                        }}
+                      />
+                    );
+                  })}
+                  {progressLabel &&
+                    !waitingForInput &&
+                    !execution?.resumeAt &&
+                    !execution?.check &&
+                    !selectedWork.length &&
+                    !statusLabels.has(progressLabel.toLowerCase()) && (
+                      <p className={styles.progressLabel}>{progressLabel}</p>
+                    )}
+                  {owner && execution && (
+                    <ExecutionProposals
+                      runId={owner.id}
+                      executionId={execution.id}
+                    />
+                  )}
+                  {node?.batchId && (
+                    <section>
+                      <h3>Item executions</h3>
+                      <p className="hint">
+                        Select an item to inspect its own input, output, and
+                        assignment.
+                      </p>
+                      <div className={styles.linkedRuns}>
+                        {nodeProgress?.items.length ? (
+                          nodeProgress.items.map((item) => (
+                            <button
+                              key={item.run.id}
+                              className={`${styles.child} ${owner?.id === item.run.id ? styles.selected : ''}`}
+                              onClick={() =>
+                                select({
+                                  nodeId: node.id,
+                                  runId: item.run.id,
+                                  executionId: item.execution?.id,
+                                })
+                              }
+                            >
+                              <span>
+                                Item {item.index + 1}
+                                <small>{item.run.id.slice(0, 8)}</small>
+                              </span>
+                              <StatusBadge status={item.state} />
+                            </button>
+                          ))
+                        ) : (
+                          <p className="hint">No items have started yet.</p>
+                        )}
+                      </div>
+                    </section>
+                  )}
+                  {itemRuns.length > 0 && (
+                    <section>
+                      <h3>Batch items</h3>
+                      <div className={styles.linkedRuns}>
+                        {itemRuns.map((child, index) => (
+                          <button
+                            key={child.id}
+                            className={styles.child}
+                            onClick={() => openWorkflow(child)}
+                          >
+                            <span>
+                              Item {index + 1}
+                              <small>{child.id.slice(0, 8)}</small>
+                            </span>
+                            <StatusBadge
+                              status={
+                                progress.runStates[child.id] ?? child.status
+                              }
+                            />
+                            <ArrowUpRight size={14} />
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {execution?.kind === 'parallel' && pathRows.length > 0 && (
+                    <section aria-label="Parallel paths">
+                      <h3>Paths</h3>
+                      <div className={styles.linkedRuns}>
+                        {pathRows.map(({ id, key, run: child }) => {
+                          const step = child?.executions.at(-1);
+                          return step && child ? (
+                            <button
+                              key={id}
+                              type="button"
+                              className={styles.child}
+                              onClick={() => selectExecution(step, child, true)}
+                            >
+                              <span className={styles.branchName}>{key}</span>
+                              <StatusBadge status={pathStatus(child)} />
+                              <ChevronRight size={14} />
+                            </button>
+                          ) : (
+                            <div key={id} className={styles.branchPending}>
+                              <span className={styles.branchName}>{key}</span>
+                              <StatusBadge status={pathStatus(child)} />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+                  {execution?.kind === 'workflow' && (
+                    <ChildRunLinks
+                      execution={execution}
+                      runIndex={runIndex}
+                      states={progress.runStates}
+                      onOpen={(child) => openWorkflow(child)}
+                    />
+                  )}
+                  {execution?.kind === 'agent' && (
+                    <ToolCallLinks
+                      execution={execution}
+                      runIndex={runIndex}
+                      states={progress.runStates}
+                      onSelect={(step, call) =>
+                        selectExecution(step, call, true)
+                      }
+                    />
+                  )}
+                  {owner?.batchNodeId && owner.id !== run.id && (
+                    <Button onClick={() => onOpen(owner.id, execution?.id)}>
+                      Open item run
+                    </Button>
+                  )}
+                  {selected && !execution && (
+                    <p className={styles.statePanel}>
+                      {node?.batchId && !owner
+                        ? 'Choose an item above to see its data.'
+                        : 'This step has not started.'}
+                    </p>
+                  )}
+                  {execution?.humanInput && owner && (
+                    <section
+                      className={styles.statePanel}
+                      aria-label="Human input"
+                    >
+                      <p>{execution.humanInput.question}</p>
+                      <Button
+                        component={Link}
+                        to={reviewHref({
+                          kind: 'human',
+                          runId: owner.id,
+                          executionId: execution.id,
+                        })}
+                      >
+                        {execution.externalInput?.acceptedAt
+                          ? 'View answer and evidence'
+                          : requestActionLabel(
+                              'human',
+                              undefined,
+                              execution.label,
+                            )}
+                      </Button>
+                    </section>
+                  )}
+                  {waitingForInput && owner && !execution.humanInput && (
+                    <section
+                      className={styles.statePanel}
+                      aria-label="External input status"
+                    >
+                      {(inputHeld ||
+                        Boolean(execution.externalInput?.revision) ||
+                        progressLabel !== 'Waiting for external input') && (
+                        <p className="hint" role="status">
+                          {inputHeld
+                            ? 'Acceptance on hold'
+                            : execution.externalInput?.revision
+                              ? 'Waiting for acceptance'
+                              : 'Waiting for external input'}
+                          {execution.externalInput?.revision
+                            ? ` · Revision ${execution.externalInput.revision} pending`
+                            : ''}
+                        </p>
+                      )}
+                      <p className="hint">
+                        Waiting since{' '}
+                        {new Date(execution.startedAt).toLocaleString()}
+                      </p>
+                      <CopyButton
+                        value={JSON.stringify({
+                          runId: owner.id,
+                          executionId: execution.id,
+                        })}
+                      >
+                        {({ copied, copy }) => (
+                          <Button variant="secondary" onClick={copy}>
+                            {copied ? 'Copied' : 'Copy submission target'}
+                          </Button>
+                        )}
+                      </CopyButton>
+                    </section>
+                  )}
+                  {execution?.resumeAt && (
+                    <p className={styles.statePanel}>
+                      {execution.status === 'waiting'
+                        ? 'Resumes at'
+                        : 'Scheduled for'}{' '}
+                      {new Date(execution.resumeAt).toLocaleString()}
+                    </p>
+                  )}
+                  {execution?.port === 'timeout' && (
+                    <p className={styles.statePanel}>
+                      Followed Timeout with the original input.
+                    </p>
+                  )}
+                  {(execution?.kind === 'script' ||
+                    execution?.kind === 'fetch' ||
+                    execution?.kind === 'workflow') &&
+                    execution.port === 'failed' && (
+                      <p className={styles.statePanel}>
+                        Followed Failed with error data.
+                      </p>
+                    )}
+                  {execution?.background && (
+                    <section>
+                      <h3>Script execution</h3>
+                      <div className={styles.statePanel}>
+                        <p className="hint">
+                          Background Script: {execution.background.state}.
+                          Deadline{' '}
+                          {new Date(
+                            execution.background.deadline,
+                          ).toLocaleString()}
+                          .
+                        </p>
+                        {execution.background.progress && (
+                          <details>
+                            <summary>Script progress</summary>
+                            <pre className={styles.errorDetails}>
+                              {execution.background.progress}
+                            </pre>
+                          </details>
+                        )}
+                      </div>
+                    </section>
+                  )}
+                  {execution?.check && (
+                    <section>
+                      <h3>Latest check</h3>
+                      <div className={styles.statePanel}>
+                        <p className="hint">
+                          Check {execution.check.count} at{' '}
+                          {new Date(execution.check.at).toLocaleString()}
+                          {execution.check.error
+                            ? ` failed: ${execution.check.error}`
+                            : ''}
+                        </p>
+                        {execution.nextCheckAt && (
+                          <p className="hint">
+                            Next check{' '}
+                            {new Date(execution.nextCheckAt).toLocaleString()}
+                          </p>
+                        )}
+                        {execution.timeoutAt && (
+                          <p className="hint">
+                            Deadline{' '}
+                            {new Date(execution.timeoutAt).toLocaleString()}
+                          </p>
+                        )}
+                        {execution.check.output !== undefined && (
+                          <JsonEditor
+                            label="Last check output"
+                            rows={5}
+                            value={execution.check.output}
+                          />
+                        )}
+                      </div>
+                    </section>
+                  )}
+                  {(execution?.kind === 'switch' ||
+                    execution?.kind === 'condition') &&
+                    execution.port && (
+                      <p className={styles.statePanel}>
+                        Followed route <strong>{execution.port}</strong>.
+                      </p>
+                    )}
+                  {data.stalls?.items
+                    .filter((s) => s.executionId === execution?.id)
+                    .map((s) => (
+                      <section key={s.id}>
+                        <h3>Stalled</h3>
+                        <p className={styles.statePanel}>
+                          {stallLabels[s.kind]} after{' '}
+                          {formatDuration(s.thresholdMs)} of active time.
+                          Waiting since {new Date(s.since).toLocaleString()}.
+                        </p>
+                      </section>
+                    ))}
+                  {execution &&
+                    allWork
+                      .filter(
+                        (w) =>
+                          w.executionId === execution.id && w.maxExecutionMs,
+                      )
+                      .map((w) => (
+                        <p className="hint" key={w.id}>
+                          {w.status === 'claimed'
+                            ? `Attempt ${w.attempt} active execution limit`
+                            : 'Active execution limit per attempt'}
+                          : {formatDuration(w.maxExecutionMs!)}. Lease renewal
+                          does not extend this limit.
+                        </p>
+                      ))}
+                  {execution?.error && (
+                    <details
+                      key={execution.id}
+                      className={styles.errorPanel}
+                      open
+                    >
+                      <summary>Error details</summary>
+                      <pre className={styles.errorDetails}>
+                        {execution.error}
+                      </pre>
+                    </details>
+                  )}
+                  {execution?.request && (
+                    <section>
+                      <div className={styles.statePanel}>
+                        <JsonEditor
+                          label="HTTP request"
+                          rows={5}
+                          value={execution.request}
+                        />
+                        {execution.completedAt && (
+                          <p className="hint">
+                            Duration:{' '}
+                            {Date.parse(execution.completedAt) -
+                              Date.parse(execution.startedAt)}{' '}
+                            ms
+                          </p>
+                        )}
+                      </div>
+                    </section>
+                  )}
+                  {!managedSelection && (execution || !nodeId) && (
+                    <StepData
+                      execution={execution}
+                      input={owner?.input ?? run.input}
+                      assignments={selectedWork}
+                    />
+                  )}
+                </div>
+              </>
             )}
-            {itemRuns.length > 0 && (
-              <section>
-                <h3>Batch items</h3>
-                <div className={styles.linkedRuns}>
-                  {itemRuns.map((child, index) => (
+          </aside>
+          <section
+            ref={overview}
+            hidden={narrow && drill}
+            id="run-timeline"
+            className={styles.overview}
+            onPointerDown={(e) => {
+              if (e.target === e.currentTarget) stopFollowing();
+            }}
+            onWheel={stopFollowing}
+            onTouchMove={stopFollowing}
+            onKeyDown={(e) => {
+              if (
+                [
+                  'PageUp',
+                  'PageDown',
+                  'Home',
+                  'End',
+                  'ArrowUp',
+                  'ArrowDown',
+                ].includes(e.key)
+              )
+                stopFollowing();
+            }}
+          >
+            <Tabs.Panel
+              value="graph"
+              className={`${styles.graph} ${!definition ? styles.unavailableGraph : ''}`}
+            >
+              {definition ? (
+                visited && (
+                  <RunGraph
+                    key={run.id}
+                    definition={definition}
+                    progress={graphProgress}
+                    selected={nodeId}
+                    onSelect={(nodeId) => {
+                      if (nodeId === execution?.nodeId && owner) {
+                        selectExecution(execution, owner);
+                        return;
+                      }
+                      if (parallelVisit?.nodeId === nodeId) {
+                        selectExecution(parallelVisit);
+                        return;
+                      }
+                      const member = definition.nodes.find(
+                        (node) => node.id === nodeId,
+                      );
+                      const items = graphProgress[nodeId]?.items;
+                      const branch =
+                        items?.find(
+                          (item) => item.execution?.id === execution?.id,
+                        ) ?? (member?.batchId ? undefined : items?.[0]);
+                      select({
+                        nodeId,
+                        ...(branch
+                          ? {
+                              runId: branch.run.id,
+                              executionId: branch.execution?.id,
+                            }
+                          : {}),
+                      });
+                    }}
+                  />
+                )
+              ) : (
+                <p className="hint">
+                  Published version v{run.version} was removed. Graph inspection
+                  and retry are unavailable. Stored results, execution details,
+                  events, and child runs remain available.{' '}
+                  <Button onClick={() => changeTab('activity')}>
+                    View activity
+                  </Button>
+                </p>
+              )}
+            </Tabs.Panel>
+            <Tabs.Panel value="activity" className={styles.log}>
+              <div className={styles.timelineTitle}>
+                <h2>Execution timeline</h2>
+                {current?.executionId && (
+                  <Button variant="ghost" onClick={jumpToCurrent}>
+                    Jump to current
+                  </Button>
+                )}
+              </div>
+              {!run.executions.length && (
+                <p className="hint">No steps recorded yet.</p>
+              )}
+              {narrow && showResult && !drill && (
+                <section className={styles.result}>
+                  <h3>Workflow result</h3>
+                  <pre>
+                    {typeof run.output === 'string'
+                      ? run.output
+                      : JSON.stringify(run.output, null, 2)}
+                  </pre>
+                </section>
+              )}
+              {run.error &&
+                !run.executions.some(
+                  (execution) => execution.error === run.error,
+                ) && (
+                  <details>
+                    <summary>Run error details</summary>
+                    <pre className={styles.errorDetails}>{run.error}</pre>
+                  </details>
+                )}
+              <RunTimeline
+                run={run}
+                selected={showResult ? undefined : execution?.id}
+                graphProgress={graphProgress}
+                runIndex={runIndex}
+                selectExecution={selectExecution}
+                states={progress.runStates}
+                definition={definition}
+              />
+              {childWorkflows.length > 0 && (
+                <>
+                  <h3 className={styles.childTitle}>Child runs</h3>
+                  {childWorkflows.map((child) => (
                     <button
                       key={child.id}
                       className={styles.child}
-                      onClick={() => onOpen(child.id)}
+                      onClick={() => openWorkflow(child)}
                     >
                       <span>
-                        Item {index + 1}
-                        <small>{child.id.slice(0, 8)}</small>
+                        {child.workflowName}
+                        <small>
+                          {child.parentMode === 'detached'
+                            ? 'Started independently · '
+                            : ''}
+                          {child.id.slice(0, 8)}
+                        </small>
                       </span>
                       <StatusBadge
                         status={progress.runStates[child.id] ?? child.status}
@@ -945,437 +1356,21 @@ export function RunInspector({
                       <ArrowUpRight size={14} />
                     </button>
                   ))}
-                </div>
-              </section>
-            )}
-            {execution?.kind === 'parallel' && pathRows.length > 0 && (
-              <section aria-label="Parallel paths">
-                <h3>Paths</h3>
-                <div className={styles.linkedRuns}>
-                  {pathRows.map(({ id, key, run: child }) => {
-                    const step = child?.executions.at(-1);
-                    return step && child ? (
-                      <button
-                        key={id}
-                        type="button"
-                        className={styles.child}
-                        onClick={() => selectExecution(step, child, true)}
-                      >
-                        <span className={styles.branchName}>{key}</span>
-                        <StatusBadge status={pathStatus(child)} />
-                        <ChevronRight size={14} />
-                      </button>
-                    ) : (
-                      <div key={id} className={styles.branchPending}>
-                        <span className={styles.branchName}>{key}</span>
-                        <StatusBadge status={pathStatus(child)} />
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-            {execution?.kind === 'workflow' && (
-              <ChildRunLinks
-                execution={execution}
-                runIndex={runIndex}
-                states={progress.runStates}
-                onOpen={(child) => openWorkflow(child)}
-              />
-            )}
-            {execution?.kind === 'agent' && (
-              <ToolCallLinks
-                execution={execution}
-                runIndex={runIndex}
-                states={progress.runStates}
-                onSelect={(step, call) => selectExecution(step, call, true)}
-              />
-            )}
-            {owner?.batchNodeId && owner.id !== run.id && (
-              <Button onClick={() => onOpen(owner.id, execution?.id)}>
-                Open item run
-              </Button>
-            )}
-            {selected && !execution && (
-              <p className={styles.statePanel}>
-                {node?.batchId && !owner
-                  ? 'Choose an item above to see its data.'
-                  : 'This step has not started.'}
-              </p>
-            )}
-            {execution?.humanInput && owner && (
-              <section className={styles.statePanel} aria-label="Human input">
-                <p>{execution.humanInput.question}</p>
-                <Button
-                  component={Link}
-                  to={reviewHref({
-                    kind: 'human',
-                    runId: owner.id,
-                    executionId: execution.id,
-                  })}
-                >
-                  {execution.externalInput?.acceptedAt
-                    ? 'View answer and evidence'
-                    : requestActionLabel('human', undefined, execution.label)}
-                </Button>
-              </section>
-            )}
-            {waitingForInput && owner && !execution.humanInput && (
-              <section
-                className={styles.statePanel}
-                aria-label="External input status"
-              >
-                {(inputHeld ||
-                  Boolean(execution.externalInput?.revision) ||
-                  progressLabel !== 'Waiting for external input') && (
-                  <p className="hint" role="status">
-                    {inputHeld
-                      ? 'Acceptance on hold'
-                      : execution.externalInput?.revision
-                        ? 'Waiting for acceptance'
-                        : 'Waiting for external input'}
-                    {execution.externalInput?.revision
-                      ? ` · Revision ${execution.externalInput.revision} pending`
-                      : ''}
-                  </p>
-                )}
-                <p className="hint">
-                  Waiting since {new Date(execution.startedAt).toLocaleString()}
-                </p>
-                <CopyButton
-                  value={JSON.stringify({
-                    runId: owner.id,
-                    executionId: execution.id,
-                  })}
-                >
-                  {({ copied, copy }) => (
-                    <Button variant="secondary" onClick={copy}>
-                      {copied ? 'Copied' : 'Copy submission target'}
-                    </Button>
-                  )}
-                </CopyButton>
-              </section>
-            )}
-            {execution?.resumeAt && (
-              <p className={styles.statePanel}>
-                {execution.status === 'waiting'
-                  ? 'Resumes at'
-                  : 'Scheduled for'}{' '}
-                {new Date(execution.resumeAt).toLocaleString()}
-              </p>
-            )}
-            {execution?.port === 'timeout' && (
-              <p className={styles.statePanel}>
-                Followed Timeout with the original input.
-              </p>
-            )}
-            {(execution?.kind === 'script' ||
-              execution?.kind === 'fetch' ||
-              execution?.kind === 'workflow') &&
-              execution.port === 'failed' && (
-                <p className={styles.statePanel}>
-                  Followed Failed with error data.
-                </p>
+                </>
               )}
-            {execution?.background && (
-              <section>
-                <h3>Script execution</h3>
-                <div className={styles.statePanel}>
-                  <p className="hint">
-                    Background Script: {execution.background.state}. Deadline{' '}
-                    {new Date(execution.background.deadline).toLocaleString()}.
-                  </p>
-                  {execution.background.progress && (
-                    <details>
-                      <summary>Script progress</summary>
-                      <pre className={styles.errorDetails}>
-                        {execution.background.progress}
-                      </pre>
-                    </details>
-                  )}
-                </div>
-              </section>
-            )}
-            {execution?.check && (
-              <section>
-                <h3>Latest check</h3>
-                <div className={styles.statePanel}>
-                  <p className="hint">
-                    Check {execution.check.count} at{' '}
-                    {new Date(execution.check.at).toLocaleString()}
-                    {execution.check.error
-                      ? ` failed: ${execution.check.error}`
-                      : ''}
-                  </p>
-                  {execution.nextCheckAt && (
-                    <p className="hint">
-                      Next check{' '}
-                      {new Date(execution.nextCheckAt).toLocaleString()}
-                    </p>
-                  )}
-                  {execution.timeoutAt && (
-                    <p className="hint">
-                      Deadline {new Date(execution.timeoutAt).toLocaleString()}
-                    </p>
-                  )}
-                  {execution.check.output !== undefined && (
-                    <JsonEditor
-                      label="Last check output"
-                      rows={5}
-                      value={execution.check.output}
-                    />
-                  )}
-                </div>
-              </section>
-            )}
-            {(execution?.kind === 'switch' ||
-              execution?.kind === 'condition') &&
-              execution.port && (
-                <p className={styles.statePanel}>
-                  Followed route <strong>{execution.port}</strong>.
-                </p>
-              )}
-            {data.stalls?.items
-              .filter((s) => s.executionId === execution?.id)
-              .map((s) => (
-                <section key={s.id}>
-                  <h3>Stalled</h3>
-                  <p className={styles.statePanel}>
-                    {stallLabels[s.kind]} after {formatDuration(s.thresholdMs)}{' '}
-                    of active time. Waiting since{' '}
-                    {new Date(s.since).toLocaleString()}.
-                  </p>
-                </section>
-              ))}
-            {execution &&
-              data.work
-                .filter(
-                  (w) => w.executionId === execution.id && w.maxExecutionMs,
-                )
-                .map((w) => (
-                  <p className="hint" key={w.id}>
-                    {w.status === 'claimed'
-                      ? `Attempt ${w.attempt} active execution limit`
-                      : 'Active execution limit per attempt'}
-                    : {formatDuration(w.maxExecutionMs!)}. Lease renewal does
-                    not extend this limit.
-                  </p>
+              <details className={styles.events}>
+                <summary>Run events · {events.length}</summary>
+                {events.map((e) => (
+                  <div key={e.id}>
+                    <time>{new Date(e.at).toLocaleTimeString()}</time>
+                    <span>{e.message}</span>
+                  </div>
                 ))}
-            {execution?.error && (
-              <details key={execution.id} className={styles.errorPanel} open>
-                <summary>Error details</summary>
-                <pre className={styles.errorDetails}>{execution.error}</pre>
               </details>
-            )}
-            {execution?.request && (
-              <section>
-                <div className={styles.statePanel}>
-                  <JsonEditor
-                    label="HTTP request"
-                    rows={5}
-                    value={execution.request}
-                  />
-                  {execution.completedAt && (
-                    <p className="hint">
-                      Duration:{' '}
-                      {Date.parse(execution.completedAt) -
-                        Date.parse(execution.startedAt)}{' '}
-                      ms
-                    </p>
-                  )}
-                </div>
-              </section>
-            )}
-            {!managedSelection && (execution || !nodeId) && (
-              <StepData
-                execution={execution}
-                input={run.input}
-                assignments={selectedWork}
-              />
-            )}
-          </div>
-        </aside>
-        {collapsible && (
-          <button
-            className={styles.toggleTimeline}
-            aria-controls="run-timeline"
-            aria-expanded={timelineOpen}
-            onClick={() => setTimelineOpen((open) => !open)}
-          >
-            {timelineOpen ? (
-              <ChevronDown size={16} aria-hidden />
-            ) : (
-              <ChevronRight size={16} aria-hidden />
-            )}
-            Execution timeline
-          </button>
-        )}
-        <section
-          id="run-timeline"
-          hidden={!!collapsible && !timelineOpen}
-          className={styles.overview}
-        >
-          <div
-            className={`${styles.graph} ${!definition ? styles.unavailableGraph : ''}`}
-          >
-            {definition ? (
-              <RunGraph
-                key={run.id}
-                definition={definition}
-                progress={graphProgress}
-                selected={nodeId}
-                onSelect={(nodeId) => {
-                  if (parallelVisit?.nodeId === nodeId) {
-                    selectExecution(parallelVisit);
-                    return;
-                  }
-                  const member = definition.nodes.find(
-                    (node) => node.id === nodeId,
-                  );
-                  const branch = member?.parallelId
-                    ? graphProgress[nodeId]?.items[0]
-                    : undefined;
-                  select({
-                    nodeId,
-                    ...(branch
-                      ? {
-                          runId: branch.run.id,
-                          executionId: branch.execution?.id,
-                        }
-                      : {}),
-                  });
-                }}
-              />
-            ) : (
-              <p className="hint">
-                Published version v{run.version} was removed. Graph inspection
-                and retry are unavailable. Stored results, execution details,
-                events, and child runs remain available.
-              </p>
-            )}
-          </div>
-          <div className={styles.log}>
-            <div className="section-heading">
-              <h3>Execution timeline</h3>
-            </div>
-            {run.error &&
-              !run.executions.some(
-                (execution) => execution.error === run.error,
-              ) && (
-                <details>
-                  <summary>Run error details</summary>
-                  <pre className={styles.errorDetails}>{run.error}</pre>
-                </details>
-              )}
-            {run.executions.map((e, i) => {
-              const expanded =
-                e.kind === 'parallel' &&
-                parallelVisit?.id === e.id &&
-                collapsedParallelVisit !== e.id &&
-                pathRows.length > 0;
-              return (
-                <div key={e.id}>
-                  <TimelineStep
-                    step={e}
-                    owner={run}
-                    index={i}
-                    expanded={e.kind === 'parallel' ? expanded : undefined}
-                    selected={execution?.id === e.id}
-                    running={
-                      graphProgress[e.nodeId]?.items[0]?.execution?.id ===
-                        e.id && graphProgress[e.nodeId]?.state === 'running'
-                    }
-                    onSelect={() => {
-                      selectExecution(e);
-                      if (expanded && execution?.id === e.id)
-                        setCollapsedParallelVisit(e.id);
-                    }}
-                  />
-                  {expanded && (
-                    <div
-                      className={styles.parallelHistory}
-                      id={`paths-${e.id}`}
-                    >
-                      {pathRows.map(({ id, key, run: child }) => (
-                        <section
-                          key={id}
-                          aria-label={key}
-                          className={styles.pathHistory}
-                        >
-                          <div className={styles.pathHeading}>
-                            <h4>{key}</h4>
-                            <StatusBadge status={pathStatus(child)} />
-                          </div>
-                          {child?.executions.map((step) => (
-                            <TimelineStep
-                              key={step.id}
-                              step={step}
-                              owner={child}
-                              selected={execution?.id === step.id}
-                              running={
-                                graphProgress[step.nodeId]?.items[0]?.execution
-                                  ?.id === step.id &&
-                                graphProgress[step.nodeId]?.state === 'running'
-                              }
-                              onSelect={() => selectExecution(step, child)}
-                            />
-                          ))}
-                        </section>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            {childWorkflows.length > 0 && (
-              <>
-                <h3 className={styles.childTitle}>Child runs</h3>
-                {childWorkflows.map((child) => (
-                  <button
-                    key={child.id}
-                    className={styles.child}
-                    onClick={() => openWorkflow(child)}
-                  >
-                    <span>
-                      {child.workflowName}
-                      <small>
-                        {child.parentMode === 'detached'
-                          ? 'Started independently · '
-                          : ''}
-                        {child.id.slice(0, 8)}
-                      </small>
-                    </span>
-                    <StatusBadge
-                      status={progress.runStates[child.id] ?? child.status}
-                    />
-                    <ArrowUpRight size={14} />
-                  </button>
-                ))}
-              </>
-            )}
-            <details className={styles.events}>
-              <summary>Run events · {events.length}</summary>
-              {events.map((e) => (
-                <div key={e.id}>
-                  <time>{new Date(e.at).toLocaleTimeString()}</time>
-                  <span>{e.message}</span>
-                </div>
-              ))}
-            </details>
-            {hasWorkflowResult && (
-              <section id="workflow-result" className={styles.result}>
-                <h3>Workflow result</h3>
-                {typeof run.output === 'string' ? (
-                  <pre>{run.output}</pre>
-                ) : (
-                  <JsonEditor label="Output" value={run.output} />
-                )}
-              </section>
-            )}
-          </div>
-          <RunUsage id={id} />
-        </section>
-      </div>
+            </Tabs.Panel>
+          </section>
+        </div>
+      </Tabs>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { guardFolder } from './runFolders.js';
 import {
   uncertainClaimCollection,
   type UncertainClaim,
@@ -152,6 +153,7 @@ export class WorkResources {
       executionId,
     });
     if (operation?.runId === runId) {
+      guardFolder(this.store, runId, executionId, false);
       this.store.remove(uncertainOperationCollection, operation.id);
       this.store.touchRun(runId);
       this.notify(

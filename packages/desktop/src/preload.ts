@@ -23,6 +23,9 @@ if (
     window.dispatchEvent(new Event('interlock-cli-changed')),
   );
   contextBridge.exposeInMainWorld('interlockSettings', {
+    canOpenRunFolder: () => ipcRenderer.invoke('settings:canOpenRunFolder'),
+    openRunFolder: (id: string) =>
+      ipcRenderer.invoke('settings:openRunFolder', id),
     status: () => ipcRenderer.invoke('settings:status'),
     cliStatus: () => ipcRenderer.invoke('settings:cliStatus'),
     choose: () => ipcRenderer.invoke('settings:choose'),

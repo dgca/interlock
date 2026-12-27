@@ -439,3 +439,16 @@ To author a preset selection in JSON, set `executorMode: "preset"` and put the p
 - Selections in Executor use stable IDs. Renaming a preset keeps those selections working. Update existing references by name after a rename.
 - Bundles keep named requirements and stable references in `modelAliases`. They exclude local candidates, permission overrides, and profile details. The destination must configure the corresponding local preset.
 - Claim receipts retain the captured preset revision and chosen candidate for [report attribution](usage-reporting.md#metrics-and-limits).
+
+## Run folder access
+
+The assignment describes the owning run folder separately from task input. Interlock adds no allowed directory or tool and keeps the execution working directory. Check the path scope and existing permissions before accessing files.
+
+| Harness     | Read only                      | Standard                                                 | Full access                        |
+| ----------- | ------------------------------ | -------------------------------------------------------- | ---------------------------------- |
+| Codex       | Read-only sandbox              | Workspace writes only. An external folder can be denied. | Existing host permissions          |
+| Claude Code | Plan mode and read-only guards | Existing permission review                               | Bypass mode with native deny rules |
+| Pi          | Read tools only                | Existing edit and command review                         | Existing tool access               |
+| Custom      | Integration enforces read only | Integration handles approvals                            | Integration and host restrictions  |
+
+HTTP, command launchers and generic pull workers receive engine-host information. Only a [paired runner](hosting.md#shared-run-folders) can translate it automatically. Never raise permissions to retry a denied write.

@@ -1,3 +1,4 @@
+import { guardFolder } from './runFolders.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   assertContract,
@@ -129,6 +130,7 @@ export class OperationJobs {
       this.beginScriptAttempt(run, execution);
       this.markOperationStarted(run, execution);
       const controller = new AbortController();
+      guardFolder(this.store, run.id, execution.id, true);
       this.localJobs.set(execution.id, controller);
       const job: Promise<LocalOperationResult> = (() => {
         try {
@@ -174,6 +176,8 @@ export class OperationJobs {
           }),
         )
         .then((result) => {
+          if (!this.stopped && (!('uncertain' in result) || !result.uncertain))
+            guardFolder(this.store, run.id, execution.id, false);
           if (this.stopped) return;
           this.store.transaction(() => {
             const latest = this.run(run.id);
@@ -506,6 +510,7 @@ export class OperationJobs {
       return;
     this.markOperationStarted(run, execution);
     const controller = new AbortController();
+    guardFolder(this.store, run.id, execution.id, true);
     this.localJobs.set(execution.id, controller);
     this.pollCheckChanged(run.id);
     const job: Promise<{ output: Json; resolvedCwd?: string }> =
@@ -552,6 +557,8 @@ export class OperationJobs {
       resolvedCwd?: string;
     }) => {
       if (this.stopped) return;
+      if (!result.uncertain)
+        guardFolder(this.store, run.id, execution.id, false);
       this.store.transaction(() => {
         const latest = this.run(run.id);
         const current = latest.executions.at(-1);

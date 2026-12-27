@@ -4,7 +4,7 @@ This page is for contributors working from a source checkout. Repository rules, 
 
 ## Run from source
 
-You need Node.js 24.13 or later and pnpm 11.7.
+You need Node.js 24.13 or later and pnpm 11.7. Building or testing native run folder operations also requires a C compiler. Use the Xcode command line tools on macOS, or `cc` with static libc and kernel headers on Linux. Cross-platform package validation uses `file` to inspect each binary. Installed packages include the helpers.
 
 ```sh
 pnpm install

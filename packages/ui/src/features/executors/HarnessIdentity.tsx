@@ -33,7 +33,14 @@ export function HarnessIdentity({ profile }: { profile: HarnessProfile }) {
       <div className={styles.identity}>
         <strong>{label}</strong>
         {isRunner ? (
-          <RunnerIdentityDetails client={client} />
+          <>
+            <RunnerIdentityDetails client={client} />
+            <p>
+              {client?.runFolders
+                ? 'Shared run folders supported'
+                : 'Run folders on engine host only'}
+            </p>
+          </>
         ) : (
           <p>
             {profile.harness === 'custom'

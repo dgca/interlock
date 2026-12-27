@@ -97,3 +97,5 @@ Restart with the same database and working-directory options if you customized t
 Schema upgrades are one-way; see [Upgrading](upgrading.md) for backups, schema changes and how to restore an earlier version.
 
 Continue with [Workflows and runs](quickstart.md), or [connect an agent](agents.md) if you already have a procedure to run.
+
+Published macOS and Linux packages include the cleanup helper for x64 and arm64. If the helper or filesystem cannot support safe removal, timed cleanup is unavailable. Run folders still work. [Check folder retention](history-cleanup.md#run-folder-retention) before enabling it.

@@ -631,3 +631,18 @@ Library/workflow pauses use `manage_pause` for bounded discovery, independent cr
 ## Inspect queued starts
 
 Workflow `maxActiveRuns` and `excludeStages` control admission. `start_run` also accepts `priority`, `after`, and `onActiveExternalTask`. A successful response can have `runStatus:"queued"`, no assignments, and `waiting.kind:"admission_queue"` with position, priority, and blockers. Resume that run with a briefing or change wait. Failed or cancelled dependencies keep it queued until you cancel it and choose a new attempt. `list_runs` accepts `status:"queued"`; `cancel_run` stops waiting starts. See [start admission and task policy](idempotent-run-starts.md).
+
+## Share files between steps
+
+In local JavaScript Scripts, read `process.env.INTERLOCK_RUN_DIR`. In Bash use `"$INTERLOCK_RUN_DIR"`. Check that the value exists before writing. It is reserved even in minimal environments, background jobs and polling checks. A saved binding or inherited value cannot override it. Keep secrets and file contents out of step output and history. Each child or Batch item has its own folder. Repeated steps in one run share the folder.
+
+For example, this JavaScript Script saves a note without changing the working directory.
+
+```js
+const { writeFile } = await import('node:fs/promises');
+const { join } = await import('node:path');
+const folder = process.env.INTERLOCK_RUN_DIR;
+if (!folder) throw new Error('No run folder available');
+await writeFile(join(folder, 'note.txt'), 'Review complete');
+return { saved: true };
+```

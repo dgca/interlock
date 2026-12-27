@@ -203,3 +203,12 @@ it('rejects patterns that would allow any command', () => {
       pattern,
     ).toBe(false);
 });
+
+it('keeps run folders outside the worktree edit policy', () => {
+  const folder = join(scratch, 'runs', 'example');
+  mkdirSync(folder, { recursive: true });
+  for (const harness of ['claude-code', 'codex'] as const)
+    expect(
+      allows({ kind: 'edit', paths: [join(folder, 'notes')] }, harness),
+    ).toBeUndefined();
+});

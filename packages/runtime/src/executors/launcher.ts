@@ -130,6 +130,7 @@ export class LauncherSupervisor {
       attempt: work.attempt,
       claimTicket,
       prompt: work.prompt,
+      runFolder: work.runFolder,
       input: work.input,
       outputSchema: work.outputSchema,
       cwd,

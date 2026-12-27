@@ -1,3 +1,4 @@
+import { guardFolder } from './runFolders.js';
 import {
   InterlockError,
   type NodeExecution,
@@ -112,6 +113,7 @@ export class BackgroundScriptControl {
             'Only uncertain background Scripts can be reconciled',
           );
         background.state = 'reconciled';
+        guardFolder(this.store, run.id, execution.id, false);
         this.resources.endExecution(run.id, execution, true);
         this.resources.releaseExecution(
           run.id,

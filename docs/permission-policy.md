@@ -70,3 +70,5 @@ Under a policy, an Agent that can edit workflows over MCP can still add Script n
 ## Approvals in the report
 
 The workflow report's **Permission approvals** section lists, per run, how many permission requests asked a person and how many the policy allowed, and any rule that was not applied. `workflow_report` returns the same data as `approvals`. Questions are not counted, and connected agents' own permission prompts are not visible to Interlock.
+
+A run folder path in an assignment grants no additional access. Worktree edit rules apply only within their existing scope. In particular, Codex Standard can deny a write outside the workspace. See [Run folder access](managed-executors.md#run-folder-access).

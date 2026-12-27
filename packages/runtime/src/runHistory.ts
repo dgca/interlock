@@ -1,3 +1,4 @@
+import { retainFolders } from './runFolders.js';
 import {
   InterlockError,
   historyPreviewSchema,
@@ -235,6 +236,7 @@ export class RunHistory {
         'runStarts',
         selected,
       ).length;
+      retainFolders(this.store, selected);
       this.markDeleted(selected);
       this.store.deleteHistoryDocuments(selected);
       return {

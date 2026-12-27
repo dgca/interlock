@@ -1,3 +1,4 @@
+import { inspectFolder } from './runFolders.js';
 import {
   InterlockError,
   previewRunCancellationSchema,
@@ -55,12 +56,17 @@ export class RunInspection {
       if (work.executor) work.managedExecution = this.executors.describe(work);
     return state;
   }
-  projectRun(id: string, override?: Run) {
+  projectRun(
+    id: string,
+    override?: Run,
+    onCurrent?: (runId: string, executionId?: string) => void,
+  ) {
     const children = override?.executions.at(-1)?.childRunIds ?? [];
     return createRunProjector(
       this.store,
       this.overlayProjection(this.store.currentProjection([id, ...children])),
       override,
+      onCurrent,
     )(id);
   }
   projectRuns<T extends { id: string }>(runs: T[]) {
@@ -89,10 +95,16 @@ export class RunInspection {
       .runTrees(ids)
       .filter((child) => child.id !== id);
     for (const child of descendants) ids.add(child.id);
+    const folders = new Map<string, ReturnType<typeof inspectFolder>>();
+    const folder = (owner: string) => {
+      if (!folders.has(owner))
+        folders.set(owner, inspectFolder(this.store, owner));
+      return folders.get(owner);
+    };
     const descendantWork = this.store
       .forRuns<WorkRequest>('work', ids)
       .map((work) => {
-        const { token, ...visible } = this.describeWork(work);
+        const { token, ...visible } = this.describeWork(work, folder);
         // Full inspectors need exact request links, never the action payload or answers.
         const managed = visible.managedExecution;
         const pending =
@@ -115,8 +127,14 @@ export class RunInspection {
     const definition = this.store.getVersion(run.workflowId, run.version);
     const chain = this.chains.read(run);
     const workspace = this.workspace(run);
+    let currentVisit: { runId: string; executionId?: string } | undefined;
+    const projected = this.projectRun(id, undefined, (runId, executionId) => {
+      currentVisit = { runId, executionId };
+    });
     return {
-      run: { ...run, ...this.projectRun(id) },
+      runFolder: folder(id),
+      currentVisit,
+      run: { ...run, ...projected },
       ...(workspace ? { workspace } : {}),
       externalInputHeldByRunId: this.store.externalInputHoldOwner(run.id),
       ...(handledFailure ? { handledFailure } : {}),
@@ -179,13 +197,16 @@ export class RunInspection {
     );
     return caller ? { runId: parent.id, executionId: caller.id } : undefined;
   }
-  describeWork(work: WorkRequest): WorkRequest {
+  describeWork(
+    work: WorkRequest,
+    folder = (owner: string) => inspectFolder(this.store, owner),
+  ): WorkRequest {
     const {
       expiredClaims: _receipts,
       holdReceipt: _holdReceipt,
       ...visible
     } = work;
-    work = visible;
+    work = { ...visible, runFolder: folder(work.runId) };
     const reservations = work.resources?.length
       ? this.resources.forWork(work.id)
       : [];
@@ -262,7 +283,7 @@ export class RunInspection {
     }));
   }
   cancellationSelection(id: string, includeDetached: boolean) {
-    return discoverRunTree(this.store.historyRuns(), id, includeDetached);
+    return discoverRunTree(this.store.historyRuns(id), id, includeDetached);
   }
   cancellationReference(run: ReturnType<Store['historyRuns']>[number]) {
     return {

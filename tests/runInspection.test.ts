@@ -178,6 +178,15 @@ it('keeps full inspection scoped to ordered related runs, work, holds, and selec
     return parse(text, reviver);
   });
   try {
+    const history = vi.spyOn(e.store, 'historyRuns');
+    e.previewRunCancellation({
+      id: root.id,
+      includeDetached: true,
+      offset: 0,
+      limit: 1,
+    });
+    expect(history).toHaveBeenCalledWith(root.id);
+    history.mockRestore();
     expect(e.inspect(root.id)).toEqual(before);
     expect(e.inspect(item.id)).toEqual(legacy);
   } finally {

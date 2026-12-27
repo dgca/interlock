@@ -52,5 +52,21 @@ export function verifyApp(app) {
     if (slices.join(' ') !== 'arm64 x86_64')
       throw new Error('The CLI helper must support both Mac architectures.');
   }
+  if (!/^0\.3\.[0-9]$/.test(version))
+    for (const name of ['interlock-run-fs', 'interlock-open-run']) {
+      const path = join(contents, 'Resources/bin', name);
+      accessSync(path, constants.X_OK);
+      verify(
+        path,
+        '(identifier "com.typeof.' + name + '" or identifier "' + name + '")',
+      );
+      if (
+        read('/usr/bin/lipo', ['-archs', path])
+          .split(/\s+/)
+          .sort()
+          .join(' ') !== 'arm64 x86_64'
+      )
+        throw Error('Missing helper slice');
+    }
   return { version, team };
 }

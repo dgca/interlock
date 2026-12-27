@@ -166,8 +166,8 @@ export class Store {
   waitingScriptApprovals() {
     return scriptApprovals.waitingScriptApprovals(this.db);
   }
-  historyRuns() {
-    return historyRuns(this.db);
+  historyRuns(root?: string) {
+    return historyRuns(this.db, root);
   }
   historyInventory(ids: Set<string>) {
     return historyInventory(this.db, ids);
@@ -288,30 +288,8 @@ export class Store {
         .all(),
     );
   }
-  /** Source run, descendants including detached runs, and their continuations. */
-  sourceRunTree(runId: string): Run[] {
-    return readRuns(
-      this.db,
-      this.db
-        .prepare(
-          `
-      WITH RECURSIVE tree(id) AS (
-        SELECT ?
-        UNION
-        SELECT d.id FROM tree CROSS JOIN documents d
-          ON json_extract(d.value, '$.parentRunId') = +tree.id
-          WHERE d.collection = 'runs'
-        UNION
-        SELECT json_extract(d.value, '$.chain.nextRunId')
-          FROM tree CROSS JOIN documents d ON d.collection = 'runs' AND d.id = tree.id
-          WHERE json_type(d.value, '$.chain.nextRunId') = 'text'
-      )
-      SELECT d.value FROM tree CROSS JOIN documents d
-        ON d.collection = 'runs' AND d.id = tree.id ORDER BY d.rowid
-    `,
-        )
-        .all(runId),
-    );
+  sourceRunTree(runId: string) {
+    return this.runScopes.sourceRunTree(runId);
   }
   scheduleFires(triggerId: string, offset = 0, limit = 20) {
     const total = Number(
@@ -381,6 +359,17 @@ export class Store {
       )
       .all(includeReleased ? 1 : 0, workflowId ?? null)
       .map((row) => JSON.parse(row.value as string));
+  }
+  get inTransaction() {
+    return this.transactionDepth !== 0;
+  }
+  documentPage<T>(collection: string, after: string, limit: number): T[] {
+    return this.db
+      .prepare(
+        'SELECT value FROM documents WHERE collection = ? AND id > ? ORDER BY id LIMIT ?',
+      )
+      .all(collection, after, limit)
+      .map((row) => JSON.parse(String(row.value)) as T);
   }
   list<T>(collection: string): T[] {
     const rows = this.db

@@ -102,15 +102,12 @@ it('opens the exact managed command from either inspector and leaves the convers
           await region.evaluate((el) => el.clientHeight),
         ).toBeGreaterThanOrEqual(180);
         await page.setViewportSize({ width: 390, height: 844 });
-        const timeline = page.getByRole('button', {
-          name: 'Execution timeline',
-        });
-        await timeline.waitFor();
-        expect(await timeline.getAttribute('aria-expanded')).toBe('false');
-        await timeline.click();
         await page
           .getByRole('heading', { name: 'Execution timeline' })
           .waitFor();
+        const row = page.locator('[data-visit="' + work.executionId + '"]');
+        await row.press('Enter');
+        await page.getByRole('button', { name: 'Back to activity' }).waitFor();
         expect(
           await region.evaluate((el) => getComputedStyle(el).overflowY),
         ).toBe('visible');

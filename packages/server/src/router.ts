@@ -70,6 +70,7 @@ import {
   setBudgetSchema,
   retentionScopeSchema,
   retentionUpdateSchema,
+  folderUpdateSchema,
   historyPreviewSchema,
   historyDeletionSchema,
   modelAliasReadSchema,
@@ -617,6 +618,10 @@ export const appRouter = t.router({
       .mutation(({ ctx, input }) =>
         inputMutation(() => ctx.engine.externalInputs.mutate(input)),
       ),
+    folderSettings: p.query(({ ctx }) => ctx.engine.folders.settings()),
+    configureFolders: p
+      .input(folderUpdateSchema)
+      .mutation(({ ctx, input }) => ctx.engine.folders.configure(input)),
     retentionSettings: p
       .input(retentionScopeSchema.default({}))
       .query(({ ctx, input }) => ctx.engine.retention.settings(input)),

@@ -10,7 +10,7 @@
         "tests/fixtures/*.{mjs,ts}"
       ],
       "project": ["scripts/**/*.{mjs,ts}", "tests/**/*.{mjs,ts}"],
-      "ignoreBinaries": ["codex", "mkfifo"]
+      "ignoreBinaries": ["cc", "codex", "file", "mkfifo"]
     },
     "packages/cli": {
       "entry": ["src/bin.ts", "src/index.ts"]

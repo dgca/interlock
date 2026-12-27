@@ -1,3 +1,4 @@
+import { inspectFolder } from '../runFolders.js';
 import { randomUUID } from 'node:crypto';
 import type {
   ExecutorProfile,
@@ -219,7 +220,10 @@ export class ExecutorDispatch {
       workflowId !== undefined &&
       !this.engine.pauses.applicable(workflowId).length
     )
-      return work as WorkRequest & { executor: string };
+      return {
+        ...work,
+        runFolder: inspectFolder(this.engine.store, work.runId),
+      } as WorkRequest & { executor: string };
   }
   async scan() {
     if (this.scanning || this.stopped) return;

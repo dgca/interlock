@@ -1,3 +1,4 @@
+import { RunFolders } from './runFolders.js';
 import { AccessTokens } from './accessTokens.js';
 import { EventTriggers } from './eventTriggers.js';
 import { RunVersions } from './runVersions.js';
@@ -112,7 +113,7 @@ import { WorkHolds } from './workHolds.js';
 import { ExternalInputs } from './externalInputs.js';
 import { AssignmentSizes } from './assignmentSize.js';
 import { ContextContinuityGroups } from './contextContinuity.js';
-import { claimTokenHash, expiredClaimMessage } from './leases.js';
+import { expiredClaimMessage } from './leases.js';
 
 import { now, terminal, message } from './engineHelpers.js';
 export type { Worker } from './engineTypes.js';
@@ -132,6 +133,7 @@ export class Engine {
   readonly stalls: Stalls;
   readonly triggers: WorkflowTriggers;
   readonly history: RunHistory;
+  readonly folders: RunFolders;
   readonly retention: HistoryRetention;
   readonly executors: ExecutorManager;
   readonly continuation: Continuation;
@@ -422,6 +424,16 @@ export class Engine {
       (ids) => this.inspection.historyDeletionBlockers(ids),
       () =>
         queueMicrotask(() => this.listeners.forEach((listener) => listener())),
+    );
+    this.folders = new RunFolders(
+      store,
+      () => this.nowMs(),
+      (id) =>
+        this.quiescence(id).quiescent &&
+        !this.inspection.historyDeletionBlockers(
+          new Set(this.store.sourceRunTree(id).map((run) => run.id)),
+        ).length,
+      (run) => this.save(run),
     );
     this.retention = new HistoryRetention(store, this.history);
     this.trials = new TrialEnvironments(store, options.trialRoot, () =>
@@ -714,6 +726,7 @@ export class Engine {
   }
   private save(run: Run) {
     run.updatedAt = now();
+    this.folders.track(run);
     this.store.put('runs', run);
   }
   get startupSettings() {
@@ -1254,90 +1267,67 @@ export class Engine {
   }
   pump() {
     if (this.stopped) return;
-    this.store.transaction(() => {
-      this.refreshTerminalScripts();
-      this.triggers.tick();
-      this.pauses.refresh();
-      this.budgets.refresh();
-      this.resources.refresh();
-      for (const state of this.store.workState('claimed')) {
-        const deadline = this.stalls.deadlineExpired(state);
-        if (!deadline && !(Date.parse(state.leaseUntil!) <= this.nowMs()))
-          continue;
-        const work = this.store.get<WorkRequest>('work', state.id);
-        if (work?.status !== 'claimed' || work.attempt !== state.attempt)
-          continue;
-        if (deadline) {
-          this.event(
-            this.run(work.runId),
-            'work.execution_timed_out',
-            `${work.label}: maximum active execution duration reached`,
-          );
-          this.claims.releaseFailure(
-            work,
-            'Maximum active execution duration reached',
-            'deadline',
-          );
-        } else {
-          work.expiredClaims = [
-            ...(work.expiredClaims ?? []),
-            {
-              tokenHash: claimTokenHash(work.token!),
-              expiredAt: work.leaseUntil!,
-              attempt: work.attempt,
-            },
-          ];
-          this.claims.releaseFailure(work, 'Worker lease expired', 'expiry');
-        }
-      }
-      this.toolCalls.tick();
-      const continuedChains = new Set<string>();
-      let changed = true,
-        rounds = 0;
-      while (changed && rounds++ < 2000) {
+    let rounds = 0;
+    const continuedChains = new Set<string>();
+    do {
+      this.store.transaction(() => {
+        this.refreshTerminalScripts();
+        this.triggers.tick();
         this.pauses.refresh();
         this.budgets.refresh();
         this.resources.refresh();
-        changed = this.testbench.advance();
-        if (
-          new RunAdmission(this.store).promote((run) =>
-            this.event(run, 'run.admitted', 'Start admitted'),
-          )
-        )
-          changed = true;
-        const due = this.store.dueAgentExecutions(
-          new Date(this.nowMs()).toISOString(),
-        );
-        // Earlier advances can cancel or resume descendants in this same pass.
-        for (const { run, execution } of this.store.activeRunState()) {
-          if (run.status === 'queued') continue;
+        this.claims.expireDue();
+        this.toolCalls.tick();
+        let changed = true;
+        while (changed && rounds++ < 2000) {
+          this.pauses.refresh();
+          this.budgets.refresh();
+          this.resources.refresh();
+          changed = this.testbench.advance();
           if (
-            execution?.status === 'waiting' &&
-            execution.nodeId === run.cursor &&
-            !execution.resourceBlocked &&
-            (execution.kind === 'input' ||
-              (execution.kind === 'agent' && !due.has(execution.id)) ||
-              (execution.kind === 'wait' &&
-                execution.resumeAt &&
-                Date.parse(execution.resumeAt) > this.nowMs() &&
-                (!execution.timeoutAt ||
-                  Date.parse(execution.timeoutAt) > this.nowMs())))
+            new RunAdmission(this.store).promote((run) =>
+              this.event(run, 'run.admitted', 'Start admitted'),
+            )
           )
-            continue;
-          const candidate = this.run(run.id);
-          if (candidate.chain && continuedChains.has(candidate.chain.rootRunId))
-            continue;
-          const before = this.chains.read(candidate)?.latestRunId;
-          if (this.advance(candidate)) changed = true;
-          if (
-            candidate.chain &&
-            this.chains.read(candidate)?.latestRunId !== before
-          )
-            continuedChains.add(candidate.chain.rootRunId);
+            changed = true;
+          const due = this.store.dueAgentExecutions(
+            new Date(this.nowMs()).toISOString(),
+          );
+          // Earlier advances can cancel or resume descendants in this same pass.
+          for (const { run, execution } of this.store.activeRunState()) {
+            if (run.status === 'queued' || this.folders.pending(run.id))
+              continue;
+            if (
+              execution?.status === 'waiting' &&
+              execution.nodeId === run.cursor &&
+              !execution.resourceBlocked &&
+              (execution.kind === 'input' ||
+                (execution.kind === 'agent' && !due.has(execution.id)) ||
+                (execution.kind === 'wait' &&
+                  execution.resumeAt &&
+                  Date.parse(execution.resumeAt) > this.nowMs() &&
+                  (!execution.timeoutAt ||
+                    Date.parse(execution.timeoutAt) > this.nowMs())))
+            )
+              continue;
+            const candidate = this.run(run.id);
+            if (
+              candidate.chain &&
+              continuedChains.has(candidate.chain.rootRunId)
+            )
+              continue;
+            const before = this.chains.read(candidate)?.latestRunId;
+            if (this.advance(candidate)) changed = true;
+            if (
+              candidate.chain &&
+              this.chains.read(candidate)?.latestRunId !== before
+            )
+              continuedChains.add(candidate.chain.rootRunId);
+          }
         }
-      }
-      this.resources.refresh();
-    });
+        this.resources.refresh();
+      });
+    } while (this.folders.prepare() && rounds < 2000);
     this.operationJobs.startDue();
     this.store.transaction(() => {
       this.stalls.tick();
@@ -1360,6 +1350,7 @@ export class Engine {
           this.store.remove('eventAttentionStates', state.id);
       this.triggers.events.tick();
     });
+    this.folders.tick();
     this.retention.tick();
     this.trials.pump(new Set(this.localJobs.keys()));
     this.workspaces.pump(new Set(this.localJobs.keys()));

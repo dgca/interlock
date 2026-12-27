@@ -67,6 +67,38 @@ export class WorkClaims {
     private readonly inspection: RunInspection,
     private readonly continuation: Continuation,
   ) {}
+  expireDue() {
+    for (const state of this.store.workState('claimed')) {
+      const deadline = this.stalls.deadlineExpired(state);
+      if (!deadline && !(Date.parse(state.leaseUntil!) <= this.nowMs()))
+        continue;
+      const work = this.store.get<WorkRequest>('work', state.id);
+      if (work?.status !== 'claimed' || work.attempt !== state.attempt)
+        continue;
+      if (deadline) {
+        this.event(
+          this.run(work.runId),
+          'work.execution_timed_out',
+          `${work.label}: maximum active execution duration reached`,
+        );
+        this.releaseFailure(
+          work,
+          'Maximum active execution duration reached',
+          'deadline',
+        );
+      } else {
+        work.expiredClaims = [
+          ...(work.expiredClaims ?? []),
+          {
+            tokenHash: claimTokenHash(work.token!),
+            expiredAt: work.leaseUntil!,
+            attempt: work.attempt,
+          },
+        ];
+        this.releaseFailure(work, 'Worker lease expired', 'expiry');
+      }
+    }
+  }
   claim(workId: string, worker: Worker, leaseSeconds?: number) {
     const modelSelection =
       worker.modelSelection === undefined

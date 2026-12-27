@@ -124,9 +124,30 @@ export interface RetentionState {
   lastError: string | null;
 }
 
+export const folderUpdateSchema = z
+  .object({
+    expectedRevision: z.number().int().nonnegative(),
+    days: z
+      .number()
+      .int()
+      .min(1)
+      .max(36500)
+      .nullable()
+      .describe('Whole days after finish, or null to keep folders.'),
+    acknowledgeDeletion: z
+      .literal(true)
+      .optional()
+      .describe(
+        'Required for timed cleanup, including permanent deletion of older eligible folders.',
+      ),
+  })
+  .strict();
 export const historyRequestSchema = z
   .object({
     request: z.discriminatedUnion('action', [
+      z.object({ action: z.literal('folder_settings') }).strict(),
+      z.object({ action: z.literal('folder_status') }).strict(),
+      folderUpdateSchema.extend({ action: z.literal('configure_folders') }),
       historyPreviewSchema.extend({ action: z.literal('preview') }),
       historyDeletionSchema.extend({ action: z.literal('delete') }),
       retentionScopeSchema.extend({ action: z.literal('settings') }),

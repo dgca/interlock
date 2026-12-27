@@ -289,3 +289,5 @@ These migrations only affect databases created by development builds, not any pu
 
 - **Schema 15** removes inbound webhook triggers, outbound webhook event actions and their delivery records. Bundles containing webhook configuration are rejected on import; bundle format 7 is reserved and no longer emitted.
 - **Schema 16** removes the provider-diversity fields `distinctProviderFrom` and `candidateModels`. Remove them from development definitions before saving or importing again.
+
+Existing runs do not gain folders retroactively. New run folders are retained by default. As with retained worktrees, desktop Copy and Move leave files at the old location. Save any files you need before retiring a library.

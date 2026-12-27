@@ -1,0 +1,299 @@
+import { afterEach, expect, it, vi, beforeAll, afterAll } from 'vitest';
+import {
+  mkdtempSync,
+  rmSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  symlinkSync,
+  mkdirSync,
+  realpathSync,
+} from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Engine } from '@interlock/runtime';
+import { Store } from '@interlock/storage';
+import { blankDefinition, nodeSchema } from '@interlock/core';
+import { batchDefinition } from './fixtures/batch';
+import { workflowCall } from './fixtures/detached';
+import { guardFolder } from '../packages/runtime/src/runFolders';
+import {
+  mapFolder,
+  sharedRoot,
+} from '../packages/runtime/src/runner/sharedRunFolders';
+import { assignmentPrompt } from '../packages/runtime/src/executors/contracts';
+const dir = realpathSync(
+  mkdtempSync(join(tmpdir(), 'interlock-folder-tests-')),
+);
+const binary = join(dir, 'interlock-run-fs');
+beforeAll(() =>
+  execFileSync('cc', ['-O2', 'packages/runtime/native/run-fs.c', '-o', binary]),
+);
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+let engine: Engine;
+let now = Date.now();
+function setup(root = mkdtempSync(join(dir, 'library-'))) {
+  engine = new Engine(new Store(join(root, 'store.db')), root, {
+    clock: { now: () => now },
+  });
+  vi.spyOn(engine.folders, 'executable').mockReturnValue(binary);
+  return root;
+}
+function close() {
+  engine.stop();
+  engine.store.close();
+}
+afterEach(() => {
+  close();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+function publish(def = blankDefinition()) {
+  const w = engine.create('Example', '', def);
+  engine.publish(w.id);
+  return w.id;
+}
+const policy = { expectedRevision: 0, days: 1, acknowledgeDeletion: true };
+function start() {
+  const { run, runFolder } = engine.start(publish(), null);
+  if (runFolder?.state !== 'available')
+    throw Error(run.error ?? 'Missing folder');
+  return { run, path: runFolder.path };
+}
+const worker = {
+  workerId: 'review',
+  tools: [],
+  skills: [],
+  freshContext: true,
+};
+it('binds child and batch folders to the owning assignment without new grants', () => {
+  const root = setup();
+  const batch = publish(batchDefinition());
+  const parent = engine.start(publish(workflowCall(batch)), ['one', 'two']);
+  const paths = new Set(
+    [parent.run, ...parent.descendants].map((r) => join(root, 'runs', r.id)),
+  );
+  expect(paths.size).toBe(4);
+  for (const path of paths) expect(existsSync(path)).toBe(true);
+  const work = engine.available(parent.run.id)[0];
+  const claim = engine.claim(work.id, worker);
+  expect(claim.runFolder).toEqual(work.runFolder);
+  expect(assignmentPrompt(claim)).toContain(join(root, 'runs', claim.runId));
+  const config = {
+    root,
+    url: 'http://localhost',
+    token: 'fixture',
+    clientId: 'one',
+    profileId: 'two',
+    sharedRunFolders: { enabled: true as const, root: join(root, 'runs') },
+  };
+  expect(sharedRoot(config)).toBeDefined();
+  const lease = {
+    runId: claim.runId,
+    workId: claim.id,
+    attempt: claim.attempt - 1,
+    runFolder: claim.runFolder,
+  };
+  mapFolder(config, claim, lease);
+  expect(claim.runFolder).toMatchObject({ scope: 'engine-host' });
+  mapFolder(config, claim, { ...lease, runFolders: 1, attempt: claim.attempt });
+  expect(claim.runFolder).toMatchObject({ scope: 'engine-host' });
+  mapFolder(config, claim, { ...lease, runFolders: 1 });
+  expect(claim.runFolder).toMatchObject({ scope: 'runner-local' });
+  renameSync(join(root, 'runs'), join(root, 'unmounted'));
+  expect(sharedRoot(config)).toBeUndefined();
+  expect(engine.inspect(parent.run.id).runFolder).toEqual({
+    state: 'unavailable',
+  });
+  expect(existsSync(join(root, 'runs'))).toBe(false);
+});
+it.each(['bash', 'javascript'])(
+  'reserves the folder for minimal %s scripts',
+  async (language) => {
+    const root = setup();
+    vi.stubEnv('INTERLOCK_RUN_DIR', 'wrong');
+    const def = blankDefinition();
+    def.nodes[1] = nodeSchema.parse({
+      id: 'agent',
+      kind: 'script',
+      label: 'Script',
+      language,
+      environmentMode: 'minimal',
+      command:
+        language === 'bash'
+          ? 'printf \'"%s"\' "$INTERLOCK_RUN_DIR"'
+          : 'return process.env.INTERLOCK_RUN_DIR',
+    });
+    const { run } = engine.start(publish(def), null);
+    await vi.waitFor(() =>
+      expect(engine.inspect(run.id).run.output).toBe(
+        join(root, 'runs', run.id),
+      ),
+    );
+  },
+);
+it.each([true, false])(
+  'keeps cleanup independent across restart, history first %s',
+  (first) => {
+    const root = setup();
+    const { run, path } = start();
+    writeFileSync(join(path, 'notes'), 'keep');
+    const sibling = start();
+    engine.cancel(run.id);
+    if (first) {
+      const item = engine.history.preview({ rootRunIds: [run.id] }).items[0];
+      engine.history.delete({
+        roots: [{ runId: run.id, confirmation: item.confirmation! }],
+        acknowledgeHistoryLoss: true,
+      });
+    }
+    now += 86400000;
+    engine.pump();
+    expect(readFileSync(join(path, 'notes'), 'utf8')).toBe('keep');
+    expect(engine.folders.settings()).toMatchObject({
+      available: true,
+      days: null,
+    });
+    expect(() =>
+      engine.folders.configure({ ...policy, acknowledgeDeletion: false }),
+    ).toThrow();
+    engine.folders.configure(policy);
+    expect(() => engine.folders.configure(policy)).toThrow();
+    close();
+    setup(root);
+    engine.pump();
+    expect(existsSync(path)).toBe(false);
+    expect(existsSync(sibling.path)).toBe(true);
+    if (!first)
+      expect(engine.inspect(run.id).runFolder).toEqual({ state: 'removed' });
+  },
+);
+it('protects uncertain jobs and rejects a replacement on later cleanup', () => {
+  setup();
+  const { run, path } = start();
+  guardFolder(engine.store, run.id, 'pending', true);
+  engine.cancel(run.id);
+  engine.folders.configure(policy);
+  now += 86400000;
+  engine.pump();
+  expect(existsSync(path)).toBe(true);
+  guardFolder(engine.store, run.id, 'pending', false);
+  renameSync(path, path + '-original');
+  mkdirSync(path);
+  writeFileSync(join(path, 'sentinel'), 'safe');
+  now += 60001;
+  engine.pump();
+  expect(engine.inspect(run.id).runFolder).toEqual({ state: 'unavailable' });
+  expect(readFileSync(join(path, 'sentinel'), 'utf8')).toBe('safe');
+});
+it('resumes bounded deletion after interruption without crossing links or deleting under Keep', () => {
+  const root = setup();
+  const { run, path } = start();
+  const sibling = start();
+  for (let i = 0; i < 160; i++) writeFileSync(join(path, 'item' + i), '');
+  symlinkSync(sibling.path, join(path, 'redirect'));
+  engine.cancel(run.id);
+  engine.folders.configure(policy);
+  now += 86400000;
+  engine.pump();
+  expect(engine.inspect(run.id).runFolder).toEqual({ state: 'unavailable' });
+  expect(engine.restartBlockers().busy).toBe(true);
+  close();
+  setup(root);
+  engine.folders.configure({ days: null, expectedRevision: 1 });
+  engine.pump();
+  expect(engine.inspect(run.id).runFolder).toEqual({ state: 'unavailable' });
+  engine.folders.configure({ ...policy, expectedRevision: 2 });
+  engine.pump();
+  expect(engine.inspect(run.id).runFolder).toEqual({ state: 'removed' });
+  expect(existsSync(sibling.path)).toBe(true);
+  expect(engine.restartBlockers().busy).toBe(false);
+});
+it('suspends an enabled policy when the helper disappears', () => {
+  setup();
+  const { run, path } = start();
+  engine.cancel(run.id);
+  engine.folders.configure(policy);
+  vi.mocked(engine.folders.executable).mockReturnValue(join(dir, 'missing'));
+  now += 86400000;
+  engine.pump();
+  expect(engine.folders.settings()).toMatchObject({
+    revision: 1,
+    suspended: true,
+  });
+  expect(() =>
+    engine.folders.configure({ ...policy, expectedRevision: 1 }),
+  ).toThrow();
+  expect(existsSync(path)).toBe(true);
+  engine.folders.configure({ days: null, expectedRevision: 1 });
+});
+
+it('never infers cleanup from an absent target or moves a replacement on restart', () => {
+  const root = setup();
+  const { run, path } = start();
+  engine.cancel(run.id);
+  engine.folders.configure(policy);
+  const original = path + '-saved';
+  renameSync(path, original);
+  now += 86400000;
+  engine.pump();
+  expect(engine.inspect(run.id).runFolder).toEqual({ state: 'unavailable' });
+  close();
+  setup(root);
+  mkdirSync(path);
+  writeFileSync(join(path, 'note'), 'other owner');
+  now += 60001;
+  engine.pump();
+  expect(readFileSync(join(path, 'note'), 'utf8')).toBe('other owner');
+  expect(engine.inspect(run.id).runFolder).toEqual({ state: 'unavailable' });
+  expect(existsSync(original)).toBe(true);
+});
+
+it('reuses a retained folder on retry and starts a fresh generation after confirmed cleanup', async () => {
+  setup();
+  const def = blankDefinition();
+  def.nodes[1] = nodeSchema.parse({
+    kind: 'script',
+    id: 'agent',
+    label: 'Check',
+    language: 'javascript',
+    command: "throw Error('example failure')",
+  });
+  const { run } = engine.start(publish(def), null);
+  const wait = () =>
+    vi.waitFor(() => expect(engine.run(run.id).status).toBe('failed'));
+  await wait();
+  const initial = engine.inspect(run.id).runFolder;
+  if (initial?.state !== 'available') throw Error('Expected a folder');
+  writeFileSync(join(initial.path, 'note'), 'original');
+  engine.retry(run.id);
+  await wait();
+  expect(engine.inspect(run.id).runFolder).toEqual(initial);
+  expect(readFileSync(join(initial.path, 'note'), 'utf8')).toBe('original');
+  engine.folders.configure(policy);
+  now += 86400000;
+  engine.pump();
+  expect(engine.inspect(run.id).runFolder).toEqual({ state: 'removed' });
+  engine.retry(run.id);
+  await wait();
+  const after = engine.inspect(run.id).runFolder;
+  expect(after).toMatchObject({ state: 'available', path: initial.path });
+  expect(after).not.toEqual(initial);
+  expect(existsSync(join(initial.path, 'note'))).toBe(false);
+});
+
+it('keeps revoked claims protected across restart even after the age threshold', () => {
+  const root = setup();
+  const { run, path } = start();
+  const work = engine.available(run.id)[0];
+  engine.claim(work.id, worker);
+  engine.cancel(run.id);
+  engine.folders.configure(policy);
+  close();
+  now += 86400000;
+  setup(root);
+  engine.pump();
+  expect(existsSync(path)).toBe(true);
+});

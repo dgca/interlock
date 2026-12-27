@@ -1,3 +1,4 @@
+import { sourceTree } from './runScopes.js';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Run } from '@interlock/core';
@@ -15,10 +16,10 @@ export type HistoryRun = Pick<
   toolCall: number;
 };
 
-export function historyRuns(db: DatabaseSync): HistoryRun[] {
+export function historyRuns(db: DatabaseSync, root?: string): HistoryRun[] {
   return db
     .prepare(
-      `SELECT id,
+      `${root === undefined ? '' : sourceTree} SELECT id,
     json_extract(value, '$.workflowId') AS workflowId,
     json_extract(value, '$.workflowName') AS workflowName,
     json_extract(value, '$.status') AS status,
@@ -30,9 +31,9 @@ export function historyRuns(db: DatabaseSync): HistoryRun[] {
     json_extract(value, '$.chain.rootRunId') AS chainRootRunId,
     json_extract(value, '$.comparison.comparisonId') AS comparisonId,
     json_extract(value, '$.toolCall') IS NOT NULL AS toolCall
-    FROM documents WHERE collection = 'runs' ORDER BY rowid`,
+    FROM documents WHERE collection = 'runs' ${root === undefined ? '' : 'AND id IN (SELECT id FROM tree)'} ORDER BY rowid`,
     )
-    .all() as HistoryRun[];
+    .all(...(root === undefined ? [] : [root])) as HistoryRun[];
 }
 
 // Keep start receipts as tombstones. Comparison evidence and resource ownership

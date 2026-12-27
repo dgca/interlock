@@ -42,6 +42,18 @@ Open a request to review what the agent wants to do. **Allow once** covers only 
 
 After a decision, check the receipt or open the next request for that run. Reopening an answered request shows the recorded decision. Use **Open run** for the execution timeline. See [Run agents](agents.md).
 
+**Activity** opens at the current execution. Expand a Parallel visit to inspect a particular path. Selecting an earlier visit or scrolling back pauses following. Use **Jump to current** to resume. On smaller screens select a row to open its details, then use **Back to activity** to return. A finished run can show its result first.
+
+**Graph** keeps your viewport when you change tabs. Selecting a pending node leaves your last recorded Activity selection intact. If a published version was removed, use **View activity** to read stored executions.
+
+Review requests above the tabs. When several steps need an answer, check the owner and step in the menu before opening a request. For connected work, **Copy instructions for agent** shares directions without taking a claim. Open the step for assignment JSON and any available manual claim controls.
+
+## Find run files
+
+Open **Run details → Files**. **Copy path** copies a path on the engine host. In a connected local Mac app, **Open folder** opens that registered folder in Finder. The Git worktree has its own location and lifecycle. Below Files, inspect run information, tags, reported usage and captured context. Include child runs in usage when you need their contributions.
+
+Older runs may have no folder. An unavailable folder can mean the library moved or the directory changed. Check the original location and permissions. Interlock only reports cleanup after confirmed removal. A retry after cleanup starts with an empty folder. See [Run folder retention](history-cleanup.md#run-folder-retention).
+
 ## Inspect a connected Agent
 
 When an external agent claims the assignment, open the step to see who claimed it, the lease end time, and the assignment. Send guidance in the conversation where the agent claimed the work. Messaging depends on how the step runs, regardless of who started the workflow.
@@ -63,7 +75,7 @@ Transcripts have their own capacity and age limits, separate from run-history re
 ## Pause, cancel, or retry
 
 - Pause a workflow to stop new work at execution boundaries. Work already running can finish. Resuming the workflow clears its workflow-scoped pauses; library-wide pauses can still block it.
-- **Cancel run…** previews the active runs that will stop. Independent runs keep going unless you select **Include detached descendants**. Affected chains cannot continue or retry. Enter a reason, then choose **Confirm cancellation**. Close the preview to leave everything running.
+- **Run actions → Cancel run…** previews the active runs that will stop. Independent runs keep going unless you select **Include detached descendants**. Affected chains cannot continue or retry. Enter a reason, then choose **Confirm cancellation**. Close the preview to leave everything running.
 - **Retry failed step** resumes the failed step even when you’re inspecting a different step. Inspect the error first and confirm that any uncertain external process has stopped.
 
 For a Script or a Fetch that sends POST, PUT, PATCH or DELETE, the inspector asks you to confirm the retry. Check the step name, workflow version and run ID, then verify what changed in the files or service. Select **Retry step** only if it’s safe to repeat the operation.

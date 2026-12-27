@@ -204,6 +204,8 @@ export const procedureScopes: Readonly<
   'runs.setVersionPolicy': OPERATE,
   'runs.previewVersionMove': OPERATE,
   'runs.applyVersionMove': OPERATE,
+  'runs.folderSettings': OPERATE,
+  'runs.configureFolders': OPERATE,
   'runs.retentionSettings': OPERATE,
   'runs.configureRetention': OPERATE,
   'runs.retentionStatus': OPERATE,

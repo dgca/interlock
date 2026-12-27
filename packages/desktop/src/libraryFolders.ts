@@ -120,6 +120,7 @@ export function validateExisting(paths: DataPaths, current = true) {
     paths.keysDir.path,
     paths.configFile.path,
     paths.spool.path,
+    paths.runs.path,
     paths.workspaces.path,
     paths.trialRoot,
     paths.logRoot,
@@ -134,6 +135,7 @@ export function validateExisting(paths: DataPaths, current = true) {
     paths.spool.path,
     paths.keysDir.path,
     paths.logRoot,
+    paths.runs.path,
     paths.workspaces.path,
     paths.trialRoot,
   ]) {
@@ -306,7 +308,7 @@ export function selectFolder(
       );
     if (
       names.some((name) =>
-        /^(interlock\.db($|[.-])|keys$|script-spool$|config\.json$|logs$|workspaces$|evaluation-trials$|\.interlock-transfer)/i.test(
+        /^(interlock\.db($|[.-])|keys$|script-spool$|config\.json$|logs$|runs$|workspaces$|evaluation-trials$|\.interlock-transfer)/i.test(
           name,
         ),
       )

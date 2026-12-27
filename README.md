@@ -6,6 +6,8 @@ Interlock turns a procedure you repeat with AI agents into a workflow that runs 
 
 Use it when you want agent work to follow a known path, stop for your decisions, and leave a record you can inspect.
 
+Open a run to follow **Activity**, inspect its **Graph**, or find files in **Run details**. Scripts can save notes in `INTERLOCK_RUN_DIR` across steps. [Run folders](docs/inspect-runs.md#find-run-files) survive Git worktree removal and history cleanup.
+
 ## Quick start
 
 On macOS, you can use the standalone desktop app (`Interlock.app`) or the CLI (`interlock`). On Linux, use the CLI.

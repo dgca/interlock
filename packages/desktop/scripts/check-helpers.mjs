@@ -45,6 +45,22 @@ for (const dir of readdirSync(output)) {
       '(identifier "com.typeof.interlock.link" or identifier "interlock-link")',
     helper,
   ]);
+  for (const name of ['interlock-run-fs', 'interlock-open-run']) {
+    const path = join(app, 'Resources/bin', name);
+    accessSync(path, constants.X_OK);
+    if (archs(path) !== 'arm64 x86_64') throw Error('Missing helper slice');
+    execFileSync('/usr/bin/codesign', [
+      ...args,
+      '-R',
+      requirement +
+        '(identifier "com.typeof.' +
+        name +
+        '" or identifier "' +
+        name +
+        '")',
+      path,
+    ]);
+  }
   console.log(arch, helper, slices, 'signature verified');
 }
 if (expected.size)

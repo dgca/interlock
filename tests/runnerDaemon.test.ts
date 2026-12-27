@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import {
+  realpathSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -70,8 +71,9 @@ function tempDir(prefix: string): string {
 
 async function startTestServer(options?: {
   now?: () => number;
+  database?: string;
 }): Promise<RunningServer> {
-  const store = new Store(':memory:');
+  const store = new Store(options?.database ?? ':memory:');
   const engine = new Engine(store, process.cwd(), {
     clock: options?.now ? { now: options.now } : undefined,
   });
@@ -233,130 +235,152 @@ describe('CLI runner argument parsing', () => {
 });
 
 describe('RemoteRunner end-to-end', () => {
-  it('pairs, approves, executes a workflow, and forwards transcripts and usage', async () => {
-    const srv = await startTestServer();
-    const workDir = tempDir('interlock-runner-e2e-');
-    const rootDir = join(workDir, 'workspace');
-    const configPath = join(workDir, 'config', 'runner.json');
-    mkdirSync(rootDir, { recursive: true });
+  it.each([false, true])(
+    'pairs, approves, executes a workflow, and forwards transcripts and usage (shared folders %s)',
+    async (shared) => {
+      const workDir = realpathSync(tempDir('interlock-runner-e2e-'));
+      const srv = await startTestServer({
+        database: join(workDir, 'engine.db'),
+      });
+      const rootDir = join(workDir, 'workspace');
+      const configPath = join(workDir, 'config', 'runner.json');
+      mkdirSync(rootDir, { recursive: true });
 
-    const runSpy = vi.fn((input: HarnessRun) => {
-      input.onTranscript?.({
-        kind: 'assistant',
-        text: `Working in ${input.cwd}`,
-      });
-      input.onTranscript?.({
-        kind: 'tool_call',
-        tool: 'shell',
-        text: 'git status',
-      });
-      input.onUsage?.([
-        {
-          provider: 'openai',
-          model: 'gpt-5',
-          inputTokens: 120,
-          outputTokens: 45,
-        },
-      ]);
-      return Promise.resolve({
-        output: { summary: 'remote runner succeeded' },
-        usage: [
+      const runSpy = vi.fn((input: HarnessRun) => {
+        input.onTranscript?.({
+          kind: 'assistant',
+          text: `Working in ${input.cwd}`,
+        });
+        input.onTranscript?.({
+          kind: 'tool_call',
+          tool: 'shell',
+          text: 'git status',
+        });
+        input.onUsage?.([
           {
             provider: 'openai',
             model: 'gpt-5',
-            inputTokens: 180,
-            outputTokens: 70,
+            inputTokens: 120,
+            outputTokens: 45,
           },
-        ],
+        ]);
+        return Promise.resolve({
+          output: { summary: 'remote runner succeeded' },
+          usage: [
+            {
+              provider: 'openai',
+              model: 'gpt-5',
+              inputTokens: 180,
+              outputTokens: 70,
+            },
+          ],
+        });
       });
-    });
-    const fakeAdapter = makeFakeAdapter(runSpy, 'codex');
+      const fakeAdapter = makeFakeAdapter(runSpy, 'codex');
 
-    let observedCode = '';
-    const paired = await pairRunner({
-      url: srv.url,
-      name: 'Laptop Runner',
-      root: rootDir,
-      configPath,
-      pollIntervalMs: 25,
-      adapters: [fakeAdapter],
-      onCode: ({ code }) => {
-        observedCode = code;
-        void (async () => {
-          const pending = (await runRunnerAdminCommand(srv.adminClient, [
-            'pending',
-          ])) as Array<{ code: string }>;
-          expect(pending.some((p) => p.code === code)).toBe(true);
-          await runRunnerAdminCommand(srv.adminClient, [
-            'approve',
-            code,
-            '--profile',
-            'laptop-runner',
-          ]);
-        })();
-      },
-    });
+      let observedCode = '';
+      const paired = await pairRunner({
+        url: srv.url,
+        name: 'Laptop Runner',
+        root: rootDir,
+        configPath,
+        pollIntervalMs: 25,
+        adapters: [fakeAdapter],
+        onCode: ({ code }) => {
+          observedCode = code;
+          void (async () => {
+            const pending = (await runRunnerAdminCommand(srv.adminClient, [
+              'pending',
+            ])) as Array<{ code: string }>;
+            expect(pending.some((p) => p.code === code)).toBe(true);
+            await runRunnerAdminCommand(srv.adminClient, [
+              'approve',
+              code,
+              '--profile',
+              'laptop-runner',
+            ]);
+          })();
+        },
+      });
 
-    expect(observedCode).toBeTruthy();
-    expect(paired.profileId).toBe('laptop-runner');
-    expect(paired.configPath).toBe(configPath);
+      expect(observedCode).toBeTruthy();
+      expect(paired.profileId).toBe('laptop-runner');
+      expect(paired.configPath).toBe(configPath);
 
-    const saved = loadRunnerConfig(configPath);
-    expect(saved.profileId).toBe('laptop-runner');
-    expect(saved.token.startsWith('ilk_')).toBe(true);
-    if (process.platform !== 'win32') {
-      expect(statSync(configPath).mode & 0o777).toBe(0o600);
-    }
+      const saved = loadRunnerConfig(configPath);
+      expect(saved.profileId).toBe('laptop-runner');
+      expect(saved.token.startsWith('ilk_')).toBe(true);
+      if (process.platform !== 'win32') {
+        expect(statSync(configPath).mode & 0o777).toBe(0o600);
+      }
 
-    const runner = new RemoteRunner({
-      configPath,
-      adapters: [fakeAdapter],
-      pollWaitMs: 1000,
-      transcriptFlushMs: 20,
-    });
-    const runnerPromise = runner.start();
-    cleanups.push(() => runner.stop());
+      if (shared) {
+        writeFileSync(
+          configPath,
+          JSON.stringify({
+            ...saved,
+            sharedRunFolders: { enabled: true, root: join(workDir, 'runs') },
+          }),
+        );
+      }
+      const runner = new RemoteRunner({
+        configPath,
+        adapters: [fakeAdapter],
+        pollWaitMs: 1000,
+        transcriptFlushMs: 20,
+      });
+      const runnerPromise = runner.start();
+      cleanups.push(() => runner.stop());
 
-    const workflow = createRunnerWorkflow(srv.engine, paired.profileId);
-    const { run } = srv.engine.start(workflow.id, { task: 'hello remote' });
+      const workflow = createRunnerWorkflow(srv.engine, paired.profileId);
+      const { run } = srv.engine.start(workflow.id, { task: 'hello remote' });
 
-    await vi.waitFor(
-      () => {
-        expect(srv.engine.run(run.id).status).toBe('completed');
-      },
-      { timeout: 10_000 },
-    );
+      await vi.waitFor(
+        () => {
+          expect(srv.engine.run(run.id).status).toBe('completed');
+        },
+        { timeout: 10_000 },
+      );
 
-    const completed = srv.engine.run(run.id);
-    expect(completed.output).toEqual({ summary: 'remote runner succeeded' });
-    expect(runSpy).toHaveBeenCalledTimes(1);
+      const completed = srv.engine.run(run.id);
+      expect(completed.output).toEqual({ summary: 'remote runner succeeded' });
+      expect(runSpy).toHaveBeenCalledTimes(1);
 
-    // Verify transcripts were forwarded to the engine.
-    const inspected = srv.engine.inspect(run.id);
-    const workId = inspected.work[0].id;
-    const executions = srv.engine.executors.inspect(workId).items;
-    expect(executions.length).toBeGreaterThan(0);
-    const transcript = srv.engine.executors.transcript({
-      executionId: executions[0].id,
-      limit: 50,
-    });
-    expect(
-      transcript.items.some((entry) => entry.text.includes('Working in')),
-    ).toBe(true);
-    expect(
-      transcript.items.some(
-        (entry) => entry.kind === 'tool_call' && entry.tool === 'shell',
-      ),
-    ).toBe(true);
+      expect(runSpy.mock.calls[0][0].work.runFolder).toMatchObject({
+        runId: run.id,
+        path: join(workDir, 'runs', run.id),
+        scope: shared ? 'runner-local' : 'engine-host',
+      });
+      expect(srv.engine.inspect(run.id).runFolder).toMatchObject({
+        scope: 'engine-host',
+      });
+      // Verify transcripts were forwarded to the engine.
+      const inspected = srv.engine.inspect(run.id);
+      const workId = inspected.work[0].id;
+      const executions = srv.engine.executors.inspect(workId).items;
+      expect(executions.length).toBeGreaterThan(0);
+      const transcript = srv.engine.executors.transcript({
+        executionId: executions[0].id,
+        limit: 50,
+      });
+      expect(
+        transcript.items.some((entry) => entry.text.includes('Working in')),
+      ).toBe(true);
+      expect(
+        transcript.items.some(
+          (entry) => entry.kind === 'tool_call' && entry.tool === 'shell',
+        ),
+      ).toBe(true);
 
-    // Verify usage was reported to the engine.
-    const usage = srv.engine.usage.read({ runId: run.id });
-    expect(usage.totals.tokens.inputTokens.value).toBe(180);
-    expect(usage.totals.tokens.outputTokens.value).toBe(70);
+      // Verify usage was reported to the engine.
+      const usage = srv.engine.usage.read({ runId: run.id });
+      expect(usage.totals.tokens.inputTokens.value).toBe(180);
+      expect(usage.totals.tokens.outputTokens.value).toBe(70);
 
-    await runner.stop();
-    await runnerPromise;
-  });
+      await runner.stop();
+      await runnerPromise;
+    },
+  );
 
   it('prevents duplicate launch on restart via persisted idempotencyKey and completes cleanly', async () => {
     const srv = await startTestServer();

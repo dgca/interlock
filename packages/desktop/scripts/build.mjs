@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { compile } from '../../../scripts/run-helpers.mjs';
 import { build } from 'esbuild';
 import { chmod, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -45,6 +46,8 @@ try {
 }
 
 if (process.platform === 'darwin') {
+  compile(distDir);
+  compile(distDir, true);
   const helper = resolve(distDir, 'interlock-link');
   execFileSync('/usr/bin/clang', [
     '-Wall',
