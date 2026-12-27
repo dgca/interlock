@@ -13,7 +13,7 @@ import {
   Tray,
 } from 'electron';
 import { VERSION } from '@interlock/core/version';
-import { hydrateProcessEnv, resolveLoginShellEnv } from './shellEnv.js';
+import { hydrateProcessEnv, probeLoginPath } from './shellEnv.js';
 import { readDesktopSettings, writeDesktopSettings } from './settings.js';
 import { launch } from './launch.js';
 import { LocationChange } from './locationChange.js';
@@ -301,18 +301,8 @@ const startup = app.whenReady().then(async () => {
   const cli = new CliManager(
     paths,
     nativeOperation(paths, helper, undefined, INTERLOCK_SIGNING_TEAM),
-    (refresh) => {
-      if (refresh) {
-        loginPath = undefined;
-        resolveLoginShellEnv({
-          env: initialEnv,
-          observePath: (path) => {
-            loginPath = path;
-          },
-        });
-      }
-      return loginPath;
-    },
+    loginPath,
+    () => probeLoginPath({ env: initialEnv }),
   );
   commandLine = new CliWindow(
     cli,

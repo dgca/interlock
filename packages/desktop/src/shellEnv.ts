@@ -1,6 +1,7 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 const ENV_START_MARKER = '__INTERLOCK_ENV_START__';
 const ENV_END_MARKER = '__INTERLOCK_ENV_END__';
@@ -61,11 +62,53 @@ export function fallbackMacPath(currentPath?: string, home?: string): string {
   return parts.join(':');
 }
 
-export interface ResolveLoginShellEnvOptions {
+interface ShellProbeOptions {
   shell?: string;
   timeoutMs?: number;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
+}
+
+function shellProbe(options?: ShellProbeOptions) {
+  const env = options?.env ?? process.env;
+  return {
+    shell: options?.shell ?? env.SHELL ?? '/bin/zsh',
+    args: [
+      '-ilc',
+      'printf "__INTERLOCK_ENV_START__"; env -0; printf "__INTERLOCK_ENV_END__"',
+    ],
+    settings: {
+      timeout: options?.timeoutMs ?? 5000,
+      env: { ...env, INTERLOCK_SHELL_ENV_PROBE: '1' },
+      encoding: 'utf8' as const,
+      maxBuffer: 10 * 1024 * 1024,
+    },
+  };
+}
+
+const execute = promisify(execFile);
+
+export async function probeLoginPath(
+  options?: ShellProbeOptions,
+): Promise<string | undefined> {
+  if ((options?.platform ?? process.platform) !== 'darwin') return;
+  const { shell, args, settings } = shellProbe(options);
+  try {
+    // Interactive shells can ignore SIGTERM or wait for input during startup.
+    const pending = execute(shell, args, {
+      ...settings,
+      killSignal: 'SIGKILL',
+    });
+    pending.child.stdin?.end();
+    const { stdout } = await pending;
+    return parseDelimitedEnv(stdout).PATH;
+  } catch {
+    // Shell errors can include the full environment. Report only unavailability.
+    return undefined;
+  }
+}
+
+export interface ResolveLoginShellEnvOptions extends ShellProbeOptions {
   home?: string;
   observePath?: (path: string | undefined) => void;
   runShell?: (
@@ -86,29 +129,12 @@ export function resolveLoginShellEnv(
     return { ...(currentEnv as Record<string, string>) };
   }
 
-  const shell = options?.shell ?? currentEnv.SHELL ?? '/bin/zsh';
-  const timeoutMs = options?.timeoutMs ?? 5000;
-  const args = [
-    '-ilc',
-    'printf "__INTERLOCK_ENV_START__"; env -0; printf "__INTERLOCK_ENV_END__"',
-  ];
-  const spawnEnv: NodeJS.ProcessEnv = {
-    ...currentEnv,
-    INTERLOCK_SHELL_ENV_PROBE: '1',
-  };
-
+  const { shell, args, settings } = shellProbe(options);
   let rawOutput: string;
   try {
-    if (options?.runShell) {
-      rawOutput = options.runShell(shell, args, timeoutMs, spawnEnv);
-    } else {
-      rawOutput = execFileSync(shell, args, {
-        timeout: timeoutMs,
-        env: spawnEnv,
-        encoding: 'utf8',
-        maxBuffer: 10 * 1024 * 1024,
-      });
-    }
+    rawOutput = options?.runShell
+      ? options.runShell(shell, args, settings.timeout, settings.env)
+      : execFileSync(shell, args, settings);
   } catch {
     return {
       ...(currentEnv as Record<string, string>),

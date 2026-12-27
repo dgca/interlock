@@ -71,6 +71,8 @@ it('keeps one app-owned dialog across hidden windows, rejects other senders and 
   expect(() => inspect(sender)).toThrow();
   blocked = false;
   expect(manager.apply).not.toHaveBeenCalled();
+  inspect(sender);
+  expect(manager.inspect).toHaveBeenLastCalledWith(false);
   await apply(sender, 'id', 'install');
   expect(parent.webContents.send).toHaveBeenCalledWith('cli:changed');
   manager.busy = true;
@@ -80,7 +82,15 @@ it('keeps one app-owned dialog across hidden windows, rejects other senders and 
   expect(win.close).not.toHaveBeenCalled();
   expect(dialog.dismiss()).toBe(false);
   manager.busy = false;
+  const pending = Promise.resolve().then(() => {
+    expect(manager.invalidate).toHaveBeenCalledOnce();
+    throw new Error('superseded');
+  });
+  manager.inspect.mockReturnValueOnce(pending);
+  const refresh = inspect(sender, true);
+  expect(manager.inspect).toHaveBeenLastCalledWith(true);
   expect(dialog.dismiss()).toBe(true);
+  await expect(refresh).rejects.toThrow('superseded');
   expect(manager.invalidate).toHaveBeenCalledOnce();
   expect(() => apply(sender, 'id', 'install')).toThrow();
   expect(parent.focus).toHaveBeenCalled();
