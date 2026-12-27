@@ -119,8 +119,6 @@ async function main() {
       source = savedApp(root, command);
       if (!source) throw new Error('No saved app available for this switch.');
     }
-    if (process.env.INTERLOCK_PORT && process.env.INTERLOCK_PORT !== '4310')
-      throw new Error('Local switching requires the default desktop port.');
     await switchApp({
       installed,
       source,

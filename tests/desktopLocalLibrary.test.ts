@@ -21,6 +21,7 @@ import {
 import { identity, savedPaths } from '../packages/desktop/src/libraryFolders';
 import { lockDatabase } from '../packages/server/src/startup';
 import {
+  checkLaunchEnvironment,
   currentSchema,
   preflightLibrary,
   prepareLibrary,
@@ -211,4 +212,24 @@ it('releases the lock on a failed activation and preserves the backup', () => {
   ).toThrow('Bundle exchange failed');
   expect(existsSync(join(options.backupDir, 'interlock.db'))).toBe(true);
   lockDatabase(database)();
+});
+
+it('rejects a different library set by Launch Services or the login shell before switching', () => {
+  const shell = join(home, 'shell');
+  vi.stubEnv('SHELL', shell);
+  writeFileSync(
+    shell,
+    '#!/bin/sh\nexport INTERLOCK_DB=/other/library\nexec /bin/sh -c "$2"\n',
+    { mode: 0o700 },
+  );
+  expect(() => checkLaunchEnvironment(() => '')).toThrow('INTERLOCK_DB');
+  expect(() =>
+    checkLaunchEnvironment((name) =>
+      name === 'INTERLOCK_DATA_DIR' ? '/other' : '',
+    ),
+  ).toThrow('INTERLOCK_DATA_DIR');
+  writeFileSync(shell, '#!/bin/sh\nexit 1\n');
+  expect(() => checkLaunchEnvironment(() => '')).toThrow('login shell');
+  writeFileSync(shell, '#!/bin/sh\nexec /bin/sh -c "$2"\n');
+  expect(() => checkLaunchEnvironment(() => '')).not.toThrow();
 });

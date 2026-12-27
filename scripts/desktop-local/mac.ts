@@ -183,7 +183,14 @@ export async function stopLocal(
 export async function launchApp(app: string, port: number, database: string) {
   execFileSync(
     '/usr/bin/open',
-    ['-n', app, '--args', '--interlock-local-library=' + database],
+    [
+      '-n',
+      app,
+      '--env',
+      'SHELL=' + (process.env.SHELL || '/bin/zsh'),
+      '--args',
+      '--interlock-local-library=' + database,
+    ],
     { timeout: 10000 },
   );
   for (let i = 0; i < 80; i++) {

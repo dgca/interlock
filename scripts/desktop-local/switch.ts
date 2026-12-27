@@ -12,6 +12,7 @@ import {
 import { dirname, join } from 'node:path';
 import { localSuffix } from '../../packages/desktop/src/localVersion.js';
 import {
+  checkLaunchEnvironment,
   selectedDatabase,
   currentSchema,
   preflightLibrary,
@@ -103,6 +104,7 @@ export async function switchApp({
       'Update this checkout before switching to a newer library format.',
     );
   const { database } = preflightLibrary(schema, allowMigration);
+  checkLaunchEnvironment();
   const dir = mkdtempSync(join(root, `switch-${Date.now()}-`));
   const replacement = join(dir, 'Interlock.app');
   const backupDir = join(dir, 'library');

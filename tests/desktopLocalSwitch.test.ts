@@ -46,6 +46,7 @@ vi.mock('../scripts/desktop-local/mac', () => ({
 vi.mock('../scripts/desktop-local/library', () => ({
   preflightLibrary: vi.fn(),
   prepareLibrary: vi.fn(),
+  checkLaunchEnvironment: vi.fn(),
   selectedDatabase: () => info.database,
   currentSchema: () => 23,
 }));

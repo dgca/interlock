@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { resolveLoginShellEnv } from '../../packages/desktop/src/shellEnv.js';
 import { existsSync, lstatSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -28,16 +30,53 @@ export function currentSchema() {
 
 type Library = { database: string; schema: number };
 
-function selectedLibrary() {
-  for (const name of [
-    'INTERLOCK_DATA_DIR',
-    'INTERLOCK_DB',
-    'INTERLOCK_SECRET_KEY_FILE',
-    'INTERLOCK_CONFIG',
-  ]) {
-    if (process.env[name] !== undefined)
+const overrides = [
+  'INTERLOCK_DATA_DIR',
+  'INTERLOCK_DB',
+  'INTERLOCK_SECRET_KEY_FILE',
+  'INTERLOCK_CONFIG',
+];
+
+function checkOverrides(env: NodeJS.ProcessEnv) {
+  for (const name of overrides) {
+    if (env[name] !== undefined)
       throw new Error(`Unset ${name} to update the Mac app’s saved library.`);
   }
+  if (env.INTERLOCK_PORT !== undefined && env.INTERLOCK_PORT !== '4310')
+    throw new Error('Local switching requires the default desktop port.');
+}
+
+// Launch Services and the login shell can have different settings from pnpm.
+// Older releases cannot enforce the expected database on their own.
+export function checkLaunchEnvironment(
+  guiValue: (name: string) => string = (name) =>
+    execFileSync('/bin/launchctl', ['getenv', name], {
+      encoding: 'utf8',
+      timeout: 2000,
+    }).trim(),
+) {
+  const gui: NodeJS.ProcessEnv = {};
+  for (const name of [...overrides, 'INTERLOCK_PORT']) {
+    const value = guiValue(name);
+    if (value) gui[name] = value;
+  }
+  checkOverrides(gui);
+  let observed = false;
+  const login = resolveLoginShellEnv({
+    platform: 'darwin',
+    observePath: (path) => {
+      observed = !!path;
+    },
+  });
+  if (!observed)
+    throw new Error(
+      'Could not verify login shell settings. Check shell startup before switching.',
+    );
+  checkOverrides(login);
+}
+
+function selectedLibrary() {
+  checkOverrides(process.env);
   const settings = readDesktopSettings();
   const paths = savedPaths(settings);
   if (readTransfer() || existsSync(incompletePath(identity(location(paths)))))
