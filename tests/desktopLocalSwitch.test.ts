@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { savedApp, switchApp } from '../scripts/desktop-local/switch';
 import {
+  checkRunning,
   launchApp,
   probeBundle,
   requireStopped,
@@ -30,6 +31,7 @@ vi.mock('node:child_process', () => ({
   },
 }));
 vi.mock('../scripts/desktop-local/mac', () => ({
+  checkRunning: vi.fn(),
   launchApp: vi.fn(),
   probeBundle: vi.fn(),
   requireStopped: vi.fn(),
@@ -44,6 +46,7 @@ vi.mock('../scripts/desktop-local/mac', () => ({
 vi.mock('../scripts/desktop-local/library', () => ({
   preflightLibrary: vi.fn(),
   prepareLibrary: vi.fn(),
+  selectedDatabase: () => info.database,
   currentSchema: () => 23,
 }));
 
@@ -137,4 +140,34 @@ it('retains the previous app on health failure without switching back under a li
   expect(verify(installed).version).toBe(version);
   expect(existsSync(savedApp(root, 'rollback')!)).toBe(true);
   expect(prepareLibrary).toHaveBeenCalledOnce();
+});
+
+it('rejects releases that ignore a custom data location even at the same schema', async () => {
+  await expect(activate(bundle('legacy', '0.3.7'))).rejects.toThrow('0.3.8');
+  expect(probeBundle).not.toHaveBeenCalled();
+  expect(stopLocal).not.toHaveBeenCalled();
+});
+
+it('checks engine ownership even when the requested version is already in place', async () => {
+  vi.mocked(checkRunning).mockRejectedValue(new Error('engine offline'));
+  await expect(activate(bundle('same', '0.3.9'))).rejects.toThrow(
+    'engine offline',
+  );
+  expect(checkRunning).toHaveBeenCalledWith(installed, 4310, info.database);
+  expect(prepareLibrary).not.toHaveBeenCalled();
+});
+
+it('ignores interrupted switches before and after writing the previous app record', async () => {
+  await activate(bundle('next', version));
+  const saved = savedApp(root, 'stable');
+  const dir = join(root, 'switch-unfinished');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'previous.tmp'), '{');
+  expect(savedApp(root, 'rollback')).toBe(saved);
+  writeFileSync(
+    join(dir, 'previous.json'),
+    JSON.stringify({ id: 'different', version }),
+  );
+  mkdirSync(join(dir, 'Interlock.app'));
+  expect(savedApp(root, 'rollback')).toBe(saved);
 });

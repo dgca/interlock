@@ -42,7 +42,7 @@ export async function buildLocal({ repo, output, ref }) {
     git('worktree', 'add', '--detach', cwd, commit);
     const desktop = join(cwd, 'packages/desktop');
     const main = readFileSync(join(desktop, 'src/main.ts'), 'utf8');
-    if (!main.includes(String.raw`/-local\.g[0-9a-f]{12}$/`))
+    if (!main.includes('localSuffix.test(VERSION)'))
       throw new Error('This revision lacks the local build updater guard.');
     const manifest = join(cwd, 'package.json');
     const pkg = JSON.parse(readFileSync(manifest, 'utf8'));

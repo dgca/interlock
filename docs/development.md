@@ -27,7 +27,7 @@ pnpm start
 
 ## Use a local Mac build
 
-Use this on an Apple Silicon development Mac with Xcode command line tools, write access to `/Applications`, an official `/Applications/Interlock.app`, and its team's Developer ID Application identity in the login keychain. Install dependencies with `pnpm install --frozen-lockfile`. Use your normal account and the default desktop engine port (4310). The script supports the default library and a folder selected in Settings. Remove environment overrides for the database, data directory, config and key file first.
+Use this on an Apple Silicon development Mac with Xcode command line tools, write access to `/Applications`, an official `/Applications/Interlock.app` at version 0.3.8 or newer, and its team's Developer ID Application identity in the login keychain. Install dependencies with `pnpm install --frozen-lockfile`. Use your normal account and the default desktop engine port (4310). The script supports the default library and a folder selected in Settings. Remove environment overrides for the database, data directory, config and key file first.
 
 ```sh
 pnpm desktop:local status

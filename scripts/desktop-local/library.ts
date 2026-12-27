@@ -17,7 +17,10 @@ import {
 } from '../../packages/desktop/src/settings.js';
 import { lockDatabase } from '../../packages/server/src/startup.js';
 import { restartBlockers } from '../../packages/storage/src/library.js';
-import { migrations } from '../../packages/storage/src/migrations.js';
+import {
+  migrations,
+  schemaVersion,
+} from '../../packages/storage/src/migrations.js';
 
 export function currentSchema() {
   return migrations.length;
@@ -53,6 +56,10 @@ function selectedLibrary() {
   return { settings, paths, databaseId };
 }
 
+export function selectedDatabase() {
+  return selectedLibrary().paths.database.path;
+}
+
 function checkSchema(
   database: string,
   target: number,
@@ -63,19 +70,8 @@ function checkSchema(
   // Never instantiate Store here. Opening a store would migrate the live library.
   const db = new DatabaseSync(database, { readOnly: true });
   try {
-    const history = db
-      .prepare('SELECT version FROM migrations ORDER BY version')
-      .all();
-    if (
-      !history.length ||
-      history.some((row, index) => row.version !== index + 1)
-    )
-      throw new Error('Invalid library migration history.');
-    const schema = history.length;
-    if (schema > target)
-      throw new Error(
-        `Library schema ${schema} is newer than the target app supports (${target}).`,
-      );
+    const schema = schemaVersion(db, target);
+    if (!schema) throw new Error('Expected an initialized library.');
     if (schema < target && !allowMigration)
       throw new Error(
         `Opening this library would migrate schema ${schema} to ${target}. Review the upgrade before retrying with --allow-migration.`,

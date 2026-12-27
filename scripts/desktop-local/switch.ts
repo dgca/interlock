@@ -5,13 +5,21 @@ import {
   lstatSync,
   mkdtempSync,
   readdirSync,
+  renameSync,
   readFileSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { currentSchema, preflightLibrary, prepareLibrary } from './library.js';
+import { localSuffix } from '../../packages/desktop/src/localVersion.js';
+import {
+  selectedDatabase,
+  currentSchema,
+  preflightLibrary,
+  prepareLibrary,
+} from './library.js';
 import {
   launchApp,
+  checkRunning,
   prepareSwap,
   probeBundle,
   requireStopped,
@@ -20,7 +28,7 @@ import {
 
 type Bundle = { version: string; team: string };
 type Verify = (app: string) => Bundle;
-const local = (version: string) => /-local\.g[0-9a-f]{12}$/.test(version);
+const local = (version: string) => localSuffix.test(version);
 const identity = (app: string) => {
   const st = lstatSync(app, { bigint: true });
   if (!st.isDirectory()) throw new Error(`Expected an app directory at ${app}`);
@@ -68,7 +76,19 @@ export async function switchApp({
   const originalId = identity(installed);
   const target = verify(source);
   if (target.team !== original.team) throw new Error('Signing teams differ.');
+  // Older releases ignore a saved data directory even at the same schema.
+  for (const { version } of [original, target]) {
+    const base = version.replace(localSuffix, '');
+    if (
+      !/^\d+\.\d+\.\d+$/.test(base) ||
+      /^0\.([0-2]\.\d+|3\.[0-7])$/.test(base)
+    )
+      throw new Error(
+        'Use Interlock 0.3.8 or newer for saved library support.',
+      );
+  }
   if (target.version === original.version) {
+    await checkRunning(installed, port, selectedDatabase());
     console.log(`Already installed ${target.version}.`);
     return;
   }
@@ -92,9 +112,10 @@ export async function switchApp({
   if (copy.team !== target.team || copy.version !== target.version)
     throw new Error('Staged app changed during preparation.');
   writeFileSync(
-    join(dir, 'previous.json'),
+    join(dir, 'previous.tmp'),
     JSON.stringify({ id: originalId, version: original.version }),
   );
+  renameSync(join(dir, 'previous.tmp'), join(dir, 'previous.json'));
   const stopped = await stopLocal(
     installed,
     port,

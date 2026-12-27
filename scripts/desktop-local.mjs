@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { lockDatabase } from '../packages/server/src/startup.ts';
 import { buildLocal } from './desktop-local/build.mjs';
+import { localSuffix } from '../packages/desktop/src/localVersion.ts';
 import { runningPid } from './desktop-local/mac.ts';
 import { verifyApp } from './desktop-local/signature.mjs';
 import { savedApp, switchApp } from './desktop-local/switch.ts';
@@ -65,16 +66,18 @@ async function main() {
     process.getuid() === 0
   )
     throw new Error('Run as your normal user on an Apple Silicon Mac.');
-  mkdirSync(root, { recursive: true, mode: 0o700 });
-  const dir = lstatSync(root);
-  if (!dir.isDirectory() || dir.uid !== process.getuid() || dir.mode & 0o077)
-    throw new Error(`Expected a private local build folder at ${root}`);
   if (command === 'status') {
     console.log(
       'Installed',
       verifyApp(installed).version,
       runningPid(installed) ? '(running)' : '(stopped)',
     );
+    if (!existsSync(root)) return;
+  } else mkdirSync(root, { recursive: true, mode: 0o700 });
+  const dir = lstatSync(root);
+  if (!dir.isDirectory() || dir.uid !== process.getuid() || dir.mode & 0o077)
+    throw new Error(`Expected a private local build folder at ${root}`);
+  if (command === 'status') {
     for (const [what, app] of [
       ['Staged', latestBuild()],
       ['Previous', savedApp(root, 'rollback')],
@@ -106,6 +109,13 @@ async function main() {
       if (!source)
         throw new Error('No staged build. Run pnpm desktop:local build first.');
     } else {
+      if (
+        command === 'stable' &&
+        !localSuffix.test(verifyApp(installed).version)
+      ) {
+        console.log('An official release is already installed.');
+        return;
+      }
       source = savedApp(root, command);
       if (!source) throw new Error('No saved app available for this switch.');
     }

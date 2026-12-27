@@ -94,6 +94,16 @@ export function runningPid(app: string) {
   })
     .trim()
     .split('\n');
+  if (
+    lines.some(
+      (line) =>
+        line.endsWith('/Contents/MacOS/Interlock') &&
+        !line.endsWith(' ' + executable(app)),
+    )
+  )
+    throw new Error(
+      'Another Interlock app is running. Quit it normally before switching.',
+    );
   const matches = lines
     .map((line) => line.trim().match(/^(\d+)\s+(.+)$/))
     .filter((m) => m?.[2] === executable(app));
@@ -110,6 +120,18 @@ function ownsEngine(pid: number, port: number, database: string) {
       { encoding: 'utf8', timeout: 3000 },
     ).stdout?.trim() === String(pid);
   return owns('-iTCP:' + port, '-sTCP:LISTEN') && owns(database + '.lock');
+}
+
+export async function checkRunning(
+  app: string,
+  port: number,
+  database: string,
+) {
+  const pid = runningPid(app);
+  if (!pid || !ownsEngine(pid, port, database) || !(await healthy(port)))
+    throw new Error(
+      'This build is installed, but its engine is not running with the selected library. Open the app and check the library before retrying.',
+    );
 }
 
 export function requireStopped(app: string, port: number) {
@@ -138,7 +160,7 @@ export async function stopLocal(
   if (!pid) return false;
   if (!local)
     throw new Error(
-      'Build staged. Save edits and quit the official app normally when idle, then run pnpm desktop:local activate.',
+      'Save edits and quit the official app normally when idle. Retry the requested switch. For an update, run pnpm desktop:local activate.',
     );
   if (!ownsEngine(pid, port, database))
     throw new Error(

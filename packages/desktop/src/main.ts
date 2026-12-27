@@ -16,6 +16,7 @@ import { VERSION } from '@interlock/core/version';
 import { hydrateProcessEnv, probeLoginPath } from './shellEnv.js';
 import { readDesktopSettings, writeDesktopSettings } from './settings.js';
 import { launch } from './launch.js';
+import { localSuffix } from './localVersion.js';
 import { claimInstance, isLocalQuit, quitForLocalUpdate } from './localQuit.js';
 import { readTransfer } from './libraryTransfer.js';
 import { LocationChange } from './locationChange.js';
@@ -50,7 +51,7 @@ import {
 
 declare const INTERLOCK_SIGNING_TEAM: string;
 
-const localBuild = app.isPackaged && /-local\.g[0-9a-f]{12}$/.test(VERSION);
+const localBuild = app.isPackaged && localSuffix.test(VERSION);
 const gotTheLock = claimInstance(app, localBuild, process.argv);
 if (!gotTheLock) {
   app.quit();
