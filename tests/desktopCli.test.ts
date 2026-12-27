@@ -1,11 +1,13 @@
 import {
   chmodSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readlinkSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -93,7 +95,8 @@ it('protects files, directories, foreign and dangling links, and rejects a stale
     expect(m.status().state).toBe('conflict');
     for (const action of ['install', 'repair', 'remove'] as const)
       await expect(m.apply(m.inspect().id, action)).rejects.toThrow();
-    rmSync(target, { recursive: true });
+    if (lstatSync(target).isDirectory()) rmdirSync(target);
+    else unlinkSync(target);
   }
   symlinkSync(launcher + '-gone', target);
   writeFileSync(join(paths.receipts, current().key), target + '\nforged');
