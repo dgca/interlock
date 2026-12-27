@@ -187,29 +187,40 @@ export type LinkOperation = (
 ) => Promise<string>;
 const changed = 'The link or folder changed. Check again before continuing.';
 export class CliManager {
+  private generation = 0;
   private review?: { id: string; snapshot: LinkSnapshot };
   busy = false;
   constructor(
     private paths: CliPaths,
     private operation: LinkOperation,
-    private path: (refresh: boolean) => string | undefined,
+    private loginPath: string | undefined,
+    private probePath: () => Promise<string | undefined>,
   ) {}
   status() {
     return inspectLink(this.paths).status;
   }
-  inspect(refresh = false): CliReview {
+  async inspect(refresh = false): Promise<CliReview> {
     if (this.busy) throw new Error('A change is in progress.');
-    this.review = undefined;
+    this.invalidate();
+    if (refresh) {
+      const generation = this.generation;
+      this.loginPath = undefined;
+      const path = await this.probePath();
+      // Another inspection or a closed window supersedes both PATH and review.
+      if (generation !== this.generation) throw new Error(changed);
+      this.loginPath = path;
+    }
     const snapshot = inspectLink(this.paths);
     const id = crypto.randomUUID();
     this.review = { id, snapshot };
     return {
       ...snapshot.status,
       id,
-      path: diagnosePath(this.path(refresh), this.paths.target),
+      path: diagnosePath(this.loginPath, this.paths.target),
     };
   }
   invalidate() {
+    this.generation++;
     this.review = undefined;
   }
   async apply(id: string, action: CliAction) {

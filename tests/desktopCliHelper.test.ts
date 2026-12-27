@@ -31,7 +31,9 @@ it.runIf(process.platform === 'darwin')(
       systemReceipts: join(root, 'system'),
     };
     const open = () =>
-      new CliManager(paths, nativeOperation(paths, helper), () => bin);
+      new CliManager(paths, nativeOperation(paths, helper), bin, () =>
+        Promise.resolve(bin),
+      );
     try {
       execFileSync('/usr/bin/clang', [
         '-Wall',
@@ -52,7 +54,7 @@ it.runIf(process.platform === 'darwin')(
       ]);
       writeFileSync(paths.launcher, '#!/bin/sh\n', { mode: 0o755 });
       const manager = open();
-      await manager.apply(manager.inspect().id, 'install');
+      await manager.apply((await manager.inspect()).id, 'install');
       expect(open().status().state).toBe('installed');
       const old = paths.launcher;
       paths.launcher = join(root, 'Moved.app');
@@ -78,7 +80,7 @@ it.runIf(process.platform === 'darwin')(
       inject('repair', 'after');
       expect(readlinkSync(target)).toBe(old);
       expect(open().status().state).toBe('broken');
-      await manager.apply(manager.inspect().id, 'repair');
+      await manager.apply((await manager.inspect()).id, 'repair');
       expect(readlinkSync(target)).toBe(paths.launcher);
       inject('remove', 'occupied');
       expect(readlinkSync(target)).toBe(paths.launcher);
@@ -91,7 +93,7 @@ it.runIf(process.platform === 'darwin')(
       unlinkSync(target);
       renameSync(join(stage, 'link'), target);
       rmSync(stage, { recursive: true });
-      await manager.apply(manager.inspect().id, 'remove');
+      await manager.apply((await manager.inspect()).id, 'remove');
       expect(open().status().state).toBe('absent');
       inject('install', 'arrival');
       expect(readlinkSync(target)).toBe('competitor');

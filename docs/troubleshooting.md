@@ -25,7 +25,9 @@ Doctor reports readiness problems without repairing or deleting data. **Diagnost
 
 ## The Mac CLI runs a different version
 
-Open **Command Line…** in the Mac app. **Check again** rereads the login shell's PATH. Your interactive shell, aliases or a Node version manager such as fnm can still select a different command.
+Open **Command Line…** in the Mac app. **Check again** and **Retry** reread the login shell's PATH. Closing the dialog during a check discards the pending result.
+
+If the shell fails or takes longer than five seconds, Interlock treats PATH as unknown. Even when the check succeeds, your interactive shell, aliases or a Node version manager such as fnm can select a different command.
 
 Open a fresh Terminal and run `type -a interlock`, then `interlock --version`. If you want the app version, include `/usr/local/bin` in your shell's PATH before the folder containing the other CLI. You can also run `/usr/local/bin/interlock --version` directly after confirming the link in **Manage…**. Interlock never edits shell profiles.
 

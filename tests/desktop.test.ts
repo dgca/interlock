@@ -106,6 +106,7 @@ describe('shellEnv', () => {
     });
 
     expect(runShell).toHaveBeenCalledTimes(1);
+    expect(runShell.mock.calls[0][2]).toBe(5000);
     expect(resolved.SHELL_VAR).toBe('yes');
     expect(resolved.INTERLOCK_PORT).toBe('9999');
     expect(resolved.INTERLOCK_DB).toBe('/explicit/db');
