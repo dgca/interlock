@@ -52,7 +52,7 @@ Review requests above the tabs. When several steps need an answer, check the own
 
 Open **Run details → Files**. **Copy path** copies a path on the engine host. In a connected local Mac app, **Open folder** opens that registered folder in Finder. The Git worktree has its own location and lifecycle. Below Files, inspect run information, tags, reported usage and captured context. Include child runs in usage when you need their contributions.
 
-Older runs may have no folder. An unavailable folder can mean the library moved or the directory changed. Check the original location and permissions. Interlock only reports cleanup after confirmed removal. A retry after cleanup starts with an empty folder. See [Run folder retention](history-cleanup.md#run-folder-retention).
+Older runs may have no folder. An unavailable folder can mean the library moved or the directory changed. Check the original location and permissions. Interlock only reports cleanup after confirmed removal. A retry after cleanup starts with an empty folder. See [Run folder retention](https://github.com/dgca/interlock/blob/main/docs/history-cleanup.md#run-folder-retention).
 
 ## Inspect a connected Agent
 
