@@ -25,6 +25,18 @@ pnpm build
 pnpm start
 ```
 
+## Test run folder opening on macOS
+
+Use a development build with no release signing credentials. From the repository root, run
+
+```sh
+pnpm build
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm --filter @interlock/desktop dist:dir
+pnpm exec tsx scripts/smoke-run-folder.ts
+```
+
+The smoke test copies the packaged app into a temporary directory under `.tasks/open-run` and uses a private home, database and loopback port. It checks both helper signatures and architectures, exercises the native bridge and verifies that invalid helpers and stale targets fail. A test build of the opener swaps fixture directories before file reference creation, before handoff and at the open call. It checks the reference against a sentinel. The test restores the packaged helper and opens the fixture in Finder after a cold start. It closes the app and removes the test directory on exit.
+
 ## Use a local Mac build
 
 Use this on an Apple Silicon development Mac with Xcode command line tools, write access to `/Applications`, an official `/Applications/Interlock.app` at version 0.3.8 or newer, and its team's Developer ID Application identity in the login keychain. Install dependencies with `pnpm install --frozen-lockfile`. Use your normal account and the default desktop engine port (4310). The script supports the default library and a folder selected in Settings. Remove environment overrides for the database, data directory, config and key file first.

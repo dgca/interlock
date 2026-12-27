@@ -188,6 +188,7 @@ export class Store {
   batchSize(id: string, executionId: string, path: string) {
     return batchSize(this.db, id, executionId, path);
   }
+  readonly databaseIdentity: string | undefined;
   readonly migration: MigrationResult;
   readonly paths: DataPaths;
 
@@ -212,7 +213,8 @@ export class Store {
       this.paths.keysDir.path,
       this.paths.keyFile?.path,
     );
-    const { db, migration } = openDatabase(path);
+    const { db, migration, databaseIdentity } = openDatabase(path);
+    this.databaseIdentity = databaseIdentity;
     this.db = db;
     this.migration = migration;
     this.runScopes = new RunScopes(this.db);

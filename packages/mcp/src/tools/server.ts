@@ -609,11 +609,13 @@ export function createMcpServer(
       )
         return client.runs.folderSettings();
       if (request.action === 'configure_folders') {
-        const { expectedRevision, days, acknowledgeDeletion } = request;
+        const { expectedRevision, days, acknowledgeDeletion, preserve } =
+          request;
         return client.runs.configureFolders({
           expectedRevision,
           days,
           acknowledgeDeletion,
+          preserve,
         });
       }
       if (request.action === 'status') return client.runs.retentionStatus();

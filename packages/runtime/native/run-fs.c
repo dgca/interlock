@@ -97,7 +97,8 @@ static void drain(int fd,int depth){
 }
 #else
 #import <AppKit/AppKit.h>
-static void handoff(int root,int fd,const char *name,const char *expected){
+static void handoff(int root,int fd,char **args){
+  const char *name=args[5],*expected=args[6];
   @autoreleasepool {
     char path[MAXPATHLEN];
     CHECK(!fcntl(fd,F_GETPATH,path));
@@ -108,7 +109,15 @@ static void handoff(int root,int fd,const char *name,const char *expected){
     int ref=open([resolved fileSystemRepresentation],FLAGS);
     CHECK(ref>=0 && mount_id(fd)==mount_id(ref));
     match(ref,expected);
-    same(root,name,fd);
+    // Reopen the complete registered path after URL creation. Checking
+    // only a pinned parent misses a swap of the root or its ancestors.
+    int parent=-1;
+    int current=walk(args[2],&parent);
+    match(parent,args[3]);
+    match(current,args[4]);
+    CHECK(mount_id(current)==mount_id(root));
+    same(parent,"runs",root);
+    same(current,name,fd);
     CHECK([[NSWorkspace sharedWorkspace] openURL:url]);
     close(ref);
     puts("opened");
@@ -136,7 +145,7 @@ int main(int argc,char **argv){
   CHECK(!strcmp(argv[1],"open"));
   int fd=child(root,id,key);
   same(parent,"runs",root);
-  handoff(root,fd,id,key);
+  handoff(root,fd,argv);
 #else
   CHECK(!strcmp(argv[1],"remove"));
   char stage[64];

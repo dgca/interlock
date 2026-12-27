@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { accessSync, constants, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 declare const INTERLOCK_SIGNING_TEAM: string;
 import { BrowserWindow, dialog, shell } from 'electron';
@@ -37,6 +38,8 @@ export function bindSettings(
     if (!trusted(event) || change.busy)
       throw new Error('Desktop settings are unavailable.');
   }
+  // An old renderer cannot transfer its capability to a replacement engine.
+  let owner: ReturnType<DesktopEngineLifecycle['getOwnedEngine']>;
   function opener(event: Electron.IpcMainInvokeEvent) {
     if (
       !trusted(event) ||
@@ -46,6 +49,12 @@ export function bindSettings(
     )
       return;
     const file = join(process.resourcesPath, 'bin/interlock-open-run');
+    try {
+      if (!lstatSync(file).isFile()) return;
+      accessSync(file, constants.X_OK);
+    } catch {
+      return;
+    }
     const team = INTERLOCK_SIGNING_TEAM;
     const signer = team
       ? 'anchor apple generic and certificate leaf[subject.OU] = "' +
@@ -69,13 +78,23 @@ export function bindSettings(
     )
       return file;
   }
-  contents.ipc.handle('settings:canOpenRunFolder', (event) => !!opener(event));
+  contents.ipc.handle('settings:canOpenRunFolder', (event) => {
+    if (!opener(event)) return false;
+    owner = lifecycle.getOwnedEngine();
+    return !!owner;
+  });
   contents.ipc.handle('settings:openRunFolder', (event, id: unknown) => {
     requireOwned(event);
     const file = opener(event);
-    if (!file || typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id))
+    if (
+      !file ||
+      !owner ||
+      owner !== lifecycle.getOwnedEngine() ||
+      typeof id !== 'string' ||
+      !/^[a-f0-9-]{36}$/.test(id)
+    )
       throw Error('Run folder unavailable');
-    lifecycle.getOwnedEngine()!.folders.open(id, file);
+    owner.folders.open(id, file);
   });
   contents.ipc.handle('settings:status', (event) =>
     trusted(event) ? change.status() : null,

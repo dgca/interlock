@@ -203,6 +203,7 @@ it('resumes bounded deletion after interruption without crossing links or deleti
   close();
   setup(root);
   engine.folders.configure({ days: null, expectedRevision: 1 });
+  expect(engine.restartBlockers().busy).toBe(false);
   engine.pump();
   expect(engine.inspect(run.id).runFolder).toEqual({ state: 'unavailable' });
   engine.folders.configure({ ...policy, expectedRevision: 2 });
@@ -297,3 +298,107 @@ it('keeps revoked claims protected across restart even after the age threshold',
   engine.pump();
   expect(existsSync(path)).toBe(true);
 });
+
+it('uses the selected database alias and refuses a retarget while open', () => {
+  const root = mkdtempSync(join(dir, 'alias-'));
+  const alias = join(root, 'store.db');
+  const target = join(dir, 'target.db');
+  symlinkSync(target, alias);
+  setup(root);
+  const { run, path } = start();
+  expect(path).toBe(join(root, 'runs', run.id));
+  engine.cancel(run.id);
+  engine.folders.configure(policy);
+  now += 86400000;
+  renameSync(alias, alias + '.saved');
+  symlinkSync(binary, alias);
+  expect(engine.inspect(run.id).runFolder).toEqual({ state: 'unavailable' });
+  engine.pump();
+  expect(existsSync(path)).toBe(true);
+  renameSync(alias + '.saved', alias);
+  close();
+  setup(root);
+  expect(engine.inspect(run.id).runFolder).toMatchObject({ path });
+  now += 60001;
+  engine.pump();
+  expect(engine.inspect(run.id).runFolder).toEqual({ state: 'removed' });
+});
+
+it.each(['staged', 'missing', 'replacement'])(
+  'releases only the paused generation and leaves %s files untouched',
+  async (state) => {
+    const root = setup();
+    const def = blankDefinition();
+    def.nodes[1] = nodeSchema.parse({
+      id: 'agent',
+      kind: 'script',
+      label: 'Failure',
+      language: 'javascript',
+      command: "throw Error('test')",
+    });
+    const { run } = engine.start(publish(def), null);
+    const failed = () =>
+      vi.waitFor(() => expect(engine.run(run.id).status).toBe('failed'));
+    await failed();
+    const initial = engine.inspect(run.id).runFolder;
+    if (initial?.state !== 'available') throw Error('Folder missing');
+    const { path, generation } = initial;
+    for (let i = 0; i < 160; i++) writeFileSync(join(path, 'file' + i), '');
+    engine.folders.configure(policy);
+    now += 86400000;
+    engine.pump();
+    const preserve = { runId: run.id, generation };
+    // A crash can leave the last active chunk marked busy. That short
+    // restart guard must expire independently of the durable retry guard.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6000);
+    expect(engine.restartBlockers().busy).toBe(false);
+    clock.mockRestore();
+    expect(engine.folders.settings().pending).toEqual(preserve);
+    expect(() => engine.retry(run.id)).toThrow(/cleanup is incomplete/);
+    expect(() =>
+      engine.folders.configure({ expectedRevision: 1, days: null, preserve }),
+    ).toThrow(/Keep folders/);
+    const stage = join(root, 'runs', '.removing-' + generation);
+    if (state === 'missing') renameSync(stage, stage + '-offline');
+    if (state === 'replacement') {
+      renameSync(stage, stage + '-original');
+      mkdirSync(stage);
+    }
+    const sentinel = join(
+      state === 'missing' ? stage + '-offline' : stage,
+      'sentinel',
+    );
+    writeFileSync(sentinel, 'intact');
+    close();
+    setup(root);
+    if (state === 'staged')
+      vi.mocked(engine.folders.executable).mockReturnValue(
+        join(dir, 'lost-helper'),
+      );
+    now += 60001;
+    engine.pump();
+    expect(engine.restartBlockers().busy).toBe(false);
+    expect(engine.folders.settings().pending).toEqual(preserve);
+    engine.folders.configure({ days: null, expectedRevision: 1 });
+    expect(() =>
+      engine.folders.configure({
+        days: null,
+        expectedRevision: 2,
+        preserve: { ...preserve, generation: run.id },
+      }),
+    ).toThrow();
+    const released = engine.folders.configure({
+      days: null,
+      expectedRevision: 2,
+      preserve,
+    });
+    expect(released.pending).toBeNull();
+    expect(engine.inspect(run.id).runFolder).toEqual({ state: 'unavailable' });
+    engine.retry(run.id);
+    await failed();
+    const after = engine.inspect(run.id).runFolder;
+    expect(after).toMatchObject({ state: 'available', path });
+    expect(after).not.toEqual(initial);
+    expect(readFileSync(sentinel, 'utf8')).toBe('intact');
+  },
+);

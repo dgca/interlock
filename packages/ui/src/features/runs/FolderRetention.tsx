@@ -47,13 +47,14 @@ export function FolderRetention({
     setDraft({ ...value, ...changes });
     setSaved(false);
   }
-  async function save() {
-    if (!dirty || !valid || busy) return;
+  async function save(preserve?: NonNullable<typeof current>['pending']) {
+    if ((!dirty && !preserve) || !valid || busy) return;
     setBusy(true);
     setError('');
     try {
       const next = await api.runs.configureFolders.mutate({
         expectedRevision: value.revision,
+        preserve: preserve ?? undefined,
         days,
         ...(days !== null ? { acknowledgeDeletion: true as const } : {}),
       });
@@ -111,6 +112,32 @@ export function FolderRetention({
             <Alert color="orange">
               {current.reason}{' '}
               {current.suspended ? 'Scheduled cleanup is suspended.' : ''}
+            </Alert>
+          )}
+          {current.pending && (
+            <Alert color="orange" title="Run folder cleanup incomplete">
+              <Text style={{ overflowWrap: 'anywhere' }}>
+                Run {current.pending.runId}
+              </Text>
+              {current.days !== null ? (
+                <>
+                  Cleanup will retry when possible. Save Keep folders to pause
+                  cleanup and see recovery options.
+                </>
+              ) : (
+                <>
+                  <Text>
+                    Leave any remaining files in place and stop tracking this
+                    cleanup. Retrying the run requires a new empty folder.
+                  </Text>
+                  <Button
+                    disabled={dirty || busy}
+                    onClick={() => void save(current.pending)}
+                  >
+                    Keep remaining files
+                  </Button>
+                </>
+              )}
             </Alert>
           )}
           <ActionError message={current.lastError ?? ''} />

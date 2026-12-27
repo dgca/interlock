@@ -98,3 +98,11 @@ interlock run-history '{"action":"folder_status"}'
 ```
 
 Use `days: null` with the current revision to keep folders. MCP `manage_run_history` accepts the same objects under `request`. After a conflict or lost response, read the saved revision and policy before deciding whether to resubmit.
+
+### Recover an interrupted cleanup
+
+A pending cleanup protects that run from retry. A paused cleanup does not prevent a library switch or restart. To finish deleting the folder, restore the original library, permissions and helper, then leave timed cleanup enabled. Interlock checks eligibility and identity again before continuing.
+
+To stop tracking a partial cleanup, save **Keep folders**, check the run ID under **Run folder cleanup incomplete**, then choose **Keep remaining files**. This leaves any remaining files in place, including files staged under `runs/.removing-<generation>`. Interlock reports the old folder as unavailable. Retrying the run creates a fresh folder only if the original run path is free. If that path is occupied, inspect it before retrying. Interlock never adopts or overwrites it.
+
+In the CLI or MCP, read `folder_status` after saving Keep. Send the exact `pending` object as `preserve` in `configure_folders` with `days: null` and the current `expectedRevision`. Check the returned `pending` for another interrupted run. Each request releases only the specified run and generation.

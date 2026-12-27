@@ -18,13 +18,14 @@ export function restartBlockers(db: DatabaseSync) {
       .prepare(
         `SELECT 1 WHERE EXISTS(SELECT 1 FROM active_background_runs)
     OR EXISTS(SELECT 1 FROM documents WHERE collection='pendingRunFolders')
-    OR EXISTS(SELECT 1 FROM documents WHERE collection='removingRunFolders')
+    OR EXISTS(SELECT 1 FROM documents WHERE collection='runFolderSettings' AND id='activity'
+      AND json_extract(value,'$.until') > ?)
     OR EXISTS(SELECT 1 FROM comparison_schedule WHERE trial_pending=1)
     OR EXISTS(SELECT 1 FROM documents d, json_each(d.value,'$.samples') s
       WHERE d.collection='comparisons' AND json_extract(s.value,'$.trial.cleanup')='blocked')
     OR EXISTS(SELECT 1 FROM documents WHERE collection='workspaces' AND json_extract(value,'$.state') NOT IN ('removed','retained'))`,
       )
-      .get(),
+      .get(Date.now()),
   );
   return { runs, busy };
 }

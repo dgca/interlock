@@ -134,6 +134,16 @@ export const folderUpdateSchema = z
       .max(36500)
       .nullable()
       .describe('Whole days after finish, or null to keep folders.'),
+    preserve: z
+      .object({
+        runId: z.string().length(36),
+        generation: z.string().length(36),
+      })
+      .strict()
+      .optional()
+      .describe(
+        'With Keep saved and days:null, release the pending cleanup shown by folder_status without deleting remaining files. Retry may start empty.',
+      ),
     acknowledgeDeletion: z
       .literal(true)
       .optional()

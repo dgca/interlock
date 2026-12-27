@@ -222,7 +222,7 @@ Above 64 KiB, `interlock run` omits fields over 1 KiB and lists their sizes. Add
 - `run-version` actions: `read` (with `runId`, `offset`, `limit`); `policy` (with `expectedRevision` and `pinned` or `latest-compatible`); `preview` (a newer version, optional `recapturePrompts`); `apply` (needs the exact preview confirmation and a reason).
 - `run-history` actions: `settings`, `configure` (needs `expectedRevision`; `null` thresholds disable, or inherit for workflow overrides), `status`, `preview` (with `workflowId`, `before`, `rootRunIds`, `offset`, `limit`) and `delete` (needs the previewed roots with their confirmations and `acknowledgeHistoryLoss: true`). Workflows and published versions remain.
 
-- For [run folder retention](https://github.com/dgca/interlock/blob/main/docs/history-cleanup.md#run-folder-retention), use `run-history` with `folder_settings`, `configure_folders` or `folder_status`. This policy is independent of history deletion.
+- For [run folder retention](https://github.com/dgca/interlock/blob/main/docs/history-cleanup.md#run-folder-retention), use `run-history` with `folder_settings`, `configure_folders` or `folder_status`. This policy is independent of history deletion. To leave files from an interrupted cleanup in place, save Keep folders, read `folder_status`, then send its `pending` object as `preserve` with `days: null` and the current revision.
 
 ### Steps that need a person or a decision
 

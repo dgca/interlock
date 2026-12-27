@@ -38,7 +38,7 @@ interface Anchor {
 interface Folder {
   id: string;
   generation: string;
-  state: 'pending' | 'failed' | 'ready' | 'removing' | 'removed';
+  state: 'pending' | 'failed' | 'ready' | 'removing' | 'removed' | 'preserved';
   anchor?: Anchor;
   identity?: string;
   finished?: number;
@@ -79,11 +79,14 @@ function mark(path: string, label: string) {
   writeFileSync(path, label, { mode: 0o600, flag: 'wx' });
 }
 function location(store: Store) {
+  // SQLite follows a selected database alias. Never follow a later retarget.
+  const db = identity(realpathSync(store.path), false);
+  requireSafe(db === store.databaseIdentity);
   const parent = realpathSync(dirname(store.paths.runs.path));
   return {
     path: join(parent, 'runs'),
     parent: identity(parent),
-    db: identity(resolve(store.path), false),
+    db,
   };
 }
 function checkRoot(store: Store, a: Anchor) {
@@ -166,7 +169,8 @@ export function retainFolders(store: Store, ids: Set<string>) {
   for (const id of ids) {
     const f = read(store, id);
     if (!f) continue;
-    if (f.state === 'removed') store.remove(registry, id);
+    if (f.state === 'removed' || f.state === 'preserved')
+      store.remove(registry, id);
     else
       store.put(registry, {
         ...f,
@@ -224,17 +228,23 @@ export class RunFolders {
     } else if (f.finished !== undefined) {
       if (f.state === 'removing')
         throw new InterlockError(
-          'Run folder cleanup is incomplete. Resolve cleanup before retrying.',
+          'Run folder cleanup is incomplete. Resume cleanup or keep remaining files in Settings → Execution before retrying.',
         );
-      if (f.state === 'failed' || f.state === 'removed') {
-        if (f.state === 'removed')
+      if (
+        f.state === 'failed' ||
+        f.state === 'removed' ||
+        f.state === 'preserved'
+      ) {
+        if (f.state !== 'failed')
           this.store.put('events', {
             id: randomUUID(),
             runId: run.id,
             at: new Date(this.now()).toISOString(),
             type: 'run.folder_recreated',
             message:
-              'The previous run folder was cleaned up. This retry uses an empty folder.',
+              f.state === 'preserved'
+                ? 'Cleanup stopped. This retry requires a new empty folder.'
+                : 'The previous run folder was cleaned up. This retry uses an empty folder.',
           });
         registerFolder(this.store, run.id);
       } else
@@ -312,10 +322,16 @@ export class RunFolders {
   settings() {
     const { days, revision } = this.policy();
     const available = this.available();
+    const [item] = this.store.documentPage<{ id: string }>(removals, '', 1);
+    const f = item && read(this.store, item.id);
     return {
       days,
       revision,
       available,
+      pending:
+        f?.state === 'removing'
+          ? { runId: f.id, generation: f.generation }
+          : null,
       suspended: !available && days !== null,
       reason: available
         ? null
@@ -337,6 +353,30 @@ export class RunFolders {
         throw new InterlockError(
           'Run folder settings changed. Reload before saving.',
         );
+      if (q.preserve) {
+        const { runId, generation } = q.preserve;
+        const f = read(this.store, runId);
+        if (
+          p.days !== null ||
+          q.days !== null ||
+          f?.state !== 'removing' ||
+          f.id !== runId ||
+          f.generation !== generation ||
+          !uuid.test(runId) ||
+          !uuid.test(generation) ||
+          !this.store.get(removals, runId)
+        )
+          throw new InterlockError(
+            'Save Keep folders and reload the pending cleanup before preserving files.',
+          );
+        // Release only this generation. Never infer removal, move a staged
+        // tree back, or adopt files found at the old path on retry.
+        this.store.remove(removals, runId);
+        if (this.store.get('runs', runId))
+          this.store.put(registry, { ...f, state: 'preserved' });
+        else this.store.remove(registry, runId);
+      }
+      this.store.remove(settings, 'activity');
       this.store.put(settings, {
         ...p,
         revision: p.revision + 1,
@@ -363,6 +403,7 @@ export class RunFolders {
     }>(settings, 'schedule');
     if (schedule && schedule.next > this.now()) return;
     const start = Date.now();
+    let continuing = false;
     let cursor = schedule?.cursor ?? '',
       error: string | undefined;
     const page = this.store.documentPage<Folder>(registry, cursor, 20);
@@ -399,11 +440,20 @@ export class RunFolders {
               this.store.put(removals, { id: f.id });
             });
           }
+          // The helper is synchronous and times out after 3 s. A durable
+          // intent protects retries, but only active work blocks a restart.
+          this.store.put(settings, {
+            id: 'activity',
+            until: Date.now() + 5000,
+          });
           const result = native(this.executable(), [
             'remove',
             ...target(this.store, f),
           ]);
-          if (result === 'more') continue;
+          if (result === 'more') {
+            continuing = true;
+            continue;
+          }
           requireSafe(result === 'removed');
           this.store.transaction(() => {
             this.store.remove(removals, f.id);
@@ -423,11 +473,14 @@ export class RunFolders {
       }
     if ((page.length < 20 && cursor === page.at(-1)?.id) || !page.length)
       cursor = '';
+    if (continuing)
+      this.store.put(settings, { id: 'activity', until: Date.now() + 2000 });
+    else this.store.remove(settings, 'activity');
     this.store.put(settings, {
       id: 'schedule',
       cursor,
       error,
-      next: this.now() + 60000,
+      next: this.now() + (continuing ? 1000 : 60000),
     });
   }
 }

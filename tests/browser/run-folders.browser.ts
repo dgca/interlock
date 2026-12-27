@@ -36,6 +36,16 @@ it('follows the exact visit, preserves deliberate selections and restores narrow
     expect(await selected.getAttribute('data-visit')).toBe(
       currentVisit!.executionId,
     );
+    // Hold back the inspector observer to exercise activation before its
+    // first notification, even on a fast browser.
+    await page.addInitScript(() => {
+      window.ResizeObserver = class extends ResizeObserver {
+        override observe(element: Element, options?: ResizeObserverOptions) {
+          if (!element.hasAttribute('data-narrow'))
+            super.observe(element, options);
+        }
+      };
+    });
     for (const width of [1024, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(app.routes.normal);
@@ -43,6 +53,12 @@ it('follows the exact visit, preserves deliberate selections and restores narrow
         .locator('[data-visit]')
         .filter({ hasText: 'Review release notes' });
       await row.press('Enter');
+      const detail = page.getByRole('complementary', { name: 'Selected step' });
+      await vi.waitFor(async () =>
+        expect(
+          await detail.evaluate((el) => document.activeElement === el),
+        ).toBe(true),
+      );
       const back = page.getByRole('button', { name: 'Back to activity' });
       await back.press('Enter');
       await vi.waitFor(async () =>
@@ -130,6 +146,23 @@ it('copies the registered host path and keeps manual work and retention edits sc
       expect(await select.inputValue()).toBe('keep'),
     );
     expect(app.engine.folders.settings().days).toBe(null);
+    const runId = new URL(app.routes.terminal).pathname.split('/').at(-1)!;
+    const store = app.engine.store;
+    const folder = store.get<{ id: string }>('runFolders', runId)!;
+    store.put('runFolders', { ...folder, state: 'removing' });
+    store.put('removingRunFolders', { id: runId });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    const recover = card.getByRole('button', { name: 'Keep remaining files' });
+    await recover.waitFor();
+    expect(await card.innerText()).toContain(runId);
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(390);
+    await recover.press('Enter');
+    await recover.waitFor({ state: 'hidden' });
+    expect(app.engine.folders.settings().pending).toBeNull();
+    expect(app.engine.inspect(runId).runFolder).toEqual({
+      state: 'unavailable',
+    });
   } finally {
     await browser.close();
     await app.close();

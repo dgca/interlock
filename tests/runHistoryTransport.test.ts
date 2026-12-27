@@ -63,6 +63,7 @@ it.each(['http', 'stdio'])(
         'configure_folders',
         'acknowledgeDeletion',
         'folder_status',
+        'preserve',
         'settings',
         'configure',
         'status',
@@ -355,6 +356,34 @@ it.each(['http', 'stdio'])(
           })
         ).items,
       ).toEqual([]);
+      // A crash left an intent even though the history was already pruned.
+      const record = store.get<{ id: string; generation: string }>(
+        'runFolders',
+        started.runId,
+      )!;
+      store.put('runFolders', { ...record, state: 'removing' });
+      store.put('removingRunFolders', { id: started.runId });
+      const paused = await runCommand([
+        'run-history',
+        JSON.stringify({
+          action: 'configure_folders',
+          days: null,
+          expectedRevision: 1,
+        }),
+      ]);
+      const preserve = { runId: started.runId, generation: record.generation };
+      expect(paused).toMatchObject({ pending: preserve });
+      expect(
+        await call('manage_run_history', {
+          request: {
+            action: 'configure_folders',
+            days: null,
+            expectedRevision: 2,
+            preserve,
+          },
+        }),
+      ).toMatchObject({ pending: null, revision: 3 });
+      expect(store.get('runFolders', started.runId)).toBeUndefined();
     } finally {
       if (prior === undefined) delete process.env.INTERLOCK_URL;
       else process.env.INTERLOCK_URL = prior;

@@ -22,7 +22,7 @@ import {
   type RunStatus,
 } from '@interlock/core';
 import type { Action } from '../../lib/useActionFeedback';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { RunTimeline, rowsFor } from './RunTimeline';
 type Choice = { nodeId: string; runId?: string; executionId?: string };
@@ -125,12 +125,16 @@ export function RunInspector({
   const current = data?.currentVisit;
   const [linked, setLinked] = useState(initialExecutionId);
   const targetId = linked ?? current?.executionId;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const page = pageRef.current;
     if (!page) return;
-    const observer = new ResizeObserver((entries) =>
-      setNarrow(entries[0].contentRect.width < 900),
-    );
+    // The first keyboard activation can precede ResizeObserver delivery.
+    const measure = () => {
+      const width = page.getBoundingClientRect().width;
+      if (width > 0) setNarrow(width < 900);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(page);
     return () => observer.disconnect();
   }, [!!data]);
