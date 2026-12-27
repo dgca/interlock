@@ -1,5 +1,12 @@
 # @type_of/interlock
 
+## 0.3.9
+
+### Patch Changes
+
+- 6efb774: Keep the Mac app responsive while Command Line checks the login shell's PATH. You can close the dialog during a check without a late result changing the next review.
+- b9c99b5: Manage the Mac app's CLI link from Settings or either Mac menu. Interlock preserves conflicting commands, explains PATH precedence and lets you repair or remove recognized links.
+
 ## 0.3.8
 
 ### Patch Changes
