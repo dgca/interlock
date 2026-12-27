@@ -19,6 +19,7 @@
       "entry": [
         "src/main.ts",
         "src/preload.ts",
+        "src/cliPreload.ts",
         "src/index.ts",
         "scripts/*.mjs",
         "electron-builder.mjs"
@@ -36,7 +37,7 @@
       "entry": ["src/index.ts"]
     },
     "packages/ui": {
-      "entry": ["src/main.tsx"]
+      "entry": ["src/main.tsx", "src/cli.tsx"]
     },
     "website": {
       "entry": ["src/theme/**/index.{js,jsx}"],

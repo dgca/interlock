@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  chmodSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -37,10 +36,7 @@ import {
   type AttentionSnapshot,
   type NotificationItem,
 } from '../packages/desktop/src/notifications.js';
-import {
-  installCliCommandInPath,
-  resolveBundledCliWrapper,
-} from '../packages/desktop/src/cliInstall.js';
+import { resolveBundledCliWrapper } from '../packages/desktop/src/cliInstall.js';
 import { createDesktopBuilderConfig } from '../packages/desktop/src/builderConfig.js';
 import {
   DESKTOP_VERSION,
@@ -764,35 +760,18 @@ describe('cliInstall & bin wrapper', () => {
     ]);
   });
 
-  it('installs symlink in target directory and supports administrator fallback', () => {
-    const tempDir = mkdtempSync(join(tmpdir(), 'cli-install-test-'));
-    const sourcePath = join(tempDir, 'source-interlock');
-    const targetPath = join(tempDir, 'bin', 'interlock');
-    writeFileSync(sourcePath, '#!/bin/sh\n');
-
-    try {
-      const res = installCliCommandInPath({ sourcePath, targetPath });
-      expect(res.installedPath).toBe(targetPath);
-      expect(statSync(targetPath).isFile()).toBe(true);
-
-      const readOnlyDir = join(tempDir, 'readonly');
-      mkdirSync(readOnlyDir, { recursive: true });
-      chmodSync(readOnlyDir, 0o555);
-
-      const execAdmin = vi.fn();
-      const errorRes = installCliCommandInPath({
-        sourcePath,
-        targetPath: join(readOnlyDir, 'sub', 'interlock'),
-        execAdmin,
-      });
-      expect(execAdmin).toHaveBeenCalled();
-      expect(errorRes.installedPath).toBe(
-        join(readOnlyDir, 'sub', 'interlock'),
-      );
-      chmodSync(readOnlyDir, 0o755);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+  it('packages the CLI helper beside the launcher in both app architectures', async () => {
+    const config = createDesktopBuilderConfig();
+    const path = '../packages/desktop/electron-builder.mjs';
+    const { default: actual } = (await import(path)) as {
+      default: typeof config;
+    };
+    expect(actual.mac.target).toEqual(config.mac.target);
+    expect(actual.extraResources).toEqual(config.extraResources);
+    expect(config.extraResources).toContainEqual({
+      from: 'dist/interlock-link',
+      to: 'bin/interlock-link',
+    });
   });
 });
 
@@ -837,6 +816,7 @@ describe('menus', () => {
       appMenu[0].submenu,
       buildTrayMenuTemplate(menuOptions),
     ]) {
+      items?.find((item) => item.label === 'Command Line…')?.click?.();
       const action = items?.find((item) => item.label === 'Check for Updates…');
       expect(action).toEqual({
         label: 'Check for Updates…',
@@ -845,6 +825,7 @@ describe('menus', () => {
       action?.click?.();
     }
     expect(menuOptions.onCheckUpdates).toHaveBeenCalledTimes(2);
+    expect(menuOptions.onInstallCli).toHaveBeenCalledTimes(2);
     for (const [state, label] of [
       ['checking', 'Checking for Updates…'],
       ['available', 'Downloading Update…'],

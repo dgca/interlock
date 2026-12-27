@@ -127,7 +127,8 @@ What Interlock implements today, grouped by area. See [current limits](v1.md) fo
 - Automatic login shell `PATH` hydration at launch, ensuring Agent harnesses, package managers, and developer tools installed via user dotfiles are available to Script and Agent executions.
 - Configurable default working directory defaulting to `~`, with a native folder picker in settings to choose the fallback directory for workflow executions.
 - Dock badge count and native desktop notifications for runs requiring human input or entering failure states.
-- Background persistence keeping the engine running in the Dock and Menu Bar when windows are closed, plus an "Install `interlock` Command in PATH…" menu action.
+- Background persistence keeping the engine running in the Dock and Menu Bar when windows are closed.
+- [Command Line…](installation.md#manage-the-mac-cli-link) checks PATH and lets you install, repair or remove the Mac app’s CLI link.
 - The app checks for releases at launch, hourly and on demand through **Check for Updates…**. It downloads updates in the background. The **Update ready** sidebar action offers release notes and a restart you can schedule after active runs or cancel while queued.
 
 ## Package

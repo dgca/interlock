@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router';
 import { VERSION } from '@interlock/core/version';
 import type {
   DesktopStatus,
+  CliStatus,
   FolderChoice,
   LibraryMode,
   DesktopSettingsBridge,
@@ -98,6 +99,75 @@ function FolderPair({
         {change}
       </div>
     </div>
+  );
+}
+function CommandRow({
+  bridge,
+  busy,
+  open,
+}: {
+  bridge: DesktopSettingsBridge;
+  busy: boolean;
+  open: () => void;
+}) {
+  const [cli, setCli] = useState<CliStatus>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let latest = 0;
+    function update() {
+      const id = ++latest;
+      if (!bridge.cliStatus) {
+        setFailed(true);
+        return;
+      }
+      void bridge
+        .cliStatus()
+        .then((value) => {
+          if (id === latest) {
+            setCli(value);
+            setFailed(false);
+          }
+        })
+        .catch(() => {
+          if (id === latest) setFailed(true);
+        });
+    }
+    update();
+    window.addEventListener('focus', update);
+    window.addEventListener('interlock-cli-changed', update);
+    return () => {
+      latest++;
+      window.removeEventListener('focus', update);
+      window.removeEventListener('interlock-cli-changed', update);
+    };
+  }, [bridge]);
+  const labels = {
+    absent: ['No app link', 'Install CLI…'],
+    installed: ['App link installed', 'Manage…'],
+    broken: ['Broken app link', 'Repair…'],
+    conflict: ['Path already in use', 'Review…'],
+  };
+  const [description, label] = failed
+    ? ['Could not check the link.', 'Review…']
+    : cli
+      ? labels[cli.state]
+      : ['Checking the link…', 'Checking…'];
+  return (
+    <Row
+      label="Command line"
+      description={description}
+      action={
+        <Button
+          variant="secondary"
+          disabled={busy || (!cli && !failed)}
+          onClick={open}
+        >
+          {label}
+        </Button>
+      }
+    >
+      <code>{cli?.target ?? '/usr/local/bin/interlock'}</code>
+    </Row>
   );
 }
 export default function DesktopSettings({
@@ -343,18 +413,10 @@ export default function DesktopSettings({
                     </Button>
                   }
                 />
-                <Row
-                  label="Command line"
-                  description="Use the interlock command from Terminal."
-                  action={
-                    <Button
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => act('cli')}
-                    >
-                      Install CLI…
-                    </Button>
-                  }
+                <CommandRow
+                  bridge={bridge}
+                  busy={busy}
+                  open={() => act('cli')}
                 />
               </section>
             </>

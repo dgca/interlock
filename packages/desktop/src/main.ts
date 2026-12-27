@@ -13,7 +13,7 @@ import {
   Tray,
 } from 'electron';
 import { VERSION } from '@interlock/core/version';
-import { hydrateProcessEnv } from './shellEnv.js';
+import { hydrateProcessEnv, resolveLoginShellEnv } from './shellEnv.js';
 import { readDesktopSettings, writeDesktopSettings } from './settings.js';
 import { launch } from './launch.js';
 import { LocationChange } from './locationChange.js';
@@ -24,7 +24,13 @@ import {
   createAttachedSnapshotProvider,
   createOwnedSnapshot,
 } from './notifications.js';
-import { installCliCommandInPath } from './cliInstall.js';
+import {
+  CliManager,
+  cliPaths,
+  resolveBundledCliWrapper,
+} from './cliInstall.js';
+import { nativeOperation } from './cliOperation.js';
+import { CliWindow } from './cliWindow.js';
 import { bindUpdateBridge, blockingUpdateWindow } from './updateBridge.js';
 import { DesktopUpdater, type UpdaterLike } from './updater.js';
 import {
@@ -40,6 +46,8 @@ import {
   shouldConfirmQuit,
 } from './window.js';
 
+declare const INTERLOCK_SIGNING_TEAM: string;
+
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
   app.quit();
@@ -53,6 +61,7 @@ let updater: DesktopUpdater;
 let unsubscribeEngine: (() => void) | undefined;
 let change: LocationChange | undefined;
 let pickingWorkdir = false;
+let commandLine: CliWindow | undefined;
 let isQuitting = false;
 let lastAttentionCount = 0;
 
@@ -147,6 +156,7 @@ function updateMenus(updaterStatus = updater.getStatus()): void {
 async function handleChangeWorkdir(fromSettings = false): Promise<void> {
   if (
     pickingWorkdir ||
+    commandLine?.open ||
     change?.busy ||
     lifecycle.getPendingWorkdir() ||
     lifecycle.getMode() !== 'owned'
@@ -203,26 +213,8 @@ async function chooseWorkdir(fromSettings: boolean) {
   updateMenus();
 }
 
-function handleInstallCli(): void {
-  try {
-    const res = installCliCommandInPath();
-    if (mainWindow) {
-      dialog.showMessageBoxSync(mainWindow, {
-        type: 'info',
-        title: 'CLI Installed',
-        message: `Successfully installed Interlock CLI command to ${res.installedPath}`,
-      });
-    }
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (mainWindow) {
-      dialog.showMessageBoxSync(mainWindow, {
-        type: 'error',
-        title: 'Installation Failed',
-        message: `Could not install Interlock CLI: ${msg}`,
-      });
-    }
-  }
+function handleInstallCli() {
+  if (mainWindow) commandLine?.show(mainWindow);
 }
 
 app.on('second-instance', () => {
@@ -242,7 +234,7 @@ app.on('activate', () => {
 
 app.on('before-quit', (event) => {
   if (isQuitting || !lifecycle) return;
-  if (change?.busy) {
+  if (change?.busy || commandLine?.busy) {
     event.preventDefault();
     return;
   }
@@ -276,7 +268,14 @@ app.on('before-quit', (event) => {
 });
 
 const startup = app.whenReady().then(async () => {
-  hydrateProcessEnv();
+  const initialEnv = { ...process.env };
+  let loginPath: string | undefined;
+  hydrateProcessEnv({
+    observePath: (path) => {
+      loginPath = path;
+    },
+  });
+
   if (process.platform === 'darwin' && !app.isPackaged && app.dock) {
     const devIconPath = resolve(import.meta.dirname, '../build/icon.png');
     if (existsSync(devIconPath)) {
@@ -293,15 +292,46 @@ const startup = app.whenReady().then(async () => {
   const port = Number(process.env.INTERLOCK_PORT ?? 4310);
   const ui = resolveUiPath();
 
+  const paths = cliPaths(
+    resolveBundledCliWrapper({ isPackaged: app.isPackaged }),
+  );
+  const helper = app.isPackaged
+    ? join(process.resourcesPath, 'bin/interlock-link')
+    : join(import.meta.dirname, 'interlock-link');
+  const cli = new CliManager(
+    paths,
+    nativeOperation(paths, helper, undefined, INTERLOCK_SIGNING_TEAM),
+    (refresh) => {
+      if (refresh) {
+        loginPath = undefined;
+        resolveLoginShellEnv({
+          env: initialEnv,
+          observePath: (path) => {
+            loginPath = path;
+          },
+        });
+      }
+      return loginPath;
+    },
+  );
+  commandLine = new CliWindow(
+    cli,
+    join(ui, 'desktop/cli.html'),
+    () => !!change?.busy || isQuitting || pickingWorkdir,
+    BrowserWindow,
+    (title, body) => dialog.showErrorBox(title, body),
+  );
   const started = await launch(dialog, {
     port,
     guardWorkdir: async () =>
+      !commandLine?.open &&
       !change?.busy &&
       !updater.hasUnsavedEdits &&
       !(await blockingUpdateWindow(
         BrowserWindow.getAllWindows(),
         lifecycle.getEngineUrl(),
       )) &&
+      !commandLine?.open &&
       !change?.busy,
     ui,
     onStateChange: (newState) => {
@@ -342,12 +372,15 @@ const startup = app.whenReady().then(async () => {
     updater: autoUpdater,
     getActiveRunCount: () => lifecycle.activeRunCount(),
     canRestart: async () => {
+      if (!commandLine?.dismiss()) return false;
       const blocked = await blockingUpdateWindow(
         BrowserWindow.getAllWindows(),
         lifecycle.getEngineUrl(),
       );
       if (blocked) explainBlockedRestart(blocked);
-      return !blocked && !isQuitting && !settingsChange.busy;
+      return (
+        !blocked && !isQuitting && !settingsChange.busy && !commandLine?.open
+      );
     },
     beforeRestart: async () => {
       // Electron closes windows before before-quit during quitAndInstall.
@@ -408,6 +441,8 @@ const startup = app.whenReady().then(async () => {
     workdir: () => handleChangeWorkdir(true),
     updates: () => updater.checkForUpdates(),
     cli: handleInstallCli,
+    cliStatus: () => cli.status(),
+    cliOpen: () => !!commandLine?.open,
     blocked: () =>
       pickingWorkdir ||
       isQuitting ||

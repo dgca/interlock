@@ -98,7 +98,7 @@ export function buildTrayMenuTemplate(
       click: options.onChangeWorkdir,
     },
     {
-      label: "Install 'interlock' Command in PATH…",
+      label: 'Command Line…',
       click: options.onInstallCli,
     },
     { type: 'separator' },
@@ -134,7 +134,7 @@ export function buildAppMenuTemplate(
       click: options.onChangeWorkdir,
     },
     {
-      label: "Install 'interlock' Command in PATH…",
+      label: 'Command Line…',
       click: options.onInstallCli,
     },
     { type: 'separator' },

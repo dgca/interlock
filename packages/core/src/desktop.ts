@@ -22,9 +22,30 @@ export interface DesktopStatus {
 }
 export interface DesktopSettingsBridge {
   status(): Promise<DesktopStatus | null>;
+  cliStatus?(): Promise<CliStatus>;
   choose(): Promise<FolderChoice | null>;
   apply(mode: LibraryMode, request: string): Promise<DesktopStatus>;
   action(
     name: 'workdir' | 'updates' | 'cli' | 'dismiss' | 'cleanup' | 'reveal',
   ): Promise<DesktopStatus>;
+}
+
+export type CliAction = 'install' | 'repair' | 'remove';
+export interface CliStatus {
+  state: 'absent' | 'installed' | 'broken' | 'conflict';
+  target: string;
+  launcher: string;
+  destination?: string;
+  entry?: string;
+  unavailable?: string;
+  recovery?: string;
+}
+export interface CliReview extends CliStatus {
+  id: string;
+  path?: { missing: boolean; first?: string; predicted?: string };
+}
+export interface CliBridge {
+  inspect(refresh: boolean): Promise<CliReview>;
+  apply(id: string, action: CliAction): Promise<string>;
+  close(): void;
 }

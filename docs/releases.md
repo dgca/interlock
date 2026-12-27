@@ -87,7 +87,9 @@ pnpm --filter @interlock/desktop dist:dir
 pnpm --filter @interlock/desktop dist:mac
 ```
 
-Without signing credentials, builds are ad-hoc signed and suitable for local testing.
+For both architectures, run `pnpm --filter @interlock/desktop build` after the root build. Then run `pnpm --filter @interlock/desktop exec electron-builder --mac --dir --arm64 --x64 -c electron-builder.mjs --publish never` and `node packages/desktop/scripts/check-helpers.mjs`. Each app must contain an executable, signed `Contents/Resources/bin/interlock-link` with both arm64 and x86_64 slices. The release job checks both apps before upload.
+
+Local helper builds use ad-hoc signatures. Administrator operations require a signed release app. The desktop build pins the signing team from `APPLE_TEAM_ID`. Before upload, the release job checks the app and helper identifiers and verifies both signatures against that team. Use a disposable Mac for authorization checks.
 
 ### Code signing and notarization
 

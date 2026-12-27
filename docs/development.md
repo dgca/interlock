@@ -56,6 +56,8 @@ CI runs on Linux for pull requests, pushes to `main`, and manual dispatches. Fou
 - `browser` builds the package and UI, installs Chromium, and runs `pnpm test:browser`. On failure, it uploads available screenshot diffs.
 - `package` builds the package and UI, then runs `pnpm site:build`, `pnpm test:package`, and `pnpm test:kill`.
 
+The unit job exercises CLI link decisions with temporary directories and simulated permission and filesystem failures. On macOS, `pnpm test tests/desktopCliHelper.test.ts` also compiles the native helper against temporary paths and exercises exclusive moves, rollback and redirected parents without administrator access. The Mac release job runs this test before signing.
+
 Each job installs its own dependencies. The browser and package jobs build separately because their tests need build output. The final required check, `validate (linux)`, runs after all four jobs and succeeds only if every job succeeded. A failed, cancelled, or skipped dependency makes this final check fail.
 
 See [Release Interlock](releases.md) for versioning and publication.

@@ -40,7 +40,19 @@ The app and CLI use `~/.interlock/interlock.db` and `http://127.0.0.1:4310` by d
 - **If `interlock` is already running in a terminal,** the app connects when it can verify the engine uses the same database and token path. When the terminal process stops, the app starts its own engine.
 - **Workflows without their own directory run in your home folder,** not the folder where you started the CLI. Pick another folder with **Change Default Working Directory…** in the menu, and set a directory on workflows that depend on one.
 - **Tools on your `PATH` are available.** The app reads the `PATH` from your login shell, so Scripts and agents find tools installed with Homebrew, mise, nvm or asdf.
-- **The `interlock` command is optional.** Choose **Install 'interlock' Command in PATH…** to add it at `/usr/local/bin/interlock`. macOS may ask for your password.
+- **The `interlock` command is optional.** Open **Command Line…** in the app or menu bar to [manage the link](#manage-the-mac-cli-link).
+
+### Manage the Mac CLI link
+
+Choose **Command Line…** from either Mac menu. When the app runs its own engine, you can also open **Settings → Desktop → Command line**. Opening the dialog only checks the link. macOS may ask for administrator approval when you make a change.
+
+- **Install CLI…** links `/usr/local/bin/interlock` to the launcher inside this app. It uses the bundled runtime and follows updates at the same location. **Install alongside** keeps another CLI, including one installed with npm.
+- **Manage…** shows the link, launcher and bundled version. Reopening it leaves the link intact.
+- **Repair…** compares the missing launcher with the app's new location. Confirm the new path to repair the link after a move.
+- **Review…** means something else occupies the path or Interlock cannot identify the link. This can happen with an older broken link. Identify who installed it before moving it or using its package manager to remove it. Choose **Check again** after resolving the conflict.
+- **Remove link…** asks you to confirm the exact path. This removes only the recognized link, including a broken one. The app, library and other CLI installations stay in place.
+
+In a fresh Terminal window, run `type -a interlock` to see which command comes first. Compare `interlock --version` with the app version. If they differ, [check the order of your PATH](troubleshooting.md#the-mac-cli-runs-a-different-version).
 
 ### Change the Mac data location
 

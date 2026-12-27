@@ -23,7 +23,7 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "vite build"
+    "build": "vite build && vite build --mode cli"
   },
   "devDependencies": {
     "@types/prismjs": "^1.26.6"
