@@ -46,5 +46,6 @@ export default {
     },
     { from: '../../LICENSE', to: 'LICENSE' },
     { from: 'bin/interlock', to: 'bin/interlock' },
+    { from: 'dist/interlock-link', to: 'bin/interlock-link' },
   ],
 };

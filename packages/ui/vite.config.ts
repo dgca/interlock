@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { defineConfig, type ProxyOptions } from 'vite';
 import { readApiToken } from '@interlock/core/apiToken';
@@ -14,6 +15,7 @@ const engine: ProxyOptions = {
 // The component gallery exists only in the dev server and in the separate
 // `gallery` mode build used by browser tests. Production builds drop it.
 export default defineConfig(({ command, mode }) => ({
+  ...(mode === 'cli' ? { base: './', publicDir: false } : {}),
   define: {
     'import.meta.env.INTERLOCK_GALLERY': JSON.stringify(
       command === 'serve' || mode === 'gallery',
@@ -47,7 +49,11 @@ export default defineConfig(({ command, mode }) => ({
     },
   },
   build: {
+    ...(mode === 'cli' ? { outDir: 'dist/desktop' } : {}),
     rollupOptions: {
+      ...(mode === 'cli'
+        ? { input: resolve(import.meta.dirname, 'cli.html') }
+        : {}),
       onwarn(warning, warn) {
         // Client directives have no effect in this browser-only build.
         if (

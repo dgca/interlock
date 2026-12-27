@@ -21,7 +21,15 @@ Doctor reports readiness problems without repairing or deleting data. **Diagnost
 
 - **A Script runs in the wrong folder.** In the macOS app, a workflow without its own directory runs in your home folder or the folder set with **Change Default Working Directory…**. Set a directory on the workflow.
 - **A Script that starts another Node process opens the app instead.** Inside the app, `process.execPath` is the app itself. Run `node` from your `PATH` instead of `fork()` or `process.execPath`.
-- **`interlock` in a terminal says a newer database schema is not supported.** The app updated itself and upgraded the shared database. Update the CLI with `npm install -g @type_of/interlock@latest`, or use the app's own command from **Install 'interlock' Command in PATH…**.
+- **`interlock` in a terminal says a newer database schema is not supported.** The app updated itself and upgraded the shared database. Update the CLI with `npm install -g @type_of/interlock@latest`, or use the app's own command from **Command Line…**.
+
+## The Mac CLI runs a different version
+
+Open **Command Line…** in the Mac app. **Check again** rereads the login shell's PATH. Your interactive shell, aliases or a Node version manager such as fnm can still select a different command.
+
+Open a fresh Terminal and run `type -a interlock`, then `interlock --version`. If you want the app version, include `/usr/local/bin` in your shell's PATH before the folder containing the other CLI. You can also run `/usr/local/bin/interlock --version` directly after confirming the link in **Manage…**. Interlock never edits shell profiles.
+
+If the path is occupied, [review the existing entry](installation.md#manage-the-mac-cli-link) before changing it. After cancelled authorization or a failed change, choose **Retry** to inspect the current state. If Interlock reports a staging folder, preserve its contents and compare the saved link with the current entry before resolving the interruption. Never replace a command you cannot identify.
 
 ## An agent cannot connect
 

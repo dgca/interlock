@@ -67,6 +67,7 @@ export interface ResolveLoginShellEnvOptions {
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   home?: string;
+  observePath?: (path: string | undefined) => void;
   runShell?: (
     shell: string,
     args: string[],
@@ -134,6 +135,7 @@ export function resolveLoginShellEnv(
     }
   }
 
+  options?.observePath?.(parsed.PATH);
   merged.PATH = fallbackMacPath(merged.PATH, options?.home);
   return merged;
 }

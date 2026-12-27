@@ -1,5 +1,5 @@
 import { BrowserWindow, dialog, shell } from 'electron';
-import type { LibraryMode } from '@interlock/core/desktop';
+import type { LibraryMode, CliStatus } from '@interlock/core/desktop';
 import type { LocationChange } from './locationChange.js';
 import type { DesktopEngineLifecycle } from './lifecycle.js';
 import { blockingUpdateWindow } from './updateBridge.js';
@@ -13,6 +13,8 @@ export function bindSettings(
     workdir: () => Promise<void>;
     updates: () => Promise<void>;
     cli: () => void;
+    cliStatus: () => CliStatus;
+    cliOpen: () => boolean;
     blocked: () => boolean;
     refresh: () => void;
   },
@@ -35,9 +37,13 @@ export function bindSettings(
   contents.ipc.handle('settings:status', (event) =>
     trusted(event) ? change.status() : null,
   );
+  contents.ipc.handle('settings:cliStatus', (event) => {
+    requireOwned(event);
+    return actions.cliStatus();
+  });
   contents.ipc.handle('settings:choose', async (event) => {
     requireOwned(event);
-    if (lifecycle.getPendingWorkdir() || actions.blocked())
+    if (actions.cliOpen() || lifecycle.getPendingWorkdir() || actions.blocked())
       throw new Error('Finish pending changes before choosing a folder.');
     change.busy = true;
     let result: Electron.OpenDialogReturnValue;
@@ -60,6 +66,8 @@ export function bindSettings(
       requireOwned(event);
       if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(id))
         throw new Error('Invalid request');
+      if (actions.cliOpen())
+        throw new Error('Close Command Line before switching libraries.');
       const previous = lifecycle.getOwnedEngine();
       const windows = BrowserWindow.getAllWindows();
       try {
