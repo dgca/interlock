@@ -3,6 +3,59 @@ import { expect, it } from 'vitest';
 import { openBrowserApp } from './app';
 import type { DesktopStatus, LibraryMode } from '@interlock/core/desktop';
 
+it.each([1200, 390])(
+  'keeps the Settings header in place past the end of Execution at %dpx',
+  async (width) => {
+    const app = await openBrowserApp();
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width, height: 640 } });
+      await page.goto(app.url + '/settings/ai?tab=execution');
+      const title = page.getByRole('heading', {
+        name: 'Settings',
+        exact: true,
+      });
+      const tabs = page.getByRole('navigation', { name: 'Settings sections' });
+      const scriptApproval = page.getByLabel('Scripts that need approval');
+      await scriptApproval.waitFor();
+      const top = async (element: typeof title) =>
+        element.evaluate((node) => node.getBoundingClientRect().top);
+      const titleTop = await top(title);
+      const tabsTop = await top(tabs);
+      expect(await top(scriptApproval)).toBeGreaterThan(640);
+
+      await page.mouse.move(width - 45, 340);
+      await page.mouse.wheel(0, 4000);
+      await expect
+        .poll(() =>
+          scriptApproval.evaluate(
+            (node) => node.getBoundingClientRect().bottom,
+          ),
+        )
+        .toBeLessThanOrEqual(640);
+      await page.mouse.wheel(0, 800);
+      // Wheel scroll is dispatched separately from its layout update.
+      await page.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          ),
+      );
+      if (process.env.INTERLOCK_SETTINGS_EVIDENCE)
+        await page.screenshot({
+          path: `${process.env.INTERLOCK_SETTINGS_EVIDENCE}/execution-scroll-${width}.png`,
+          animations: 'disabled',
+        });
+      expect(await top(title)).toBe(titleTop);
+      expect(await top(tabs)).toBe(tabsTop);
+      expect(await top(scriptApproval)).toBeGreaterThan(tabsTop);
+    } finally {
+      await browser.close();
+      await app.close();
+    }
+  },
+);
+
 it.each([1360, 800, 390])(
   'unifies Settings and guards an owned switch at %dpx',
   async (width) => {

@@ -213,6 +213,8 @@
   min-width: 0;
 }
 .content {
+  /* Keep absolutely positioned content inside this scroll pane. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
