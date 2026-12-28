@@ -1,4 +1,5 @@
 import rootPackage from '../../package.json' with { type: 'json' };
+import { macAppIcon } from './src/localVersion.ts';
 
 const version = rootPackage.version;
 
@@ -20,7 +21,7 @@ export default {
       { target: 'zip', arch: ['arm64', 'x64'] },
     ],
     category: 'public.app-category.developer-tools',
-    icon: 'build/icon.icns',
+    icon: macAppIcon(version),
     hardenedRuntime: true,
     notarize: Boolean(
       process.env.APPLE_ID &&
