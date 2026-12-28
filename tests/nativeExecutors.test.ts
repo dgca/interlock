@@ -369,19 +369,32 @@ it.each([claudeAdapter, codexAdapter])(
 it.each(
   [claudeAdapter, codexAdapter].flatMap((adapter) =>
     // An unresolved level must fail narrow: adapters treat it as Standard.
-    (['read-only', 'standard', 'full-access', undefined] as const).map(
-      (permissions) => ({ adapter, permissions }),
+    (['read-only', 'standard', 'full-access', undefined] as const).flatMap(
+      (permissions) =>
+        [false, true].map((folder) => ({ adapter, permissions, folder })),
     ),
   ),
 )(
-  'maps $adapter.id $permissions into native controls',
-  async ({ adapter, permissions }) => {
+  'maps $adapter.id $permissions into native controls (run folder: $folder)',
+  async ({ adapter, permissions, folder }) => {
     const mode = permissions ?? 'standard';
     const requests: unknown[] = [];
     const result = await adapter.run({
       command,
       cwd: process.cwd(),
-      work,
+      work: folder
+        ? {
+            ...work,
+            runFolder: {
+              state: 'available',
+              path: '/library/runs/run',
+              scope: 'engine-host',
+              runId: work.runId,
+              generation: 'fixture',
+              library: 'fixture',
+            },
+          }
+        : work,
       profile: executorProfileSchema.parse({
         id: adapter.id,
         harness: adapter.id,

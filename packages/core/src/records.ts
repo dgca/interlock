@@ -221,7 +221,18 @@ export interface RunAncestry {
   rootRunId: string;
   rootWorkflowId: string;
 }
+export type RunFolder =
+  | { state: 'unavailable' | 'removed' }
+  | {
+      state: 'available';
+      scope: 'engine-host' | 'runner-local';
+      path: string;
+      library: string;
+      generation: string;
+      runId: string;
+    };
 export interface WorkRequest {
+  runFolder?: RunFolder;
   maxExecutionMs?: number;
   claimedAt?: string;
   lastActivityAt?: string;

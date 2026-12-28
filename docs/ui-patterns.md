@@ -163,3 +163,5 @@ Keep tests focused on consequences: request identity, retained answers, explicit
 - [n8n human review](https://docs.n8n.io/advanced-ai/human-in-the-loop-tools/) provides the tool and proposed parameters for a human decision.
 - [Visibility of system status](https://www.nngroup.com/articles/visibility-system-status/) explains feedback during actions and state changes.
 - [Progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/) explains prioritizing frequent decisions while retaining access to advanced details.
+
+In the run inspector, keep request actions above the tabs. Activity and Graph share execution identity where possible. Use available workspace width for the split view. On narrow screens, focus the opened detail and return focus to its row or node on Back.

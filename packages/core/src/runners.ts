@@ -12,6 +12,7 @@ export type RunnerHarness = z.infer<typeof runnerHarnessSchema>;
 
 export const runnerCapabilitiesSchema = z
   .object({
+    runFolders: z.literal(1).optional(),
     harnesses: z.array(runnerHarnessSchema).max(10).default([]),
     root: z.string().trim().min(1).max(4096).optional(),
   })
@@ -73,6 +74,13 @@ export const runnerConfigSchema = z
     token: z.string().min(1).max(500).optional(),
     credential: z.string().min(1).max(200).optional(),
     root: z.string().trim().min(1).max(4096),
+    sharedRunFolders: z
+      .object({
+        enabled: z.literal(true),
+        root: z.string().startsWith('/').max(4096),
+      })
+      .strict()
+      .optional(),
     harness: runnerHarnessSchema.optional(),
   })
   .strict();

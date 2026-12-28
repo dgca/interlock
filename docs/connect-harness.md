@@ -368,3 +368,7 @@ receive selected values. They are never implicit Agent context or harness profil
 configuration. Runs retain protected revision references; Batch and chains inherit,
 children capture independently, and comparisons pin before queueing. Missing or
 unavailable values fail safely. See [workflow variables](variables.md).
+
+## Locate run files
+
+Use `get_run` or full `list_work` results to read `runFolder`. Check the assignment’s own run ID, including for child work. Claim and renewal also report availability. A missing field can indicate an older run. An `engine-host` path describes the server filesystem. Discovery neither claims the work nor grants filesystem access. See [Shared run folders](hosting.md#shared-run-folders) for runner-local translation.

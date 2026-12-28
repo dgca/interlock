@@ -78,6 +78,8 @@ export function createDesktopBuilderConfig(
       },
       { from: '../../LICENSE', to: 'LICENSE' },
       { from: 'bin/interlock', to: 'bin/interlock' },
+      { from: 'dist/interlock-run-fs', to: 'bin/interlock-run-fs' },
+      { from: 'dist/interlock-open-run', to: 'bin/interlock-open-run' },
       { from: 'dist/interlock-link', to: 'bin/interlock-link' },
     ],
   };

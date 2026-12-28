@@ -170,3 +170,9 @@ To restore onto a fresh volume, stop `interlock`, copy the snapshot contents int
 - **Health check:** `GET /health` returns `{"ok":true}` without authentication and is wired into the image's `HEALTHCHECK`.
 - **Event stream:** `/events` sends 15-second keep-alive heartbeats; configure proxies with unbuffered streaming (`flush_interval -1` in Caddy, `proxy_buffering off` in Nginx).
 - **Private networks without HTTPS:** If a VPN provides transport encryption and you intentionally use an `http://` non-loopback `publicUrl`, set `INTERLOCK_ALLOW_INSECURE_PUBLIC_URL=true` (`doctor` will show a warning; the API token remains required).
+
+## Shared run folders
+
+By default a runner sees an engine-host path, which may be inaccessible from its machine. For a paired runner only, mount the library’s existing `runs` directory separately. In the owner-only configuration selected by `interlock runner start --config PATH`, add `"sharedRunFolders": {"enabled": true, "root": "/mnt/interlock/runs"}`. Use an absolute, canonical path. Restart the runner. Omit this field to disable mapping. Pairing again requires a fresh opt-in.
+
+Check the runner in **Settings → Harnesses**, `interlock executors` or MCP `manage_executors`. The capability describes the current connection. A runner translates a path only when both the lease and claim match the mounted library and run generation. A missing or changed mount leaves the engine-host scope in place. Interlock never mounts or copies files. Profiles cannot enable this device setting.

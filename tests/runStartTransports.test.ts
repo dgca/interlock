@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
@@ -89,8 +89,8 @@ it.each(['http', 'stdio'])(
       const starts = await Promise.all(
         Array.from({ length: 8 }, () => call('start_run', q)),
       );
-      const id = starts[0].runId;
-      expect(new Set(starts.map((s) => s.runId)).size).toBe(1);
+      const id = store.runs()[0].id;
+      expect(new Set(starts.map((s) => s.runId))).toEqual(new Set([id]));
       expect(store.runs()).toHaveLength(1);
       expect(store.work()).toHaveLength(1);
       expect(store.list('runStarts')).toHaveLength(1);
@@ -99,6 +99,17 @@ it.each(['http', 'stdio'])(
       const before = JSON.stringify(store.runs()),
         full = await call('start_run', { ...q, detail: 'full', limit: 100 });
       expect(full.run.id).toBe(id);
+      expect(full).toMatchObject({
+        runFolder: {
+          state: 'available',
+          scope: 'engine-host',
+          runId: id,
+          path: realpathSync(join(store.paths.runs.path, id)),
+        },
+        currentVisit: { runId: id, executionId: store.work()[0].executionId },
+      });
+      expect(starts[0]).not.toHaveProperty('runFolder');
+      expect(starts[0]).not.toHaveProperty('currentVisit');
       expect(full.run.version).toBe(1);
       expect(full.run.externalTask).toEqual(task);
       expect(full.run.title).toBe(q.title);

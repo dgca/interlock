@@ -1,5 +1,8 @@
-import type { RunMode } from '../features/runs/runListConfig';
-import type { RunTab } from '../features/runs/runAttention';
+import { runMode, type RunMode } from '../features/runs/runListConfig';
+import {
+  runTab as parseRunTab,
+  type RunTab,
+} from '../features/runs/runAttention';
 import { runTagsSchema, type RequestTarget } from '@interlock/core';
 function runListSearch(
   tab: RunTab,
@@ -164,6 +167,7 @@ export const paths = {
       workflowId,
       tab,
       executionId,
+      inspector,
       offset = 0,
       tags,
       mode,
@@ -173,6 +177,7 @@ export const paths = {
       workflowId?: string;
       tab?: RunTab;
       executionId?: string;
+      inspector?: 'graph' | 'details';
       offset?: number;
       tags?: Record<string, string>;
       mode?: RunMode;
@@ -184,6 +189,7 @@ export const paths = {
     if (mode) query.set('mode', mode);
     if (workflowId) query.set('workflow', workflowId);
     if (workflowId || tab) query.set('tab', tab ?? 'active');
+    if (inspector) query.set('inspector', inspector);
     if (executionId) query.set('execution', executionId);
     if (returnTo) query.set('returnTo', returnTo);
     if (offset > 0) query.set('offset', String(offset));
@@ -193,3 +199,38 @@ export const paths = {
     return `/runs/${encodeURIComponent(id)}${query.size ? `?${query}` : ''}`;
   },
 };
+
+export function runReturnParams(search: URLSearchParams) {
+  return {
+    workflowId: search.get('workflow') || undefined,
+    tab: search.has('tab') ? parseRunTab(search.get('tab')) : undefined,
+    mode: search.has('mode') ? runMode(search.get('mode')) : undefined,
+    offset: runOffset(search.get('offset')),
+    tags: runTagFilter(search.get('tags')),
+    routine: search.get('routine') === '1' || undefined,
+  };
+}
+
+export function runsReturnPath(
+  {
+    workflowId,
+    tab,
+    mode,
+    offset,
+    tags,
+    routine,
+  }: ReturnType<typeof runReturnParams>,
+  fallbackTab: RunTab = 'active',
+) {
+  const scopedTab = tab ?? 'active';
+  if (workflowId)
+    return paths.workflowRuns(workflowId, scopedTab, offset, tags, mode);
+  const globalTab = tab ?? (mode ? 'active' : fallbackTab);
+  return paths.runs(
+    globalTab,
+    globalTab === scopedTab ? offset : 0,
+    tags,
+    mode,
+    routine,
+  );
+}

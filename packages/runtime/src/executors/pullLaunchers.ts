@@ -1,3 +1,4 @@
+import { inspectFolder } from '../runFolders.js';
 import {
   createHash,
   randomBytes,
@@ -148,6 +149,7 @@ export function offlineLauncherWork(store: Engine['store']) {
  * client that can only make outbound requests leases and completes them.
  */
 export class PullLaunchers {
+  private shared = new Map<string, string>();
   private readonly waiters = new Map<string, Set<Waiter>>();
   private readonly launchPayloads = new Map<string, Record<string, unknown>>();
   private readonly pollers = new Map<string, Set<() => void>>();
@@ -229,6 +231,11 @@ export class PullLaunchers {
           client: {
             credential: !!client?.credentialHash,
             paired: Boolean(client?.tokenId),
+            ...(client?.tokenId &&
+            this.online(profile) &&
+            this.shared.get(profile.id) === client.tokenId
+              ? { runFolders: 1 }
+              : {}),
             ...(client?.tokenId ? { tokenId: client.tokenId } : {}),
             ...(client?.clientId ? { clientId: client.clientId } : {}),
             ...(client?.lastPolledAt
@@ -351,7 +358,14 @@ export class PullLaunchers {
       this.touch(profile.id, q.clientId, q.capabilities);
       // A client coming online can take waiting launches without the next scan tick.
       if (offline) this.host.schedule();
-      const operations = this.lease(profile, q.clientId, q.limit);
+      const mapped = !!(
+        profile.runner &&
+        client.tokenId &&
+        q.capabilities?.runFolders === 1
+      );
+      if (mapped) this.shared.set(profile.id, client.tokenId!);
+      else this.shared.delete(profile.id);
+      const operations = this.lease(profile, q.clientId, q.limit, mapped);
       const remaining = deadline - Date.now();
       if (signal?.aborted && signal.reason instanceof AccessTokenRevokedError)
         throw signal.reason;
@@ -412,7 +426,12 @@ export class PullLaunchers {
   private notify(profileId: string) {
     for (const wake of [...(this.pollers.get(profileId) ?? [])]) wake();
   }
-  private lease(profile: ExecutorProfile, clientId: string, limit: number) {
+  private lease(
+    profile: ExecutorProfile,
+    clientId: string,
+    limit: number,
+    mapped: boolean,
+  ) {
     const leased: LeasedLauncherOperation[] = [];
     const at = Date.now();
     for (const op of this.prune(profile.id)) {
@@ -446,7 +465,17 @@ export class PullLaunchers {
         kind: op.kind,
         leaseToken,
         leaseExpiresAt: leaseUntil,
-        payload,
+        payload:
+          op.kind === 'launch'
+            ? {
+                ...payload,
+                runFolder:
+                  typeof payload.runId === 'string'
+                    ? inspectFolder(this.store, payload.runId)
+                    : undefined,
+                ...(mapped ? { runFolders: 1 } : {}),
+              }
+            : payload,
       });
     }
     return leased;

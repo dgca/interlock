@@ -10,6 +10,7 @@ import { approvalSubject, waitingApprovalContent } from './scriptApprovals.js';
 const active = (status: string) =>
   status === 'queued' || status === 'running' || status === 'waiting';
 type Branch = {
+  recorded?: { runId: string; id: string };
   runId: string;
   nodeId: string;
   depth: number;
@@ -30,6 +31,7 @@ export function createRunProjector(
   store: Store,
   state: ProjectionState,
   override?: Run,
+  onCurrent?: (runId: string, executionId?: string) => void,
 ): (id: string) => RunProjection {
   const runs = new Map(state.runs.map((r) => [r.id, r]));
   if (override) runs.set(override.id, override);
@@ -79,7 +81,11 @@ export function createRunProjector(
     const branches: Branch[] = [],
       leaves: Branch[] = [];
     const seen = new Set<string>();
-    const visit = (runId: string, depth: number) => {
+    const visit = (
+      runId: string,
+      depth: number,
+      enclosing?: Branch['recorded'],
+    ) => {
       const run = runs.get(runId);
       if (!run || !active(run.status) || seen.has(runId)) return;
       seen.add(runId);
@@ -101,6 +107,7 @@ export function createRunProjector(
         assignment?.executionId === current?.id ? assignment : undefined;
       const at = current?.startedAt ?? run.createdAt;
       const branch: Branch = {
+        recorded: current ? { runId, id: current.id } : enclosing,
         runId,
         nodeId,
         depth,
@@ -294,7 +301,8 @@ export function createRunProjector(
             child && active(child.status) && child.parentMode !== 'detached'
           );
         }) ?? [];
-      if (children.length) children.forEach((child) => visit(child, depth + 1));
+      if (children.length)
+        children.forEach((child) => visit(child, depth + 1, branch.recorded));
       else leaves.push(branch);
     };
     visit(id, 0);
@@ -306,6 +314,8 @@ export function createRunProjector(
         rank[a.actor] - rank[b.actor] ||
         order(a, b),
     )[0];
+    if (selected?.recorded)
+      onCurrent?.(selected.recorded.runId, selected.recorded.id);
     return {
       stage,
       waiting: selected?.waiting ?? null,

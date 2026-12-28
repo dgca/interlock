@@ -121,6 +121,8 @@ export function createMcpClient(url?: string) {
       script: client.runs.script.mutate,
       externalInputStatus: client.runs.externalInputStatus.query,
       externalInput: client.runs.externalInput.mutate,
+      folderSettings: client.runs.folderSettings.query,
+      configureFolders: client.runs.configureFolders.mutate,
       retentionSettings: client.runs.retentionSettings.query,
       configureRetention: client.runs.configureRetention.mutate,
       retentionStatus: client.runs.retentionStatus.query,

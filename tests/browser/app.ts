@@ -10,13 +10,18 @@ import { createApp } from '../../packages/server/src/app';
 import { developmentConnection } from '../../packages/server/src/connection';
 
 /** Serves the production UI build unless a test passes another build, such as the gallery build. */
-export async function openBrowserApp({ ui = 'packages/ui/dist' } = {}) {
+export async function openBrowserApp({
+  ui = 'packages/ui/dist',
+  fileBacked = false,
+} = {}) {
   const index = join(ui, 'index.html');
   await access(index).catch(() => {
     throw new Error('Run pnpm build before the browser tests.');
   });
   const workdir = await mkdtemp(join(tmpdir(), 'interlock-browser-'));
-  const store = new Store(':memory:');
+  const store = new Store(
+    fileBacked ? join(workdir, 'fixture.db') : ':memory:',
+  );
   const engine = new Engine(store, workdir);
   // No managed executors are started in browser tests.
   const connection = developmentConnection();

@@ -4,6 +4,17 @@ import type { CurrentRun } from './currentState.js';
 import { readRuns } from './runExecutions.js';
 import { runCursor } from './runQueries.js';
 
+export const sourceTree = `WITH RECURSIVE tree(id) AS (
+        SELECT ?
+        UNION
+        SELECT d.id FROM tree CROSS JOIN documents d
+          ON json_extract(d.value, '$.parentRunId') = +tree.id
+          WHERE d.collection = 'runs'
+        UNION
+        SELECT json_extract(d.value, '$.chain.nextRunId')
+          FROM tree CROSS JOIN documents d ON d.collection = 'runs' AND d.id = tree.id
+          WHERE json_type(d.value, '$.chain.nextRunId') = 'text'
+      )`;
 type RequestStep = {
   id: string;
   workflowName: string;
@@ -14,6 +25,21 @@ type RequestStep = {
 
 /** Indexed reads for engine paths that previously loaded every retained run. */
 export class RunScopes {
+  /** Source run, descendants including detached runs, and their continuations. */
+  sourceRunTree(runId: string): Run[] {
+    return readRuns(
+      this.db,
+      this.db
+        .prepare(
+          `
+      ${sourceTree}
+      SELECT d.value FROM tree CROSS JOIN documents d
+        ON d.collection = 'runs' AND d.id = tree.id ORDER BY d.rowid
+    `,
+        )
+        .all(runId),
+    );
+  }
   constructor(private readonly db: DatabaseSync) {}
 
   /** Only the current step can describe an open request. Callers match its

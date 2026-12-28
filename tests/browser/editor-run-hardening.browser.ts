@@ -261,6 +261,10 @@ it.each(['default', 'authored'] as const)(
         .getByRole('status')
         .filter({ hasText: 'Human input needed' })
         .waitFor();
+      await page
+        .getByRole('tab', { name: 'Activity', selected: true })
+        .waitFor();
+      await page.getByRole('tab', { name: 'Graph' }).click();
       const nodeBounds = async (id: string) => {
         const node = page.locator(`.react-flow__node[data-id="${id}"]`);
         await node.waitFor();

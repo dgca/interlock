@@ -4,13 +4,10 @@
       "count": 26
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 16
+      "count": 15
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 8
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 4
     }
   },
   "packages/cli/src/json.ts": {
@@ -923,9 +920,6 @@
     "@typescript-eslint/no-misused-promises": {
       "count": 1
     },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     }
@@ -948,25 +942,25 @@
   },
   "tests/agentHandoff.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 6
+      "count": 4
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 5
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 11
-    },
-    "@typescript-eslint/no-unsafe-call": {
       "count": 9
     },
+    "@typescript-eslint/no-unsafe-call": {
+      "count": 3
+    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 74
+      "count": 66
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 8
+      "count": 2
     },
     "@typescript-eslint/require-await": {
-      "count": 31
+      "count": 25
     }
   },
   "tests/authoringLayout.test.ts": {
@@ -2410,22 +2404,7 @@
     }
   },
   "tests/runHistoryTransport.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 12
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 19
-    },
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
   },
@@ -2473,16 +2452,16 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 5
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 12
+      "count": 11
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3

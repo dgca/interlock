@@ -341,6 +341,7 @@ for await (const line of createInterface({ input: process.stdin })) {
               : 'workspace-write';
         const expectedApprovals = mode === 'standard' ? 'untrusted' : 'never';
         if (
+          message.params.writableRoots !== undefined ||
           message.params.sandbox !== expectedSandbox ||
           message.params.approvalPolicy !== expectedApprovals
         )
@@ -810,7 +811,10 @@ for await (const line of createInterface({ input: process.stdin })) {
             : mode === 'full-access'
               ? 'bypassPermissions'
               : 'default';
-        if (flag('--permission-mode') !== expected)
+        if (
+          process.argv.includes('--add-dir') ||
+          flag('--permission-mode') !== expected
+        )
           throw Error('Unexpected native Claude permission configuration');
       }
       if (flag('--permission-mode') === 'bypassPermissions') {

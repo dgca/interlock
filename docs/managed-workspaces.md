@@ -87,3 +87,7 @@ A workflow can also set a [permission policy](permission-policy.md) whose rules 
 ## Importing a workflow with a worktree setting
 
 The `repository` path in an exported workflow comes from the exporting machine. Import review shows each workflow's repository, start ref and branch template next to its Scripts, so check that the path points at the repository you expect before you run it.
+
+## Files that outlive a worktree
+
+Save run notes in the [run folder](inspect-runs.md#find-run-files). Interlock creates `runs/<run id>` beside `workspaces` under the selected data directory or, by default, beside the database. Runs that share a worktree still have separate folders. Removing a worktree leaves these files in place. Workspace hooks and the working directory are unchanged.

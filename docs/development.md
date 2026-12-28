@@ -4,7 +4,7 @@ This page is for contributors working from a source checkout. Repository rules, 
 
 ## Run from source
 
-You need Node.js 24.13 or later and pnpm 11.7.
+You need Node.js 24.13 or later and pnpm 11.7. Building or testing native run folder operations also requires a C compiler. Use the Xcode command line tools on macOS, or `cc` with static libc and kernel headers on Linux. Cross-platform package validation uses `file` to inspect each binary. Installed packages include the helpers.
 
 ```sh
 pnpm install
@@ -24,6 +24,18 @@ To serve the built UI on port 4310 with the development database:
 pnpm build
 pnpm start
 ```
+
+## Test run folder opening on macOS
+
+Use a development build with no release signing credentials. From the repository root, run
+
+```sh
+pnpm build
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm --filter @interlock/desktop dist:dir
+pnpm exec tsx scripts/smoke-run-folder.ts
+```
+
+The smoke test copies the packaged app into a temporary directory under `.tasks/open-run` and uses a private home, database and loopback port. It checks both helper signatures and architectures, exercises the native bridge and verifies that invalid helpers and stale targets fail. A test build of the opener swaps fixture directories before file reference creation, before handoff and at the open call. It checks the reference against a sentinel. The test restores the packaged helper and opens the fixture in Finder after a cold start. It closes the app and removes the test directory on exit.
 
 ## Use a local Mac build
 
@@ -78,7 +90,7 @@ CI runs on Linux for pull requests, pushes to `main`, and manual dispatches. Fou
 
 The unit job exercises CLI link decisions with temporary directories and simulated permission and filesystem failures. On macOS, `pnpm test tests/desktopCliHelper.test.ts` also compiles the native helper against temporary paths and exercises exclusive moves, rollback and redirected parents without administrator access. The Mac release job runs this test before signing.
 
-Each job installs its own dependencies. The browser and package jobs build separately because their tests need build output. The final required check, `validate (linux)`, runs after all four jobs and succeeds only if every job succeeded. A failed, cancelled, or skipped dependency makes this final check fail.
+Each job installs its own dependencies. The browser and package jobs build separately because their tests need build output. Pull requests that change desktop code, native run folder code, or packaging run one additional macOS job. It builds the universal helper, verifies its signature, and tests the locally packed CLI and desktop helpers. The manual CI dispatch also runs it. The `validate (linux)` check requires the four Linux jobs and requires macOS to pass whenever selected. The [release workflow](releases.md#validate-native-release-artifacts) tests the assembled package on all supported architectures before publishing.
 
 See [Release Interlock](releases.md) for versioning and publication.
 

@@ -83,3 +83,30 @@ interlock run-history '{"action":"status"}'
 Use the returned `revision` as `expectedRevision`; stale saves reject without changing the policy. Set `policy:null` to disable a scope. Set `policy:"inherit"` on a workflow to remove its override. An enabled policy requires at least one threshold. Settings return `policy`, `effectivePolicy`, `inherited` and the scope revision. MCP uses the same requests inside `manage_run_history.request`; no new tool is needed. Shared API callers use `runs.retentionSettings`, `runs.configureRetention`, and `runs.retentionStatus`.
 
 Status returns `nextCheckAt`, a bounded `lastError`, `lastSweep` counts and removed JSON bytes, the interval and batch limit, and SQLite allocated and reusable bytes. It contains no run inputs, outputs or candidate lists. Use manual preview for individual tree blockers. Reusable pages reduce future database growth; allocated file size can remain unchanged. Offline VACUUM remains a separate maintenance operation.
+
+## Run folder retention
+
+History cleanup leaves run folders intact. **Settings → Execution → Run folder retention** applies to the whole library. **Keep folders** is the default. To enable cleanup, choose **Delete after a set time**, enter 1 to 36,500 whole days after a run finishes, and choose **Save**. Older eligible folders and their contents can be permanently deleted on the next pass. Save **Keep folders** to stop future removal. This cannot restore deleted files.
+
+Interlock skips active runs, unresolved operations and folders whose ownership it cannot verify. It keeps a small registration after history deletion so it can still check eligibility. Removing files preserves available run history and Git worktrees. Restore missing mounts or permissions before retrying cleanup. Leave partially removed directories in place for recovery. If the native helper is unavailable, cleanup is suspended until support returns. You can still save **Keep folders**.
+
+If Interlock shuts down while a cancelled local Script is stopping, it keeps the exact execution and attempt waiting for reconciliation. After verifying that the Script and its subprocesses have stopped, inspect and release that attempt with `manage_work_resources` or `interlock work-resources`. Timed cleanup can then consider the folder again.
+
+If folder creation stops before a run's ownership marker is written, retry will report that the original path is occupied. Inspect `runs/<run ID>` in the current library and move the unregistered directory aside before retrying. The retry creates a new private directory and does not use any files from the original path.
+
+With operate access, read `interlock run-history '{"action":"folder_settings"}'` and check `available`. For example, if the returned revision is 3 and you accept permanent deletion after 30 days, run
+
+```sh
+interlock run-history '{"action":"configure_folders","expectedRevision":3,"days":30,"acknowledgeDeletion":true}'
+interlock run-history '{"action":"folder_status"}'
+```
+
+Use `days: null` with the current revision to keep folders. MCP `manage_run_history` accepts the same objects under `request`. After a conflict or lost response, read the saved revision and policy before deciding whether to resubmit.
+
+### Recover an interrupted cleanup
+
+A pending cleanup protects that run from retry. A paused cleanup does not prevent a library switch or restart. To finish deleting the folder, restore the original library, permissions and helper, then leave timed cleanup enabled. Interlock checks eligibility and identity again before continuing.
+
+To stop tracking a partial cleanup, save **Keep folders**, check the run ID under **Run folder cleanup incomplete**, then choose **Keep remaining files**. This leaves any remaining files in place, including files staged under `runs/.removing-<generation>`. Interlock reports the old folder as unavailable. Retrying the run creates a fresh folder only if the original run path is free. If that path is occupied, inspect it before retrying. Interlock never adopts or overwrites it.
+
+In the CLI or MCP, read `folder_status` after saving Keep. Send the exact `pending` object as `preserve` in `configure_folders` with `days: null` and the current `expectedRevision`. Check the returned `pending` for another interrupted run. Each request releases only the specified run and generation.

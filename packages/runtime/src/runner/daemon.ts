@@ -1,3 +1,4 @@
+import { sharedRoot } from './sharedRunFolders.js';
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { resolve } from 'node:path';
@@ -440,6 +441,7 @@ export class RemoteRunner {
     const config = this.config!;
     const baseRetryMs = Math.max(50, this.options.retryDelayMs ?? 1000);
     let backoffMs = baseRetryMs;
+    let legacy = false;
 
     while (!this.shuttingDown && !signal.aborted) {
       try {
@@ -449,6 +451,9 @@ export class RemoteRunner {
             waitMs: this.options.pollWaitMs ?? 20_000,
             limit: this.options.pollLimit ?? 4,
             capabilities: {
+              ...(!legacy && sharedRoot(config)
+                ? { runFolders: 1 as const }
+                : {}),
               harnesses: [...this.detectedHarnesses],
               root: this.root,
             },
@@ -467,6 +472,16 @@ export class RemoteRunner {
         }
         if (this.shuttingDown || signal.aborted || isAbortError(error)) {
           break;
+        }
+        if (
+          !legacy &&
+          config.sharedRunFolders &&
+          error instanceof RunnerHttpError &&
+          error.status === 400 &&
+          /unrecognized (?:key|field).*runFolders/i.test(error.message)
+        ) {
+          legacy = true;
+          continue;
         }
         this.log(
           `Poll error (retrying in ${backoffMs}ms): ${errorText(error)}`,

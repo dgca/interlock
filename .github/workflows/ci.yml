@@ -10,6 +10,61 @@ permissions:
   contents: read
 
 jobs:
+  mac-scope:
+    runs-on: ubuntu-latest
+    outputs:
+      required: ${{ steps.scope.outputs.required }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+      - name: Select native Mac checks
+        id: scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          case "$EVENT_NAME" in
+            workflow_dispatch) echo 'required=true' ;;
+            push) echo 'required=false' ;;
+            pull_request)
+              if git diff --quiet "$BASE_SHA" HEAD -- \
+                .github/workflows/ci.yml .github/workflows/release.yml .github/workflows/run-helpers.yml \
+                packages/desktop packages/runtime/native \
+                packages/runtime/src/runFolders.ts packages/runtime/src/runner/sharedRunFolders.ts \
+                package.json pnpm-lock.yaml scripts/build-package.mjs scripts/run-helpers.mjs \
+                scripts/smoke-run-folder.ts scripts/test-package.mjs \
+                tests/desktopCliHelper.test.ts tests/desktopRunFolder.test.ts tests/runFolders.test.ts; then
+                echo 'required=false'
+              else
+                echo 'required=true'
+              fi
+              ;;
+          esac >> "$GITHUB_OUTPUT"
+
+  mac-smoke:
+    needs: mac-scope
+    if: needs.mac-scope.outputs.required == 'true'
+    # Release validates both CPU architectures. Use the Intel queue for PR smoke checks.
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.13.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Check the universal Mac helper
+        shell: bash
+        run: |
+          helper=dist/native/darwin/interlock-run-fs
+          test "$(lipo -archs "$helper" | tr ' ' '\n' | LC_ALL=C sort | paste -sd ' ' -)" = 'arm64 x86_64'
+          codesign --verify --strict "$helper"
+      - run: pnpm test:package
+      - run: pnpm test tests/desktopCliHelper.test.ts tests/desktopRunFolder.test.ts
   checks:
     runs-on: ubuntu-latest
     steps:
@@ -73,7 +128,7 @@ jobs:
     # documentation refer to it.
     name: validate (linux)
     runs-on: ubuntu-latest
-    needs: [checks, unit, browser, package]
+    needs: [checks, unit, browser, package, mac-scope, mac-smoke]
     if: ${{ always() }}
     steps:
       - name: Require every job to succeed
@@ -84,3 +139,8 @@ jobs:
           test "${{ needs.unit.result }}" = success
           test "${{ needs.browser.result }}" = success
           test "${{ needs.package.result }}" = success
+          test "${{ needs.mac-scope.result }}" = success
+          case '${{ needs.mac-scope.outputs.required }}:${{ needs.mac-smoke.result }}' in
+            true:success|false:skipped) ;;
+            *) exit 1 ;;
+          esac

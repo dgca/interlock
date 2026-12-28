@@ -1,3 +1,4 @@
+import { guardFolder } from './runFolders.js';
 import {
   uncertainClaimCollection,
   type UncertainClaim,
@@ -134,6 +135,16 @@ export class WorkResources {
     }
     execution.resourceActive = false;
   }
+  settleLocalScript(runId: string, execution: NodeExecution) {
+    const attempt = execution.resourceAttempt ?? execution.attempt ?? 1;
+    const record = this.store.get<UncertainOperation>(
+      uncertainOperationCollection,
+      `${execution.id}:${attempt}`,
+    );
+    if (record?.runId === runId)
+      this.releaseExecution(runId, execution.id, attempt, 'Local Script');
+    else guardFolder(this.store, runId, execution.id, false);
+  }
   releaseExecution(
     runId: string,
     executionId: string,
@@ -152,6 +163,7 @@ export class WorkResources {
       executionId,
     });
     if (operation?.runId === runId) {
+      guardFolder(this.store, runId, executionId, false);
       this.store.remove(uncertainOperationCollection, operation.id);
       this.store.touchRun(runId);
       this.notify(

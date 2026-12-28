@@ -10,6 +10,7 @@ export type RunnerClientInfo = {
   paired?: boolean;
   tokenId?: string;
   clientId?: string;
+  runFolders?: boolean;
   lastPolledAt?: string;
   harnesses?: RunnerHarness[];
   root?: string;
@@ -65,6 +66,7 @@ export function runnerClientInfo(
     ...(typeof record.clientId === 'string'
       ? { clientId: record.clientId }
       : {}),
+    ...(record.runFolders === 1 ? { runFolders: true } : {}),
     ...(typeof record.lastPolledAt === 'string'
       ? { lastPolledAt: record.lastPolledAt }
       : {}),

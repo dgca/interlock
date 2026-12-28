@@ -30,15 +30,31 @@ import {
 export const mcpMutationDetailSchema = mutationDetailSchema
   .default('summary')
   .describe(
-    'summary returns status, bounded next work, cursor and nextCall. full includes definitions, history and payloads. Use get_run_result for selected data.',
+    'summary gives status, next work, cursor and nextCall. full includes payloads and history.',
   );
 
 export { withNextCall } from '@interlock/core';
+
+// The engine returns a path and owner only for available folders. Library and
+// generation metadata can also pass through for paired-runner protocols.
+const runFolderField = z
+  .object({
+    state: z.enum(['available', 'unavailable', 'removed']),
+    scope: z.literal('engine-host').optional(),
+    path: z.string().optional(),
+    runId: z.string().optional(),
+  })
+  .passthrough()
+  .optional();
 
 // SDK v1 requires an object root, so discovery describes both modes' fields.
 // Required compact fields are validated by the runtime's complete summary schema.
 // Legacy payloads stay open-ended and are never transformed by these schemas.
 const inspectionFields = {
+  currentVisit: z
+    .object({ runId: z.string(), executionId: z.string().optional() })
+    .optional(),
+  runFolder: runFolderField,
   stalls: z
     .object({
       items: z.array(z.record(z.unknown())),
@@ -79,7 +95,7 @@ export const startResponseSchema = z
       ),
   })
   .describe(
-    'summary (default) requires ok, runId, runStatus, cursor, nextWork, next, nextDeadline and nextCall. full returns inspection with run, definition, work, descendants and events, including execution input/output payloads.',
+    'summary requires ok, runId, runStatus, cursor, nextWork, next, nextDeadline and nextCall. full inspects the started run.',
   );
 
 export const submitResponseSchema = z
@@ -91,7 +107,7 @@ export const submitResponseSchema = z
     nextCall: nextCallSchema.optional(),
   })
   .describe(
-    'Errors return isError:true and structured resultCheck instead of success fields. summary (default) requires ok, runId, runStatus, cursor, nextWork, next, nextDeadline, nextCall, workId and workRunId. runId identifies the continuation lifecycle; workRunId identifies the assignment run. full returns the work-owning run inspection with definition, executions, input/output payloads, work and events.',
+    'Errors give isError:true and resultCheck. summary requires ok, runId, runStatus, cursor, nextWork, next, nextDeadline, nextCall, workId and workRunId. full inspects the assignment run.',
   );
 
 export const workListResponseSchema = z
@@ -110,6 +126,7 @@ export const workListResponseSchema = z
           managedExecution: managedWorkSummarySchema.optional(),
           trialEnvironmentId: z.string().optional(),
           runId: z.string(),
+          runFolder: runFolderField,
           nodeId: z.string(),
           label: z.string(),
           status: z.literal('available'),
@@ -145,7 +162,7 @@ export const workListResponseSchema = z
     ),
   })
   .describe(
-    'Structured wrapper for the JSON text array. summary (default) items include identity, run ancestry, label, context requirements, attempts and any unclaimed deadline. full items also include the composed prompt, captured saved prompts, input and output contract.',
+    'items wraps the JSON text array. full adds the composed prompt, captured prompts, input and output contract.',
   );
 
 export const authoringDetailSchema = z
@@ -189,6 +206,7 @@ export const claimResponseSchema = z
     trialEnvironment: trialWorkContextSchema.optional(),
     id: z.string(),
     runId: z.string(),
+    runFolder: runFolderField,
     executionId: z.string(),
     nodeId: z.string(),
     label: z.string(),
@@ -217,4 +235,8 @@ export const claimResponseSchema = z
     continuity: continuitySchema.optional(),
     executionInstructions: z.string().optional(),
   })
+  .passthrough();
+
+export const renewResponseSchema = claimResponseSchema
+  .pick({ id: true, runId: true, leaseUntil: true, runFolder: true })
   .passthrough();

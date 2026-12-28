@@ -33,7 +33,15 @@ export function sourceQuiescence(
   runId: string,
   localJobs = new Set<string>(),
 ) {
-  const runs = store.sourceRunTree(runId);
+  return scopeQuiescence(store, store.sourceRunTree(runId), runId, localJobs);
+}
+
+export function scopeQuiescence(
+  store: Store,
+  runs: Run[],
+  sourceId?: string,
+  localJobs = new Set<string>(),
+) {
   const ids = new Set(runs.map((run) => run.id));
   const blockers: {
     runId: string;
@@ -42,7 +50,8 @@ export function sourceQuiescence(
     executionId?: string;
     attempt?: number;
   }[] = [];
-  if (!runs.length) blockers.push({ runId, kind: 'missing_source' });
+  if (sourceId && !ids.has(sourceId))
+    blockers.push({ runId: sourceId, kind: 'missing_source' });
   for (const run of runs) {
     if (!terminal(run)) blockers.push({ runId: run.id, kind: 'active_run' });
     if (run.chain?.nextRunId && !ids.has(run.chain.nextRunId))

@@ -1,3 +1,4 @@
+import { InspectorSkeleton } from '../features/runs/InspectorSkeleton';
 import { Center, Loader, workspacePage } from '../design-system';
 
 import {
@@ -15,7 +16,14 @@ import {
   type RouteObject,
 } from 'react-router';
 import { App, type AppContext } from '../App';
-import { paths, runOffset, runTagFilter, runReturnLocation } from './paths';
+import {
+  runReturnParams,
+  runsReturnPath,
+  paths,
+  runOffset,
+  runTagFilter,
+  runReturnLocation,
+} from './paths';
 import { runMode, type RunMode } from '../features/runs/runListConfig';
 import { flushSync } from 'react-dom';
 import { lazy, Suspense } from 'react';
@@ -542,47 +550,14 @@ function RunsRoute() {
   );
 }
 
-function runReturnParams(search: URLSearchParams) {
-  return {
-    workflowId: search.get('workflow') || undefined,
-    tab: search.has('tab') ? parseRunTab(search.get('tab')) : undefined,
-    mode: search.has('mode') ? runMode(search.get('mode')) : undefined,
-    offset: runOffset(search.get('offset')),
-    tags: runTagFilter(search.get('tags')),
-    routine: search.get('routine') === '1' || undefined,
-  };
-}
-
-function runsReturnPath(
-  {
-    workflowId,
-    tab,
-    mode,
-    offset,
-    tags,
-    routine,
-  }: ReturnType<typeof runReturnParams>,
-  fallbackTab: RunTab = 'active',
-) {
-  const scopedTab = tab ?? 'active';
-  if (workflowId)
-    return paths.workflowRuns(workflowId, scopedTab, offset, tags, mode);
-  const globalTab = tab ?? (mode ? 'active' : fallbackTab);
-  return paths.runs(
-    globalTab,
-    globalTab === scopedTab ? offset : 0,
-    tags,
-    mode,
-    routine,
-  );
-}
-
 function RunRoute() {
   const { runId } = useParams();
   const { act, onConnect } = useOutletContext<AppContext>();
   const navigate = useNavigate();
   const location = useLocation();
-  const [search] = useSearchParams();
+  const [search, setSearch] = useSearchParams();
+  const view = search.get('inspector');
+  const inspector = view === 'graph' || view === 'details' ? view : undefined;
   const explicitReturn = runReturnLocation(search.get('returnTo'));
   const historyReturn = location.state?.returnLabel as string | undefined;
   const returnLabel = historyReturn ?? explicitReturn?.label;
@@ -594,6 +569,7 @@ function RunRoute() {
   ) =>
     paths.run(id, {
       ...(returnTo ? {} : returnParams),
+      inspector: id === runId ? inspector : undefined,
       executionId,
       returnTo,
     });
@@ -625,12 +601,23 @@ function RunRoute() {
     return '';
   })();
   return (
-    <Suspense fallback={<RouteLoading label="Loading run…" />}>
+    <Suspense fallback={<InspectorSkeleton />}>
       <RunInspector
         key={runId}
         id={runId!}
         act={act}
         onConnect={onConnect}
+        initialTab={inspector}
+        onTab={(value) => {
+          const params = new URLSearchParams(search);
+          if (value === 'activity') params.delete('inspector');
+          else params.set('inspector', value);
+          setSearch(params, {
+            replace: true,
+            preventScrollReset: true,
+            state: location.state as unknown,
+          });
+        }}
         initialExecutionId={search.get('execution') ?? undefined}
         returnLabel={returnLabel}
         requestHref={(target, executionId) =>
@@ -640,7 +627,7 @@ function RunRoute() {
           if (source)
             await navigate(runPath(runId!, source.executionId), {
               replace: true,
-              state: location.state,
+              state: location.state as unknown,
               preventScrollReset: true,
             });
           await navigate(

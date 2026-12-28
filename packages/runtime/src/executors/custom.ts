@@ -93,6 +93,7 @@ export async function executeCustomCommand(input: {
       env[key] = value;
   if (/\$(?:INTERLOCK_INPUT\b|\{INTERLOCK_INPUT\b)/.test(input.command))
     env.INTERLOCK_INPUT = input.tokens.INTERLOCK_INPUT;
+  delete env.INTERLOCK_RUN_DIR;
   const managed = spawnManagedProcess('/bin/sh', ['-c', input.command], {
     cwd: input.cwd,
     env,
@@ -268,6 +269,7 @@ export const customAdapter: HarnessAdapter = {
       runId: work.runId,
       attempt: work.attempt,
       prompt: work.prompt,
+      runFolder: work.runFolder,
       input: work.input,
       outputSchema: work.outputSchema,
       cwd,

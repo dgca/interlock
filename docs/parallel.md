@@ -79,7 +79,7 @@ In the run inspector:
 - Select a step on the canvas or in the expanded timeline to see its input, output and attempts.
 - Use the group link in the details pane to return to the joined output.
 - Select an earlier execution of the group to inspect that visit.
-- Paths that never started stay visible if the group fails.
+- Paths that never started stay visible if the group fails or is cancelled. An early successful join shows the cancelled paths recorded in the join output.
 
 If a step invokes another workflow, open that workflow from the step details. The back button returns to the step that opened it.
 

@@ -233,6 +233,10 @@ export function validateVariableReferences(definition: WorkflowDefinition) {
         throw new InterlockError(
           `${node.label}: enter a valid environment variable name`,
         );
+      if (entry.name === 'INTERLOCK_RUN_DIR')
+        throw new InterlockError(
+          'INTERLOCK_RUN_DIR is reserved for the run folder',
+        );
       if (names.has(entry.name))
         throw new InterlockError(
           `${node.label}: duplicate environment variable name`,

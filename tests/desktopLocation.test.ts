@@ -552,6 +552,31 @@ it('offers an explicit existing library after preferences are damaged and saves 
   }
 });
 
+it.each(['copy', 'move'] as const)(
+  'leaves run files with their original library on %s',
+  async (mode) => {
+    const source = lifecycle.getOwnedEngine()!;
+    const workflow = source.create('Run files', '', blankDefinition());
+    source.publish(workflow.id);
+    const { run, runFolder } = source.start(workflow.id, null);
+    if (runFolder?.state !== 'available') throw Error('Missing source folder');
+    writeFileSync(join(runFolder.path, 'note'), 'original');
+    source.cancel(run.id);
+    change.select(folder);
+    await change.apply(mode, ready);
+    expect(change.status().outcome?.kind).toBe('success');
+    const target = lifecycle.getOwnedEngine()!;
+    expect(target.inspect(run.id).runFolder).toEqual({ state: 'unavailable' });
+    expect(existsSync(join(folder, 'runs', run.id))).toBe(false);
+    const next = target.start(workflow.id, null);
+    expect(next.runFolder).toMatchObject({
+      state: 'available',
+      path: join(realpathSync(folder), 'runs', next.run.id),
+    });
+    target.cancel(next.run.id);
+    expect(readFileSync(join(runFolder.path, 'note'), 'utf8')).toBe('original');
+  },
+);
 it('keeps retained workspace and trial paths while moving only known spool receipts', async () => {
   const paths = lifecycle.getPaths();
   const workspace = {

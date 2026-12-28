@@ -1,5 +1,8 @@
-import { expect, it } from 'vitest';
-import { execFile } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFile, execFileSync } from 'node:child_process';
+import { expect, it, vi } from 'vitest';
 import { promisify } from 'node:util';
 import { serve } from '@hono/node-server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -14,8 +17,13 @@ import { runCommand } from '../packages/cli/src/commands';
 it.each(['http', 'stdio'])(
   'previews and removes reviewed history through MCP %s, CLI and shared API without changing tool defaults',
   async (mode) => {
-    const store = new Store(':memory:'),
+    const directory = realpathSync(
+      mkdtempSync(join(tmpdir(), 'interlock-history-mcp-')),
+    );
+    const helper = join(directory, 'helper');
+    const store = new Store(join(directory, 'engine.db')),
       engine = new Engine(store, process.cwd());
+    vi.spyOn(engine.folders, 'executable').mockReturnValue(helper);
     const server = serve({
       fetch: createApp(engine).fetch,
       hostname: '127.0.0.1',
@@ -51,6 +59,11 @@ it.each(['http', 'stdio'])(
         `${mode}: manage_run_history definition ${Buffer.byteLength(discovered)} B, ${tools.length} tools total`,
       );
       for (const field of [
+        'folder_settings',
+        'configure_folders',
+        'acknowledgeDeletion',
+        'folder_status',
+        'preserve',
         'settings',
         'configure',
         'status',
@@ -68,13 +81,82 @@ it.each(['http', 'stdio'])(
         'acknowledgeHistoryLoss',
       ])
         expect(discovered).toContain(field);
-      const call = async (name: string, input: Record<string, unknown>) => {
+      for (const name of ['list_work', 'claim_work', 'renew_claim']) {
+        const entry = tools.find((candidate) => candidate.name === name);
+        expect(entry?.description).toContain('engine host');
+        expect(JSON.stringify(entry?.outputSchema)).toContain('"runFolder"');
+        expect(JSON.stringify(entry?.outputSchema)).toContain('"engine-host"');
+      }
+      type Preview = ReturnType<typeof engine.history.preview>;
+      type Removal = ReturnType<typeof engine.history.delete>;
+      type Assignment = ReturnType<typeof engine.claim>;
+      const call = async <T = unknown>(
+        name: string,
+        input: Record<string, unknown>,
+      ): Promise<T> => {
         const result = await client.callTool({ name, arguments: input });
         expect(result.isError).not.toBe(true);
-        const data = JSON.parse((result.content as { text: string }[])[0].text);
-        expect(result.structuredContent).toEqual(data);
-        return data;
+        const data: unknown = JSON.parse(
+          (result.content as { text: string }[])[0].text,
+        );
+        expect(result.structuredContent).toEqual(
+          Array.isArray(data) ? { items: data } : data,
+        );
+        return data as T;
       };
+      const folders: unknown = await call('manage_run_history', {
+        request: { action: 'folder_settings' },
+      });
+      expect(folders).toMatchObject({
+        days: null,
+        revision: 0,
+        available: false,
+      });
+      expect(
+        (
+          await client.callTool({
+            name: 'manage_run_history',
+            arguments: {
+              request: {
+                action: 'configure_folders',
+                expectedRevision: 0,
+                days: 7,
+                acknowledgeDeletion: true,
+              },
+            },
+          })
+        ).isError,
+      ).toBe(true);
+      expect(
+        await call('manage_run_history', {
+          request: { action: 'folder_status' },
+        }),
+      ).toEqual(folders);
+      execFileSync('cc', [
+        '-O2',
+        'packages/runtime/native/run-fs.c',
+        '-o',
+        helper,
+      ]);
+      const folderPolicy = await call('manage_run_history', {
+        request: {
+          action: 'configure_folders',
+          days: 7,
+          acknowledgeDeletion: true,
+          expectedRevision: 0,
+        },
+      });
+      expect(folderPolicy).toMatchObject({
+        days: 7,
+        revision: 1,
+        available: true,
+        suspended: false,
+      });
+      expect(
+        await call('manage_run_history', {
+          request: { action: 'folder_status' },
+        }),
+      ).toEqual(folderPolicy);
       const settings = await call('manage_run_history', {
         request: { action: 'settings' },
       });
@@ -116,22 +198,74 @@ it.each(['http', 'stdio'])(
         blankDefinition(),
       );
       engine.publish(workflow.id);
-      const started = await call('start_run', {
+      const started = await call<{
+        runId: string;
+        nextWork: { items: { id: string }[] };
+      }>('start_run', {
         workflowId: workflow.id,
         input: { private: 'PRIVATE_VALUE' },
         requestId: `history-${mode}`,
       });
       expect(started).toHaveProperty('runId');
-      const claimed = await call('claim_work', {
+      const expected = {
+        state: 'available',
+        scope: 'engine-host',
+        runId: started.runId,
+        path: join(directory, 'runs', started.runId),
+      };
+      const details = await call<ReturnType<typeof engine.inspect>>('get_run', {
+        id: started.runId,
+      });
+      expect(details.runFolder).toMatchObject(expected);
+      const full = await call<Assignment[]>('list_work', {
+        runId: started.runId,
+        fields: 'full',
+      });
+      expect(full[0].runFolder).toEqual(details.runFolder);
+      expect(
+        JSON.stringify(await call('list_work', { runId: started.runId })),
+      ).not.toContain(directory);
+      console.log(
+        mode,
+        'runFolder bytes',
+        Buffer.byteLength(JSON.stringify(details.runFolder)),
+      );
+      const claimed = await call<Assignment>('claim_work', {
         workId: started.nextWork.items[0].id,
         workerId: 'history',
       });
-      await call('submit_result', {
+      expect(claimed.runFolder).toEqual(details.runFolder);
+      const legacy = engine.store.get<Assignment>('work', claimed.id)!;
+      Reflect.deleteProperty(legacy, 'claimLeaseSeconds');
+      engine.store.put('work', legacy);
+      expect(
+        (
+          await call<Assignment>('renew_claim', {
+            workId: claimed.id,
+            token: claimed.token,
+          })
+        ).runFolder,
+      ).toEqual(details.runFolder);
+      expect(
+        JSON.stringify(await call('get_run', { id: started.runId })),
+      ).not.toContain(claimed.token);
+      const submission = {
         workId: claimed.id,
         token: claimed.token,
         output: null,
+      };
+      const summary = await call('submit_result', submission);
+      expect(summary).not.toHaveProperty('runFolder');
+      const submissionReplay = await call('submit_result', {
+        ...submission,
+        detail: 'full',
       });
-      const preview = await call('manage_run_history', {
+      expect(submissionReplay).toMatchObject({
+        run: { id: started.runId, status: 'completed' },
+        runFolder: details.runFolder,
+      });
+      expect(JSON.stringify(submissionReplay)).not.toContain(claimed.token);
+      const preview = await call<Preview>('manage_run_history', {
         request: { action: 'preview', workflowId: workflow.id },
       });
       expect(preview).toMatchObject({ total: 1, offset: 0, nextOffset: null });
@@ -192,16 +326,16 @@ it.each(['http', 'stdio'])(
         ],
         { cwd: process.cwd(), env: { ...process.env, INTERLOCK_URL: url } },
       );
-      expect(JSON.parse(cliProcess.stdout).items[0].confirmation).toBe(
-        preview.items[0].confirmation,
-      );
+      expect(
+        (JSON.parse(cliProcess.stdout) as Preview).items[0].confirmation,
+      ).toBe(preview.items[0].confirmation);
       const removed =
         mode === 'http'
-          ? await call('manage_run_history', { request: deletion })
+          ? await call<Removal>('manage_run_history', { request: deletion })
           : ((await runCommand([
               'run-history',
               JSON.stringify(deletion),
-            ])) as any);
+            ])) as Removal);
       expect(removed).toMatchObject({
         deletedRoots: 1,
         deletedRuns: 1,
@@ -225,9 +359,40 @@ it.each(['http', 'stdio'])(
       expect(replay.isError).toBe(true);
       expect(engine.workflow(workflow.id).latestVersion).toBe(1);
       expect(
-        (await call('manage_run_history', { request: { action: 'preview' } }))
-          .items,
+        (
+          await call<Preview>('manage_run_history', {
+            request: { action: 'preview' },
+          })
+        ).items,
       ).toEqual([]);
+      // A crash left an intent even though the history was already pruned.
+      const record = store.get<{ id: string; generation: string }>(
+        'runFolders',
+        started.runId,
+      )!;
+      store.put('runFolders', { ...record, state: 'removing' });
+      store.put('removingRunFolders', { id: started.runId });
+      const paused = await runCommand([
+        'run-history',
+        JSON.stringify({
+          action: 'configure_folders',
+          days: null,
+          expectedRevision: 1,
+        }),
+      ]);
+      const preserve = { runId: started.runId, generation: record.generation };
+      expect(paused).toMatchObject({ pending: preserve });
+      expect(
+        await call('manage_run_history', {
+          request: {
+            action: 'configure_folders',
+            days: null,
+            expectedRevision: 2,
+            preserve,
+          },
+        }),
+      ).toMatchObject({ pending: null, revision: 3 });
+      expect(store.get('runFolders', started.runId)).toBeUndefined();
     } finally {
       if (prior === undefined) delete process.env.INTERLOCK_URL;
       else process.env.INTERLOCK_URL = prior;
@@ -235,6 +400,7 @@ it.each(['http', 'stdio'])(
       await new Promise<void>((resolve) => server.close(() => resolve()));
       engine.stop();
       store.close();
+      rmSync(directory, { recursive: true, force: true });
     }
   },
 );

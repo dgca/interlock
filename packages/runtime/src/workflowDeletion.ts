@@ -1,3 +1,4 @@
+import { retainFolders } from './runFolders.js';
 import {
   InterlockError,
   type Workflow,
@@ -9,6 +10,7 @@ import type { ContextContinuityGroups } from './contextContinuity.js';
 import type { ExecutorManager } from './executors/manager.js';
 import type { HistoryRetention } from './historyRetention.js';
 import {
+  scopeQuiescence,
   uncertainClaimCollection,
   type UncertainClaim,
   uncertainOperationCollection,
@@ -129,18 +131,6 @@ export class WorkflowDeletion {
           'Cancel or finish active runs before deleting this workflow.',
         );
       this.executors.assertDelete(removed);
-      for (const work of this.store.work())
-        if (removed.has(work.runId)) this.store.remove('work', work.id);
-      this.usage.removeRuns(removed);
-      this.chains.removeRuns(removed);
-      this.holds.removeRuns(removed);
-      this.budgets.removeRuns(removed);
-      this.contextGroups.removeRuns(removed);
-      this.executors.removeRuns(removed);
-      for (const event of this.store.list<import('@interlock/core').RunEvent>(
-        'events',
-      ))
-        if (removed.has(event.runId)) this.store.remove('events', event.id);
       this.resources.assertDelete(removed);
       if (
         this.store.forRuns<UncertainClaim>(uncertainClaimCollection, removed)
@@ -153,6 +143,24 @@ export class WorkflowDeletion {
         throw new InterlockError(
           'Uncertain claims or operations must be confirmed stopped before deleting workflow history.',
         );
+      const affectedRuns = runs.filter((run) => removed.has(run.id));
+      if (!scopeQuiescence(this.store, affectedRuns).quiescent)
+        throw new InterlockError(
+          'Run history is not settled. Check affected runs for interrupted Background Scripts or incomplete history before deleting this workflow.',
+        );
+      retainFolders(this.store, removed);
+      for (const work of this.store.work())
+        if (removed.has(work.runId)) this.store.remove('work', work.id);
+      this.usage.removeRuns(removed);
+      this.chains.removeRuns(removed);
+      this.holds.removeRuns(removed);
+      this.budgets.removeRuns(removed);
+      this.contextGroups.removeRuns(removed);
+      this.executors.removeRuns(removed);
+      for (const event of this.store.list<import('@interlock/core').RunEvent>(
+        'events',
+      ))
+        if (removed.has(event.runId)) this.store.remove('events', event.id);
       if (
         this.store
           .pendingEventDeliveries()
@@ -166,6 +174,7 @@ export class WorkflowDeletion {
         throw new InterlockError(
           'Pending lifecycle deliveries retain this source history until dispatch or suppression.',
         );
+
       this.starts.deleted(removed);
       for (const collection of [
         'externalInputValues',

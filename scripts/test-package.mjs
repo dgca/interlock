@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { copyFile, stat, realpath as canonicalPath } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, readFile } from 'node:fs/promises';
@@ -18,23 +20,40 @@ const { version } = JSON.parse(
 
 const temp = await mkdtemp(join(tmpdir(), 'interlock-package-'));
 let server;
+let serverClosed;
 let client;
 let logs = '';
 async function stop() {
-  if (server && server.exitCode === null) {
-    const exited = once(server, 'exit');
-    process.kill(-server.pid, 'SIGTERM');
-    await exited;
+  if (server?.pid && server.exitCode === null && server.signalCode === null) {
+    try {
+      process.kill(-server.pid, 'SIGTERM');
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
   }
+  // The npx launcher can exit before the engine closes its inherited pipes.
+  await serverClosed;
 }
 try {
-  const [packed] = JSON.parse(
-    execFileSync(
-      'npm',
-      ['pack', '--ignore-scripts', '--json', '--pack-destination', temp],
-      { encoding: 'utf8' },
-    ),
-  );
+  const archive = process.env.INTERLOCK_TEST_ARCHIVE;
+  if (archive) await copyFile(archive, join(temp, 'interlock.tgz'));
+  const [packed] = archive
+    ? [
+        {
+          filename: 'interlock.tgz',
+          files: execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' })
+            .trim()
+            .split('\n')
+            .map((line) => ({ path: line.slice(8) })),
+        },
+      ]
+    : JSON.parse(
+        execFileSync(
+          'npm',
+          ['pack', '--ignore-scripts', '--json', '--pack-destination', temp],
+          { encoding: 'utf8' },
+        ),
+      );
   assert(packed.files.some((file) => file.path === 'dist/cli.js'));
   assert(packed.files.some((file) => file.path === 'workflows/sdlc.json'));
   assert(packed.files.some((file) => file.path === 'workflows/sdlc-v2.json'));
@@ -77,6 +96,45 @@ try {
       join(temp, packed.filename),
     ],
     { stdio: 'pipe' },
+  );
+  const native = join(
+    prefix,
+    'lib/node_modules/@type_of/interlock/dist/native',
+  );
+  if (archive || process.env.INTERLOCK_NATIVE_STAGE) {
+    const manifest = JSON.parse(
+      await readFile(join(native, 'manifest.json'), 'utf8'),
+    );
+    for (const arch of ['linux-x64', 'linux-arm64', 'darwin']) {
+      const file = join(native, arch, 'interlock-run-fs');
+      assert.equal(
+        createHash('sha256')
+          .update(await readFile(file))
+          .digest('hex'),
+        manifest[arch],
+      );
+      assert((await stat(file)).mode & 0o111);
+      const description = execFileSync('file', [file], { encoding: 'utf8' });
+      if (arch === 'darwin') {
+        assert.match(description, /x86_64/);
+        assert.match(description, /arm64/);
+      } else
+        assert.match(
+          description,
+          arch === 'linux-x64' ? /x86-64/ : /aarch64|arm64/i,
+        );
+    }
+  }
+  const helper = join(
+    native,
+    process.platform === 'darwin' ? 'darwin' : 'linux-' + process.arch,
+    'interlock-run-fs',
+  );
+  assert.equal(
+    execFileSync(helper, ['probe', await canonicalPath(temp)], {
+      encoding: 'utf8',
+    }).trim(),
+    'interlock-run-fs-v1',
   );
   const bin = join(prefix, 'bin/interlock');
   const workdir = join(temp, 'work');
@@ -143,6 +201,7 @@ try {
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     );
+    serverClosed = new Promise((resolve) => server.once('close', resolve));
     server.stdout.on('data', (chunk) => {
       logs += chunk;
     });
@@ -150,7 +209,8 @@ try {
       logs += chunk;
     });
     for (let attempt = 0; attempt < 100; attempt++) {
-      if (server.exitCode !== null) throw new Error(`Server exited: ${logs}`);
+      if (server.exitCode !== null || server.signalCode !== null)
+        throw new Error(`Server exited: ${logs}`);
       if (
         await fetch(`${url}/health`)
           .then((r) => r.ok)
@@ -268,10 +328,14 @@ try {
   assert.deepEqual(starters, []);
   await assertInvalidReportBounds();
   await client.close();
+  // Synchronous CLI assertions can block the client long enough for the
+  // server to close an idle connection before the client observes it.
+  const httpTransport = () =>
+    new StreamableHTTPClientTransport(new URL(connection.mcpUrl), {
+      requestInit: { headers: { connection: 'close' } },
+    });
   client = new Client({ name: 'package-http-smoke', version: '1.0.0' });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(connection.mcpUrl)),
-  );
+  await client.connect(httpTransport());
   assert.equal(client.getServerVersion().version, version);
   await assertInvalidReportBounds();
   const call = async (name, args = {}) => {
@@ -776,7 +840,7 @@ try {
   assert.equal(restartedConnection.mcpUrl, connection.mcpUrl);
   assert(
     restartedConnection.fallback.args[0].startsWith(
-      join(await realpath(temp), 'npm-cache', '_npx'),
+      join(await canonicalPath(temp), 'npm-cache', '_npx'),
     ),
     `Expected npx cached installation, got ${restartedConnection.fallback.args[0]}`,
   );
@@ -990,9 +1054,7 @@ try {
   assert.equal(fullReplay.run.output, 42);
   await client.close();
   client = new Client({ name: 'package-http-reconnect', version: '1.0.0' });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(connection.mcpUrl)),
-  );
+  await client.connect(httpTransport());
   assert.equal(client.getServerVersion().version, version);
   assert(
     (await call('list_workflows')).some((item) => item.id === agentWorkflow.id),
@@ -1029,6 +1091,36 @@ try {
     },
   });
   assert.equal(historyRemoved.deletedRoots, 1);
+  const runs = join(temp, 'data/runs');
+  await stat(join(runs, started.runId));
+  await client.close();
+  await stop();
+  const fixture = new DatabaseSync(join(temp, 'data/interlock.db'));
+  fixture
+    .prepare(
+      "UPDATE documents SET value=json_set(value,'$.finished',?) WHERE collection='runFolders' AND id=?",
+    )
+    .run(Date.now() - 2 * 86400000, started.runId);
+  fixture.close();
+  await start();
+  client = new Client({ name: 'package-cleanup', version: '1.0.0' });
+  await client.connect(httpTransport());
+  await call('manage_run_history', {
+    request: {
+      action: 'configure_folders',
+      expectedRevision: 0,
+      days: 1,
+      acknowledgeDeletion: true,
+    },
+  });
+  for (
+    let i = 0;
+    i < 60 && (await stat(join(runs, started.runId)).catch(() => false));
+    i++
+  )
+    await delay(100);
+  await assert.rejects(stat(join(runs, started.runId)), { code: 'ENOENT' });
+  await stat(join(runs, agentRun.runId));
   assert.equal(
     (
       await client.callTool({

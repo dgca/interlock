@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { accessSync, constants, lstatSync } from 'node:fs';
+import { join } from 'node:path';
+declare const INTERLOCK_SIGNING_TEAM: string;
 import { BrowserWindow, dialog, shell } from 'electron';
 import type { LibraryMode, CliStatus } from '@interlock/core/desktop';
 import type { LocationChange } from './locationChange.js';
@@ -34,6 +38,64 @@ export function bindSettings(
     if (!trusted(event) || change.busy)
       throw new Error('Desktop settings are unavailable.');
   }
+  // An old renderer cannot transfer its capability to a replacement engine.
+  let owner: ReturnType<DesktopEngineLifecycle['getOwnedEngine']>;
+  function opener(event: Electron.IpcMainInvokeEvent) {
+    if (
+      !trusted(event) ||
+      change.busy ||
+      actions.blocked() ||
+      !process.resourcesPath
+    )
+      return;
+    const file = join(process.resourcesPath, 'bin/interlock-open-run');
+    try {
+      if (!lstatSync(file).isFile()) return;
+      accessSync(file, constants.X_OK);
+    } catch {
+      return;
+    }
+    const team = INTERLOCK_SIGNING_TEAM;
+    const signer = team
+      ? 'anchor apple generic and certificate leaf[subject.OU] = "' +
+        team +
+        '" and '
+      : '';
+    if (
+      spawnSync(
+        '/usr/bin/codesign',
+        [
+          '--verify',
+          '--strict',
+          '-R',
+          '=' +
+            signer +
+            '(identifier "com.typeof.interlock-open-run" or identifier "interlock-open-run")',
+          file,
+        ],
+        { timeout: 2000 },
+      ).status === 0
+    )
+      return file;
+  }
+  contents.ipc.handle('settings:canOpenRunFolder', (event) => {
+    if (!opener(event)) return false;
+    owner = lifecycle.getOwnedEngine();
+    return !!owner;
+  });
+  contents.ipc.handle('settings:openRunFolder', (event, id: unknown) => {
+    requireOwned(event);
+    const file = opener(event);
+    if (
+      !file ||
+      !owner ||
+      owner !== lifecycle.getOwnedEngine() ||
+      typeof id !== 'string' ||
+      !/^[a-f0-9-]{36}$/.test(id)
+    )
+      throw Error('Run folder unavailable');
+    owner.folders.open(id, file);
+  });
   contents.ipc.handle('settings:status', (event) =>
     trusted(event) ? change.status() : null,
   );

@@ -1,3 +1,4 @@
+import type { Engine } from '@interlock/runtime';
 import {
   blankDefinition,
   nodeSchema,
@@ -39,4 +40,37 @@ export function workflowCall(
     });
   }
   return definition;
+}
+
+export function independentSuccessorWork(engine: Engine) {
+  const publish = (d = blankDefinition()) => {
+    const w = engine.create('Continuation scope', '', d);
+    engine.publish(w.id);
+    return w.id;
+  };
+  const finish = (id: string) => {
+    const work = engine.available(id).find((w) => w.runId === id)!;
+    const claimed = engine.claim(work.id, {
+      workerId: 'regression',
+      freshContext: false,
+      tools: [],
+      skills: [],
+    });
+    engine.submit(claimed.id, claimed.token!, null);
+  };
+  const leaf = publish();
+  const d = workflowCall(leaf, 'detached', true);
+  d.nodes[d.nodes.length - 1] = nodeSchema.parse({
+    ...d.nodes.at(-1)!,
+    continueAsNew: { maxRuns: 2 },
+  });
+  const first = engine.start(publish(d), null).run;
+  finish(engine.store.runs().find((r) => r.parentRunId === first.id)!.id);
+  finish(first.id);
+  engine.pump();
+  const successor = engine.run(first.id).chain!.nextRunId!;
+  finish(successor);
+  engine.pump();
+  const child = engine.store.runs().find((r) => r.parentRunId === successor)!;
+  return { first, successor, child, finish };
 }

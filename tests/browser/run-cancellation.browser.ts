@@ -63,7 +63,8 @@ it('previews cancellation in the inspector and on a board before stopping attach
       name: 'Affected active runs',
     });
     await page.goto(app.url + paths.run(id));
-    await page.getByRole('button', { name: 'Cancel run…' }).press('Enter');
+    await page.getByRole('button', { name: 'Run actions' }).press('Enter');
+    await page.getByRole('menuitem', { name: 'Cancel run…' }).press('Enter');
     await preview.getByText(/2 active runs/).waitFor();
     expect(await confirm.isDisabled()).toBe(true);
     await include.check();

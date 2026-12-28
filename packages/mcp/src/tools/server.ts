@@ -62,6 +62,7 @@ import {
   authoringResponseSchema,
   editResponseSchema,
   claimResponseSchema,
+  renewResponseSchema,
 } from './responses.js';
 import { createProfileServer } from './register.js';
 import { registerAssignmentTools } from './assignmentTools.js';
@@ -274,7 +275,7 @@ export function createMcpServer(
   );
   tool(
     'manage_executors',
-    'Configure local Agent harnesses (direct or launcher). Double-quote shell variable arguments. list checks integrations. models needs profileId. settings reads shared limits, permissions and roots. save_settings and profile save need expectedRevision (0 for new profiles). When the operator config sets allowedRoots, shared roots are read-only. Omit them when saving other settings. Profile concurrency null/omitted means unlimited. Pending tickets count toward both limits. New profiles start disabled. Agent executor:null opts out. inspect reads attempts, logs and requests. transcript pages before/after a sequence (50 default, max 100 or 256 KiB). Capture expires 14 days after completion and reports gaps. message needs active executionId and unique requestId. Retry identical content to recover the receipt. Check receipt with both IDs. Accepted means harness acceptance. Never automatically resend unknown deliveries. respond needs exact managed execution and request IDs from workflow_requests. retry_model replaces a needs_model selection. stop interrupts. Before reconcile with confirmStopped:true, verify jobs and stops settled and no human requests remain. Only interrupted or ended needs_human attempts qualify. Deadline retries wait for reconciliation. Spent tickets cannot reclaim. Check terminal attempts for resource cleanup.',
+    'Manage Agent harnesses. Double-quote shell variable arguments. list checks integrations. Paired detection.client.runFolders:1 indicates support only. Device operators configure sharedRunFolders locally. models needs profileId. save_settings and save need expectedRevision (0 for new profiles). Operator-configured shared roots are read-only. Omit allowedRoots when fixed. Null profile concurrency is unlimited. Pending tickets count. New profiles start disabled. executor:null opts out. inspect reads attempts and requests. transcript pages by sequence (50 default, max 100 or 256 KiB), expires after 14 days. message requires active executionId and unique requestId. Check receipt with both IDs. Never auto-resend unknown deliveries. respond needs exact IDs from workflow_requests. retry_model replaces needs_model. stop interrupts. Before reconcile with confirmStopped:true verify jobs, stops and human requests settled. Only interrupted or ended needs_human attempts qualify. Deadline retries await reconciliation. Spent tickets cannot reclaim.',
     { request: executorOperationSchema },
     ({ request }) =>
       client.executors.manage(
@@ -522,7 +523,7 @@ export function createMcpServer(
   );
   tool(
     'delete_workflow',
-    'Permanently remove the workflow, layout, versions, cleanup identities, run trees (including detached runs), assignments, events, tests, comparisons, simulations, triggers and logs. Event receipts and start tombstones survive. External references or parents, owned children, active runs/simulations, queued or active comparison pins, unreconciled reservations and unfinished trial cleanup block deletion. Prefer update_workflow archived:true to preserve history. Use manage_run_history for selected trees.',
+    'Permanently remove the workflow, layout, versions, cleanup identities, run trees (including detached runs), assignments, events, tests, comparisons, simulations, triggers and logs. Event receipts and start tombstones survive. External references or parents, owned children, active runs/simulations, queued or active comparison pins, unsettled operations or history, reservations and unfinished trial cleanup block deletion. Prefer update_workflow archived:true to preserve history. Use manage_run_history for selected trees.',
     { id: z.string() },
     (input) => client.workflows.delete(input),
   );
@@ -557,7 +558,7 @@ export function createMcpServer(
   );
   tool(
     'get_run',
-    'Inspect a run and descendants with definitions, execution versions, events, prompt captures, variable refs and token-free work. Prefer briefing for continuation and get_run_result for selected payloads; above 64 KiB the response is compacted unless full:true. Removed versions report definitionAvailable:false and require restoration before retry. Follow chain.nextRunId for rollover. Detached runs are independent. Use manage_run_version for moves, manage_work_hold for older holds, and manage_script for Script progress.',
+    'Inspect run, descendants, steps, events and token-free work. runFolder gives engine-host location and state, never access. Full work, claim and renewal use the assignment owner. full:true includes undispatched Parallel paths by execution. Above 64 KiB use full:true or get_run_result. Restore removed versions before retry. Follow chain.nextRunId. Detached runs are independent.',
     { id: z.string(), full: z.boolean().optional() },
     (input) => client.runs.get(input),
   );
@@ -600,9 +601,24 @@ export function createMcpServer(
   );
   tool(
     'manage_run_history',
-    "Manage whole run trees in history; workflows and versions are always kept. Manual preview accepts workflowId, before (compared with the tree's last update), rootRunIds, offset (default 0) and limit (default 20, max 100), and returns counts, bytes, blockers and confirmations. After the human agrees to the selected roots and the irreversible loss, delete with roots:[{runId,confirmation}] and acknowledgeHistoryLoss:true; the transaction rejects stale or protected selections. Trees include detached runs and chains. Active runs, jobs, uncertain ownership, and comparison or trigger evidence block cleanup. settings and configure optionally scope to workflowId; omission means the library. configure requires expectedRevision and the whole policy: age and count thresholds, where null disables and inherit removes a workflow override. Enable it only with authorization for permanent scheduled deletion. The library count pool includes inheriting workflows, while overrides count independently. Counts include failed and cancelled trees, and either threshold expires a tree by its last update. Scheduled cleanup runs hourly in batches of 100, retrying backlog and recently updated trees after 1 minute. status returns bounded sweep, error and storage metadata without payloads. Cleanup keeps start and trigger receipts. Freed SQLite pages are reused without compaction. Native harness and trial files remain.",
+    'History and run folders have separate policies. Preview whole trees including detached runs and chains. After human approval delete with current confirmations and acknowledgeHistoryLoss:true. Stale or protected selections reject atomically. Workflows, versions, start receipts and files survive. History settings/configure use library scope unless workflowId is set. Either threshold expires terminal trees including failures. status reports sweep and storage. folder_settings/folder_status show library policy and host support. configure_folders affects only finished, unused folders. Require authorization for permanent scheduled deletion including older data.',
     historyRequestSchema.shape,
     ({ request }) => {
+      if (
+        request.action === 'folder_settings' ||
+        request.action === 'folder_status'
+      )
+        return client.runs.folderSettings();
+      if (request.action === 'configure_folders') {
+        const { expectedRevision, days, acknowledgeDeletion, preserve } =
+          request;
+        return client.runs.configureFolders({
+          expectedRevision,
+          days,
+          acknowledgeDeletion,
+          preserve,
+        });
+      }
       if (request.action === 'status') return client.runs.retentionStatus();
       if (request.action === 'settings') {
         const { action: _action, ...input } = request;
@@ -622,7 +638,7 @@ export function createMcpServer(
   );
   tool(
     'list_work',
-    'Discover available Agent assignments. runId includes all of its descendants, including detached work after the parent completes; omit it to list all work. Summary fields return identity, ancestry, context, counts and lease policy without payloads; fields:"full" returns the captured assignment. claim_work also returns it. Version moves keep existing work unchanged. availableUntil is the unclaimed deadline, and executor and managedExecution show automatic dispatch. An empty list is not completion: inspect get_run_briefing blockers and lifecycles and wait. Timers advance independently.',
+    'Find available Agent assignments, including detached descendants under runId. Summary omits payloads. Full includes the captured assignment and its engine host runFolder. Version changes leave captures intact. availableUntil is the claim deadline. executor and managedExecution show dispatch. If empty, inspect get_run_briefing and wait.',
     {
       runId: z.string().optional(),
       fields: z
@@ -658,7 +674,7 @@ export function createMcpServer(
   );
   tool(
     'claim_work',
-    'Claim an available assignment, declaring your actual capabilities; custom launcher sessions also pass claimTicket. A continuityGroup requires session:{executorId,sessionId} matching its binding or an explicit handoff. Admission gates spend no attempts; held work needs a resume and an inspection of side effects. Resources are reserved atomically; stop all use of them before submitting or failing. Revocation leaves ownership uncertain. leaseSeconds (10 to 3600) overrides the node value and the default of 300; renew before leaseUntil. Expired tokens cannot renew or submit; inspect side effects before claiming again. Each expiry spends maxLeaseExpiries or maxAttempts. Managed trials need the interlock-local-trials capability. Claiming stops the availableUntil deadline and starts maxExecutionMs; renewals do not extend it, and pauses and holds are excluded from it.',
+    'Claim work with your actual capabilities. Launchers pass claimTicket. Continuity requires a matching session or handoff. Resume held work and inspect effects first. Admission gates spend no attempts. Stop resource use before submitting or failing. Revocation leaves ownership uncertain. leaseSeconds (10–3600) overrides the node value or default 300. Renew before leaseUntil. Expiry spends maxLeaseExpiries or maxAttempts. Managed trials require interlock-local-trials. Claim starts maxExecutionMs, excluding pauses and holds. runFolder is on the engine host and grants no access.',
     {
       workId: z.string(),
       workerId: z.string(),
@@ -675,7 +691,7 @@ export function createMcpServer(
   );
   tool(
     'manage_work_resources',
-    'Inspect, read-only, the resource reservations of an Agent assignment by workId or a deterministic step by runId and executionId, without tokens or hashes. Includes resource-free uncertainClaims and uncertainOperations left after revocation. release takes expectedAttempt, actor and confirmStopped:true, and is only for after the exact old worker, subprocess or remote operation has stopped. Active owners reject, and a replacement owner is never touched. Cancellation, expiry, a hold, or a Fetch timeout or disconnect never proves a stop. There is no fencing or termination. Returns applied and released counts.',
+    'Inspect reservations and uncertain attempts by workId or runId and executionId. Release needs expectedAttempt, actor and confirmStopped:true after verifying that the exact worker, subprocesses and remote work stopped. Active owners reject and replacement owners are untouched. Cancellation, expiry, holds and transport failures cannot prove a stop. No termination or fencing.',
     { request: workResourceRequestSchema },
     ({ request }) => client.work.resources(request),
   );
@@ -695,7 +711,7 @@ export function createMcpServer(
   );
   tool(
     'submit_result',
-    "Submit JSON within a 16 MiB request envelope that satisfies the captured output contract and resultRules; preflight_result checks the same without submitting. A rejection's resultCheck gives claimUsable, nextAction and diagnostics; correct the output under the same active claim. Stop subprocesses and resource use first. Acceptance releases reservations, while rejection keeps them. An identical retry recovers the acceptance; changed output or invalid ownership rejects. The summary response gives workId and workRunId, the continuation runId and runStatus, projections, cursor, and next work and action. Use the continuation runId and cursor with wait_for_run_change. Inspect the briefing for blocked or queued runs; no available work is not completion. detail:full inspects the immediate assignment run. get_run_result reads the transformed output; usage reporting is separate.",
+    'Submit JSON matching the captured contract and resultRules (16 MiB envelope). preflight_result checks without submitting. Stop subprocesses and resource use first. Acceptance releases reservations. Rejection retains them. Check resultCheck.claimUsable, nextAction and diagnostics before correcting. Retry identical output with the same token to recover acceptance. Changed output or invalid ownership rejects. Summary identifies workId, workRunId and continuation runId. Use runId and cursor with wait_for_run_change. Check briefing for blockers even if no work is available. get_run_result reads transformed output. Report usage separately.',
     {
       detail: mcpMutationDetailSchema,
       limit: continuationLimitSchema,
@@ -711,18 +727,19 @@ export function createMcpServer(
   );
   tool(
     'renew_claim',
-    'Renew an active claim before its lease expires. Deadline becomes now plus leaseSeconds (10–3600, default original claimLeaseSeconds or 300). Renewal resets claimed-idle time and retains resource ownership; it does not extend optional maxExecutionMs. Active execution deadline expiry rejects renewal. Held and expired claims cannot be renewed. Expired tokens require inspecting diagnostics and claiming anew. Report usage does not renew claims; renew independently.',
+    'Renew before leaseUntil. leaseSeconds (10–3600) defaults to the original lease or 300. Renewal resets idle time and keeps reservations. maxExecutionMs still applies. Held or expired claims reject. Inspect effects before reclaiming. Renew separately from usage reporting. runFolder describes the engine host.',
     {
       workId: z.string(),
       token: z.string(),
       leaseSeconds: z.number().int().min(10).max(3600).optional(),
     },
     (input) => client.work.renew(input),
+    renewResponseSchema,
   );
   registerAssignmentTools(tool, client);
   tool(
     'fail_work',
-    'Report a failed assignment attempt. Use manage_work_hold for recoverable blockers. Consumes failureCount against maxAttempts budget. Executors must stop using resources and stop subprocesses before reporting failure. If retry attempts remain, work becomes available with a fresh timeout interval; otherwise exhausted attempts fail the run. Defaults to detail:"summary" with workId, workRunId, continuation runId, bounded nextWork and nextCall; detail:"full" returns the work-owning run inspection.',
+    'Report failure after stopping subprocesses and resource use. Use manage_work_hold for recoverable blockers. Increments failureCount. Remaining attempts reopen work with a fresh timeout, otherwise the run fails. Summary gives the assignment workRunId and continuation runId. full inspects the assignment run.',
     {
       detail: mcpMutationDetailSchema,
       limit: continuationLimitSchema,

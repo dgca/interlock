@@ -89,6 +89,14 @@ export function assignmentPrompt(
 ) {
   return [
     work.prompt,
+    work.runFolder?.state === 'available'
+      ? 'Run folder (' +
+        work.runFolder.scope +
+        ', use only where existing permissions and sandbox allow, no extra access granted): ' +
+        JSON.stringify(work.runFolder.path)
+      : work.runFolder
+        ? 'Run folder unavailable.'
+        : undefined,
     work.context.instructions,
     assignmentInstructions(work, { managedSession: true, attached }),
     resultInstructions ??

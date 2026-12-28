@@ -3,7 +3,7 @@ import type { createClient } from '@interlock/client';
 import { runnerHarnessSchema, type RunnerHarness } from '@interlock/core';
 
 const runnerUsage =
-  'Usage: interlock runner <pair <url> [--name NAME] [--root PATH] [--harness claude-code|codex|pi] [--config PATH] | start [--config PATH] | pending | approve <code> [--profile ID] [--name NAME] [--harness claude-code|codex|pi] | deny <code>>';
+  'Usage: interlock runner <pair <url> [--name NAME] [--root PATH] [--harness claude-code|codex|pi] [--config PATH] | start [--config PATH] | pending | approve <code> [--profile ID] [--name NAME] [--harness claude-code|codex|pi] | deny <code>>. Only the runner operator can opt into sharedRunFolders in the private config.';
 
 function parseHarnessOption(
   value: string | undefined,

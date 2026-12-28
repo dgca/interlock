@@ -270,7 +270,11 @@ export class RunnerRpcClient {
       clientId: string;
       waitMs?: number;
       limit?: number;
-      capabilities?: { harnesses: RunnerHarnessId[]; root: string };
+      capabilities?: {
+        harnesses: RunnerHarnessId[];
+        root: string;
+        runFolders?: 1;
+      };
     },
     signal?: AbortSignal,
   ): Promise<PollOperationsResponse> {

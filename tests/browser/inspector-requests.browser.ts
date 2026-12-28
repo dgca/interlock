@@ -80,6 +80,7 @@ it('opens the exact managed command from either inspector and leaves the convers
     const page = await browser.newPage({ colorScheme: 'dark' });
     page.setDefaultTimeout(5000);
     for (const id of [work.runId, run.id]) {
+      await page.setViewportSize({ width: 1360, height: 900 });
       await page.goto(app.url + paths.run(id));
       const review = page.getByRole('link', { name: 'Review command' });
       await review.waitFor();
@@ -87,7 +88,8 @@ it('opens the exact managed command from either inspector and leaves the convers
         const region = page.getByRole('region', {
           name: 'Conversation messages',
         });
-        await page.getByRole('textbox', { name: 'Message agent' }).waitFor();
+        const message = page.getByRole('textbox', { name: 'Message agent' });
+        await message.waitFor();
         await region.getByText('Waiting for command approval').waitFor();
         expect(await region.getByText('Command allowed once').count()).toBe(0);
         expect(
@@ -101,19 +103,64 @@ it('opens the exact managed command from either inspector and leaves the convers
         expect(
           await region.evaluate((el) => el.clientHeight),
         ).toBeGreaterThanOrEqual(180);
+        const graph = page.getByRole('tab', { name: 'Graph' });
+        const activity = page.getByRole('tab', { name: 'Activity' });
+        await graph.click();
+        await page.locator('.react-flow__node[data-id="exit"]').press('Enter');
+        await activity.click();
+        await message.fill('Keep draft for the same attempt.');
+        await graph.click();
+        await message.waitFor({ state: 'hidden' });
+        await activity.click();
+        expect(await message.inputValue()).toBe(
+          'Keep draft for the same attempt.',
+        );
+        await page.route(
+          (url) => url.pathname.endsWith('/executors.manage'),
+          (route) => route.abort(),
+        );
+        await page.getByRole('button', { name: 'Send message' }).click();
+        await page
+          .getByText('Delivery is unconfirmed.', { exact: false })
+          .waitFor();
+        await graph.click();
+        await activity.click();
+        await page.getByRole('button', { name: 'Check delivery' }).waitFor();
+        expect(await message.inputValue()).toBe(
+          'Keep draft for the same attempt.',
+        );
+        expect(
+          await page.getByRole('button', { name: 'Send message' }).count(),
+        ).toBe(0);
         await page.setViewportSize({ width: 390, height: 844 });
-        const timeline = page.getByRole('button', {
-          name: 'Execution timeline',
-        });
-        await timeline.waitFor();
-        expect(await timeline.getAttribute('aria-expanded')).toBe('false');
-        await timeline.click();
+        await page.locator('[data-narrow="true"]').waitFor();
         await page
           .getByRole('heading', { name: 'Execution timeline' })
           .waitFor();
+        const row = page.locator('[data-visit="' + work.executionId + '"]');
+        await row.press('Enter');
+        await page.getByRole('button', { name: 'Back to activity' }).waitFor();
         expect(
           await region.evaluate((el) => getComputedStyle(el).overflowY),
         ).toBe('visible');
+      } else {
+        await page.getByRole('tab', { name: 'Graph' }).click();
+        const caller = page.locator('.react-flow__node[data-id="agent"]');
+        await caller.waitFor();
+        const detail = page.getByRole('complementary', {
+          name: 'Selected step',
+        });
+        await detail
+          .getByRole('heading', { name: 'Start investigation' })
+          .waitFor();
+        expect(await caller.getAttribute('aria-pressed')).toBe('true');
+        expect(
+          await detail.getByRole('textbox', { name: 'Message agent' }).count(),
+        ).toBe(0);
+        await caller.press('Enter');
+        await detail
+          .getByRole('heading', { name: 'Start investigation' })
+          .waitFor();
       }
       await review.click();
       await page.waitForURL('**/runs/request?**');

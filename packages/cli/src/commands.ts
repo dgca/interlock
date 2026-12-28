@@ -1,3 +1,4 @@
+import { runHistoryCommand } from './runHistoryCommand.js';
 import { randomUUID } from 'node:crypto';
 import { TRPCClientError } from '@interlock/client';
 import { engineClient } from './engineClient.js';
@@ -86,32 +87,8 @@ export async function runCommand(argv: string[]) {
       }
       return client.variables.manage.mutate(request);
     }
-    case 'run-history': {
-      if (args.length !== 1)
-        throw new Error(
-          'Usage: run-history <json|@file> (action: preview, delete, settings, configure or status; deletion requires reviewed root confirmations and acknowledgeHistoryLoss:true)',
-        );
-      const { historyRequestSchema } = await import('@interlock/core');
-      const request = historyRequestSchema.parse({
-        request: await parse(args[0]),
-      }).request;
-      if (request.action === 'status')
-        return client.runs.retentionStatus.query();
-      if (request.action === 'settings') {
-        const { action: _action, ...input } = request;
-        return client.runs.retentionSettings.query(input);
-      }
-      if (request.action === 'configure') {
-        const { action: _action, ...input } = request;
-        return client.runs.configureRetention.mutate(input);
-      }
-      if (request.action === 'preview') {
-        const { action: _action, ...input } = request;
-        return client.runs.previewHistoryDeletion.query(input);
-      }
-      const { action: _action, ...input } = request;
-      return client.runs.deleteHistory.mutate(input);
-    }
+    case 'run-history':
+      return runHistoryCommand(client, args);
     case 'stalls':
       return client.stalls.manage.mutate(
         args.length ? await parse(args[0]) : { action: 'settings' },
@@ -176,7 +153,7 @@ export async function runCommand(argv: string[]) {
     case 'delete':
       if (args.length !== 2 || args[1] !== '--yes')
         throw new Error(
-          'Usage: delete <id> --yes. Permanently removes the workflow, its history and local test suites/comparisons/simulations. Managed trial cleanup must finish first; retained trial files are not deleted. Use archive to preserve history.',
+          'Usage: delete <id> --yes. Permanently removes the workflow, its history and local test suites/comparisons/simulations. Settle interrupted runs and finish managed trial cleanup first. Retained trial files are not deleted. Use archive to preserve history.',
         );
       return client.workflows.delete.mutate({ id: args[0] });
     case 'starters':

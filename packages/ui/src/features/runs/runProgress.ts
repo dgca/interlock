@@ -39,6 +39,32 @@ export type NodeProgress = {
   total?: number;
   finished?: number;
 };
+
+export function graphRepresents(
+  definition: WorkflowDefinition | null,
+  run: Run,
+  nodeId: string,
+  stepOwner: Run,
+) {
+  const member = definition?.nodes.find((candidate) => candidate.id === nodeId);
+  if (!member) return false;
+  if (stepOwner.id === run.id) return true;
+  if (stepOwner.workflowId !== run.workflowId) return false;
+  if (stepOwner.parallelBranch)
+    return (
+      member.parallelId === stepOwner.parallelBranch.nodeId &&
+      member.parallelBranchId === stepOwner.parallelBranch.id
+    );
+  if (stepOwner.batchNodeId) return member.batchId === stepOwner.batchNodeId;
+  return !!stepOwner.toolCall;
+}
+
+export function findRunVisit(executionId: string, owners: Run[]) {
+  for (const owner of owners) {
+    const execution = owner.executions.find((step) => step.id === executionId);
+    if (execution) return { owner, execution };
+  }
+}
 const latest = (run: Run, nodeId: string) =>
   run.executions.filter((execution) => execution.nodeId === nodeId).at(-1);
 const labels: Record<ProgressState, string> = {
@@ -70,8 +96,28 @@ export function runProgress(
   descendants: Run[],
   work: VisibleWork[],
   parallelVisit?: NodeExecution,
+  visit?: { owner: Run; execution: NodeExecution },
 ) {
   const runs = new Map([run, ...descendants].map((value) => [value.id, value]));
+  // Scope progress to the selected visit and each actual enclosing execution.
+  const ancestry = new Map<string, NodeExecution>();
+  if (visit) {
+    let owner: Run | undefined = visit.owner;
+    let execution: NodeExecution | undefined = visit.execution;
+    while (owner && execution && !ancestry.has(owner.id)) {
+      ancestry.set(owner.id, execution);
+      const child: Run = owner;
+      owner = child.parentRunId ? runs.get(child.parentRunId) : undefined;
+      execution = owner?.executions.find(
+        (e) =>
+          e.id === child.parentExecutionId || e.childRunIds.includes(child.id),
+      );
+    }
+  }
+  function scoped(owner: Run, id: string) {
+    const pinned = ancestry.get(owner.id);
+    return pinned?.nodeId === id ? pinned : latest(owner, id);
+  }
   const stateOf = (owner: Run, execution?: NodeExecution): ProgressState => {
     if (!execution)
       return owner.status === 'cancelled' ? 'cancelled' : 'pending';
@@ -131,16 +177,20 @@ export function runProgress(
       .join(' · ');
   const scopeCache = new Map<string, Run[]>();
   const parallelExecution = (nodeId: string) =>
-    parallelVisit?.nodeId === nodeId ? parallelVisit : latest(run, nodeId);
+    parallelVisit?.nodeId === nodeId ? parallelVisit : scoped(run, nodeId);
   const toolTargets = new Set(
     definition?.edges.flatMap((e) => (e.kind === 'tool' ? [e.target] : [])),
   );
   const scopes = (node: WorkflowNode): Run[] => {
     // A tool step runs once per call, each in its own child run of this run.
     if (toolTargets.has(node.id))
-      return [...runs.values()].filter(
-        (r) => r.toolCall && r.parentRunId === run.id && r.cursor === node.id,
-      );
+      return [...runs.values()].filter((r) => {
+        if (!r.toolCall || r.cursor !== node.id || !r.parentRunId) return false;
+        const caller = ancestry.get(r.parentRunId);
+        return caller?.kind === 'agent'
+          ? caller.childRunIds.includes(r.id)
+          : r.parentRunId === run.id;
+      });
     if (node.parallelId) {
       const matches = (candidate: Run) =>
         candidate.parallelBranch?.nodeId === node.parallelId &&
@@ -160,7 +210,7 @@ export function runProgress(
     const parent = definition?.nodes.find((value) => value.id === node.batchId);
     const owners = parent ? scopes(parent) : [];
     const children = owners.flatMap((owner) =>
-      (latest(owner, node.batchId!)?.childRunIds ?? []).flatMap((id) => {
+      (scoped(owner, node.batchId!)?.childRunIds ?? []).flatMap((id) => {
         const child = runs.get(id);
         return child && child.batchNodeId === node.batchId ? [child] : [];
       }),
@@ -174,7 +224,7 @@ export function runProgress(
       const execution =
         node.kind === 'parallel' && owner.id === run.id
           ? parallelExecution(node.id)
-          : latest(owner, node.id);
+          : scoped(owner, node.id);
       return {
         run: owner,
         execution,

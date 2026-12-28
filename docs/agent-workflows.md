@@ -586,7 +586,7 @@ MCP `update_workflow` accepts `archived: true` or `false`. CLI provides `archive
 
 MCP `delete_workflow` and `interlock delete ID --yes` permanently remove the workflow and its published versions, every run of that workflow, and all descendants of those runs. Descendants include Batch items, Parallel branches, and waited or detached Workflow runs, even when they execute another workflow. Their assignments and events are removed too; other workflow records and published versions remain.
 
-If a run of the workflow has a parent run from another workflow, deletion is blocked. This includes invocation directly, inside a Batch, or in detached mode. Nothing is removed: ancestor runs, child runs, assignments, and events remain intact. External draft or published references, owned children, and active affected runs also block deletion, including active detached descendants of completed parents. Archive is available when references or run ancestry prevent deletion.
+If a run of the workflow has a parent run from another workflow, deletion is blocked. This includes invocation directly, inside a Batch, or in detached mode. Nothing is removed: ancestor runs, child runs, assignments, and events remain intact. External draft or published references, owned children, and active affected runs also block deletion, including active detached descendants of completed parents. Unverified Background Scripts and incomplete run history also block deletion. Resolve interrupted Scripts before trying again. Archive preserves history when deletion is blocked.
 
 Reference errors identify every blocking workflow by name and ID, list the referencing draft and published version numbers, and state when the latest version does not reference the target. Retained historical versions still block deletion after the draft and latest stop using the target. [Explicit version cleanup](version-cleanup.md) can remove obsolete caller versions after informed agreement. Published references cannot be edited; archive the target when you want to preserve definitions and history. Owned children follow the same reference rules.
 
@@ -631,3 +631,18 @@ Library/workflow pauses use `manage_pause` for bounded discovery, independent cr
 ## Inspect queued starts
 
 Workflow `maxActiveRuns` and `excludeStages` control admission. `start_run` also accepts `priority`, `after`, and `onActiveExternalTask`. A successful response can have `runStatus:"queued"`, no assignments, and `waiting.kind:"admission_queue"` with position, priority, and blockers. Resume that run with a briefing or change wait. Failed or cancelled dependencies keep it queued until you cancel it and choose a new attempt. `list_runs` accepts `status:"queued"`; `cancel_run` stops waiting starts. See [start admission and task policy](idempotent-run-starts.md).
+
+## Share files between steps
+
+In local JavaScript Scripts, read `process.env.INTERLOCK_RUN_DIR`. In Bash use `"$INTERLOCK_RUN_DIR"`. Check that the value exists before writing. It is reserved even in minimal environments, background jobs and polling checks. A saved binding or inherited value cannot override it. Keep secrets and file contents out of step output and history. Each child or Batch item has its own folder. Repeated steps in one run share the folder.
+
+For example, this JavaScript Script saves a note without changing the working directory.
+
+```js
+const { writeFile } = await import('node:fs/promises');
+const { join } = await import('node:path');
+const folder = process.env.INTERLOCK_RUN_DIR;
+if (!folder) throw new Error('No run folder available');
+await writeFile(join(folder, 'note.txt'), 'Review complete');
+return { saved: true };
+```

@@ -48,6 +48,7 @@ function storagePathChecks(engine: Engine): DiagnosticCheck[] {
     configFile: paths.configFile,
     token: paths.token,
     spool: paths.spool,
+    runs: paths.runs,
     workspaces: {
       path: workspaceRoot,
       source:

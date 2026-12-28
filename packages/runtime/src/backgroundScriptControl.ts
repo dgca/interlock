@@ -1,3 +1,4 @@
+import { guardFolder } from './runFolders.js';
 import {
   InterlockError,
   type NodeExecution,
@@ -69,8 +70,12 @@ export class BackgroundScriptControl {
           resolved.secrets,
         );
         if (snapshot) {
-          execution.background = snapshot;
-          this.save(run);
+          this.store.transaction(() => {
+            execution.background = snapshot;
+            if (terminal(run.status) && snapshot.state === 'completed')
+              this.resources.settleLocalScript(run.id, execution);
+            this.save(run);
+          });
         }
       } catch {
         execution.background.state = 'uncertain';
@@ -112,6 +117,7 @@ export class BackgroundScriptControl {
             'Only uncertain background Scripts can be reconciled',
           );
         background.state = 'reconciled';
+        guardFolder(this.store, run.id, execution.id, false);
         this.resources.endExecution(run.id, execution, true);
         this.resources.releaseExecution(
           run.id,

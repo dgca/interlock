@@ -1,3 +1,4 @@
+import { mapFolder } from './sharedRunFolders.js';
 import type {
   ExecutorAnswer,
   ExecutorPermissionMode,
@@ -238,6 +239,9 @@ export async function executeRunnerSession(
     renewTimer.unref?.();
 
     const adapterWork = buildAdapterWork(claimed, payloadWork, payload);
+    // A legacy lease can fill in missing prompt fields, never a missing claim proof.
+    if (claimed.runFolder) mapFolder(config, adapterWork, payload);
+    else delete adapterWork.runFolder;
     const adapterProfile: ExecutorProfile = {
       id: config.profileId,
       harness: harnessId,

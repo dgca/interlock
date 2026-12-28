@@ -1,3 +1,4 @@
+import { bundle } from './run-helpers.mjs';
 import { build } from 'esbuild';
 import { cp, mkdir, readFile, rm, chmod, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -5,6 +6,7 @@ import { dirname, join } from 'node:path';
 
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist', { recursive: true });
+bundle();
 await build({
   entryPoints: ['packages/cli/src/bin.ts'],
   outfile: 'dist/cli.js',

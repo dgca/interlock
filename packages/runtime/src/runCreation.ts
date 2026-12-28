@@ -1,3 +1,4 @@
+import { registerFolder } from './runFolders.js';
 import { randomUUID } from 'node:crypto';
 import {
   assertContract,
@@ -242,6 +243,7 @@ export class RunCreation {
       run.schedule = schedule ?? continuedFrom?.schedule;
     Object.assign(run, callerExecutorCapture(this.store, run, w, definition));
     new RunAdmission(this.store).queue(run, definition, startOptions);
+    if (!this.options.substituteOperation) registerFolder(this.store, run.id);
     this.save(run);
     this.usage.prices.start(run, continuedFrom?.id);
     this.event(

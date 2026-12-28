@@ -1,3 +1,4 @@
+import { inspectFolder } from './runFolders.js';
 import {
   InterlockError,
   previewRunCancellationSchema,
@@ -7,6 +8,7 @@ import {
   type Run,
   type RunAncestry,
   type WorkRequest,
+  type WorkflowVersion,
 } from '@interlock/core';
 import type { ProjectionState, Store } from '@interlock/storage';
 import { assignmentInstructions } from './agentInstructions.js';
@@ -29,6 +31,37 @@ import type { WorkResources } from './workResources.js';
 
 const terminal = (s: string) =>
   ['completed', 'failed', 'cancelled'].includes(s);
+
+/** Read only the bound definitions needed to label undispatched Parallel paths. */
+function undispatchedParallelPaths(
+  store: Store,
+  runs: Run[],
+  root: Run,
+  rootDefinition: WorkflowVersion | undefined,
+) {
+  const definitions = new Map<string, WorkflowVersion | undefined>([
+    [`${root.workflowId}:${root.version}`, rootDefinition],
+  ]);
+  const paths: Record<string, { id: string; key: string }[]> = {};
+  for (const run of runs) {
+    for (const execution of run.executions) {
+      if (execution.kind !== 'parallel') continue;
+      const version = execution.version ?? run.version;
+      const key = `${run.workflowId}:${version}`;
+      if (!definitions.has(key))
+        definitions.set(key, store.getVersion(run.workflowId, version));
+      const group = definitions
+        .get(key)
+        ?.definition.nodes.find((node) => node.id === execution.nodeId);
+      if (
+        group?.kind === 'parallel' &&
+        group.branches.length > execution.nextItem
+      )
+        paths[execution.id] = group.branches.slice(execution.nextItem);
+    }
+  }
+  return paths;
+}
 
 /** Read-only run, work and history projections the Engine exposes. */
 export class RunInspection {
@@ -55,12 +88,17 @@ export class RunInspection {
       if (work.executor) work.managedExecution = this.executors.describe(work);
     return state;
   }
-  projectRun(id: string, override?: Run) {
+  projectRun(
+    id: string,
+    override?: Run,
+    onCurrent?: (runId: string, executionId?: string) => void,
+  ) {
     const children = override?.executions.at(-1)?.childRunIds ?? [];
     return createRunProjector(
       this.store,
       this.overlayProjection(this.store.currentProjection([id, ...children])),
       override,
+      onCurrent,
     )(id);
   }
   projectRuns<T extends { id: string }>(runs: T[]) {
@@ -72,7 +110,7 @@ export class RunInspection {
     );
     return runs.map((run) => ({ ...run, ...project(run.id) }));
   }
-  inspect(id: string, includePendingRequests = false) {
+  inspect(id: string, full = false) {
     const run = this.run(id);
     const handledFailure = this.handledWorkflowFailure(run);
     if (run.batchNodeId && run.parentRunId && !run.parentExecutionId) {
@@ -89,16 +127,20 @@ export class RunInspection {
       .runTrees(ids)
       .filter((child) => child.id !== id);
     for (const child of descendants) ids.add(child.id);
+    const folders = new Map<string, ReturnType<typeof inspectFolder>>();
+    const folder = (owner: string) => {
+      if (!folders.has(owner))
+        folders.set(owner, inspectFolder(this.store, owner));
+      return folders.get(owner);
+    };
     const descendantWork = this.store
       .forRuns<WorkRequest>('work', ids)
       .map((work) => {
-        const { token, ...visible } = this.describeWork(work);
+        const { token, ...visible } = this.describeWork(work, folder);
         // Full inspectors need exact request links, never the action payload or answers.
         const managed = visible.managedExecution;
         const pending =
-          includePendingRequests &&
-          managed?.executionId &&
-          managed.pendingRequests
+          full && managed?.executionId && managed.pendingRequests
             ? this.store
                 .get<ManagedExecution>(attemptsCollection, managed.executionId)
                 ?.requests.filter((request) => request.state === 'pending')
@@ -115,8 +157,24 @@ export class RunInspection {
     const definition = this.store.getVersion(run.workflowId, run.version);
     const chain = this.chains.read(run);
     const workspace = this.workspace(run);
+    let currentVisit: { runId: string; executionId?: string } | undefined;
+    const projected = this.projectRun(id, undefined, (runId, executionId) => {
+      currentVisit = { runId, executionId };
+    });
     return {
-      run: { ...run, ...this.projectRun(id) },
+      runFolder: folder(id),
+      currentVisit,
+      ...(full
+        ? {
+            undispatchedParallelPaths: undispatchedParallelPaths(
+              this.store,
+              [run, ...descendants],
+              run,
+              definition,
+            ),
+          }
+        : {}),
+      run: { ...run, ...projected },
       ...(workspace ? { workspace } : {}),
       externalInputHeldByRunId: this.store.externalInputHoldOwner(run.id),
       ...(handledFailure ? { handledFailure } : {}),
@@ -179,13 +237,16 @@ export class RunInspection {
     );
     return caller ? { runId: parent.id, executionId: caller.id } : undefined;
   }
-  describeWork(work: WorkRequest): WorkRequest {
+  describeWork(
+    work: WorkRequest,
+    folder = (owner: string) => inspectFolder(this.store, owner),
+  ): WorkRequest {
     const {
       expiredClaims: _receipts,
       holdReceipt: _holdReceipt,
       ...visible
     } = work;
-    work = visible;
+    work = { ...visible, runFolder: folder(work.runId) };
     const reservations = work.resources?.length
       ? this.resources.forWork(work.id)
       : [];
@@ -262,7 +323,7 @@ export class RunInspection {
     }));
   }
   cancellationSelection(id: string, includeDetached: boolean) {
-    return discoverRunTree(this.store.historyRuns(), id, includeDetached);
+    return discoverRunTree(this.store.historyRuns(id), id, includeDetached);
   }
   cancellationReference(run: ReturnType<Store['historyRuns']>[number]) {
     return {
@@ -301,44 +362,38 @@ export class RunInspection {
       };
     });
   }
-  historyDeletionBlockers(ids: Set<string>) {
+  historyDeletionBlockers(ids: Set<string>, runs = this.store.runTrees(ids)) {
     const { store } = this;
     const blockers: string[] = [];
     if (
       this.localJobs.size > 0 &&
-      store
-        .runTrees(ids)
-        .some((run) =>
-          run.executions.some((execution) => this.localJobs.has(execution.id)),
-        )
+      runs.some((run) =>
+        run.executions.some((execution) => this.localJobs.has(execution.id)),
+      )
     )
       blockers.push(
         'Native operations are still closing. Retry after they stop.',
       );
     if (
-      store
-        .runTrees(ids)
-        .some((run) =>
-          run.executions.some(
-            (execution) =>
-              execution.background &&
-              ['launching', 'running', 'uncertain'].includes(
-                execution.background.state,
-              ),
-          ),
-        )
+      runs.some((run) =>
+        run.executions.some(
+          (execution) =>
+            execution.background &&
+            ['launching', 'running', 'uncertain'].includes(
+              execution.background.state,
+            ),
+        ),
+      )
     )
       blockers.push(
         'Background Scripts must have a verified outcome or explicit stopped reconciliation before deleting history.',
       );
     if (
-      store
-        .runTrees(ids)
-        .some((run) =>
-          run.executions.some((execution) =>
-            execution.childRunIds?.some((id) => !ids.has(id)),
-          ),
-        )
+      runs.some((run) =>
+        run.executions.some((execution) =>
+          execution.childRunIds?.some((id) => !ids.has(id)),
+        ),
+      )
     )
       blockers.push(
         'Incomplete descendant history must be recovered before cleanup.',

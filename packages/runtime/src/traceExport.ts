@@ -204,7 +204,8 @@ export function startTraceExport(
         (e) =>
           e.type === 'run.completed' ||
           e.type === 'run.cancelled' ||
-          e.type === 'node.failed',
+          e.type === 'node.failed' ||
+          e.type === 'run.failed',
       );
     return (
       event?.at ??
