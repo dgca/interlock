@@ -1,7 +1,10 @@
+import { renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { nodeSchema } from '@interlock/core';
 import { chromium } from 'playwright';
 import { expect, it, vi } from 'vitest';
 import { preview } from './inspectorPreview';
 import { parallelDefinition } from '../fixtures/parallel';
+import { workflowCall } from '../fixtures/detached';
 
 it('follows the exact visit, preserves deliberate selections and restores narrow keyboard focus', async () => {
   const app = await preview();
@@ -126,6 +129,87 @@ it('follows the exact visit, preserves deliberate selections and restores narrow
       .getByRole('region', { name: 'Skipped' })
       .getByText('cancelled', { exact: true })
       .waitFor();
+  } finally {
+    await browser.close();
+    await app.close();
+  }
+});
+
+it('shows the owning visit’s path names and reports a failed path without a step', async () => {
+  const app = await preview();
+  const browser = await chromium.launch();
+  try {
+    const { engine } = app;
+    const child = engine.create(
+      'Attached reviews',
+      '',
+      parallelDefinition({
+        keys: ['Child first', 'Child second'],
+        concurrency: 1,
+      }),
+    );
+    engine.publish(child.id);
+    const outer = parallelDefinition({
+      keys: ['Parent first', 'Parent second'],
+      concurrency: 1,
+    });
+    outer.nodes[2] = nodeSchema.parse({
+      ...workflowCall(child.id).nodes[1],
+      id: 'r0',
+      parallelId: 'parallel',
+      parallelBranchId: 'r0',
+    });
+    const parent = engine.create('Parent reviews', '', outer);
+    engine.publish(parent.id);
+    const { run } = engine.start(parent.id, null);
+    const childRun = engine
+      .inspect(run.id)
+      .descendants.find((descendant) => descendant.workflowId === child.id)!;
+    const page = await browser.newPage({
+      viewport: { width: 1360, height: 900 },
+    });
+    page.setDefaultTimeout(4000);
+    await page.goto(app.url + '/runs/' + run.id);
+    const visit = page
+      .locator('[data-owner="' + childRun.id + '"]')
+      .filter({ hasText: 'Reviews' });
+    await visit.click();
+    const path = page.getByRole('region', {
+      name: 'Child second',
+      exact: true,
+    });
+    await path.getByText('queued', { exact: true }).waitFor();
+    const details = page.getByRole('region', { name: 'Parallel paths' });
+    await details.getByText('Child second', { exact: true }).waitFor();
+    expect(await details.getByText('Parent second').count()).toBe(0);
+
+    const assignment = engine.claim(engine.available(run.id)[0].id, {
+      workerId: 'fixture',
+      tools: [],
+      skills: [],
+      freshContext: true,
+    });
+    const root = engine.store.paths.runs.path;
+    renameSync(root, root + '-held');
+    try {
+      writeFileSync(root, 'Conflicting file in temporary run root');
+      engine.submit(assignment.id, assignment.token!, null);
+    } finally {
+      unlinkSync(root);
+      renameSync(root + '-held', root);
+    }
+    const branch = engine
+      .inspect(childRun.id)
+      .children.find(
+        (descendant) => descendant.parallelBranch?.key === 'Child second',
+      );
+    expect(branch).toMatchObject({ status: 'failed', executions: [] });
+    const exact = new URL('/runs/' + run.id, app.url);
+    exact.searchParams.set('execution', childRun.executions.at(-1)!.id);
+    await page.goto(exact.href);
+    await path.getByText('failed', { exact: true }).waitFor();
+    await details.getByText('failed', { exact: true }).waitFor();
+    expect(await details.getByText('queued', { exact: true }).count()).toBe(0);
   } finally {
     await browser.close();
     await app.close();

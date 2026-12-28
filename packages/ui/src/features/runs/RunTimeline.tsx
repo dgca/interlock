@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { NodeExecution, Run, WorkflowDefinition } from '@interlock/core';
+import type { NodeExecution, Run } from '@interlock/core';
 import {
   ChevronDown,
   ChevronRight,
@@ -77,17 +77,14 @@ function TimelineStep({
 }
 
 type PathRow = { id: string; key: string; run?: Run; status?: string };
+type UndispatchedPaths = Record<string, { id: string; key: string }[]>;
 
 export function rowsFor(
   parallelVisit: NodeExecution | undefined,
   runIndex: Map<string, Run>,
   run: Run,
-  definition: WorkflowDefinition | null,
+  undispatchedPaths: UndispatchedPaths | undefined,
 ): PathRow[] {
-  const group = definition?.nodes.find(
-    (candidate) =>
-      candidate.kind === 'parallel' && candidate.id === parallelVisit?.nodeId,
-  );
   if (parallelVisit && parallelVisit.kind !== 'parallel') {
     return parallelVisit.childRunIds.flatMap((id, index) => {
       const child = runIndex.get(id);
@@ -124,24 +121,21 @@ export function rowsFor(
               ]
             : [];
         }),
-        ...(group?.kind === 'parallel' &&
-        (parallelVisit.version ?? run.version) === run.version
-          ? group.branches.slice(parallelVisit.nextItem).flatMap((branch) => {
-              if (parallelVisit.status !== 'completed')
-                return [
-                  {
-                    ...branch,
-                    status: undispatchedPathStatus(parallelVisit.status),
-                  },
-                ];
-              return outcomes &&
-                typeof outcomes === 'object' &&
-                !Array.isArray(outcomes) &&
-                outcomes[branch.key] === 'cancelled'
-                ? [{ ...branch, status: 'cancelled' }]
-                : [];
-            })
-          : []),
+        ...(undispatchedPaths?.[parallelVisit.id] ?? []).flatMap((branch) => {
+          if (parallelVisit.status !== 'completed')
+            return [
+              {
+                ...branch,
+                status: undispatchedPathStatus(parallelVisit.status),
+              },
+            ];
+          return outcomes &&
+            typeof outcomes === 'object' &&
+            !Array.isArray(outcomes) &&
+            outcomes[branch.key] === 'cancelled'
+            ? [{ ...branch, status: 'cancelled' }]
+            : [];
+        }),
       ]
     : [];
 
@@ -160,7 +154,7 @@ export function RunTimeline({
   runIndex,
   selectExecution,
   states,
-  definition,
+  undispatchedPaths,
 }: {
   run: Run;
   selected?: string;
@@ -168,7 +162,7 @@ export function RunTimeline({
   runIndex: Map<string, Run>;
   selectExecution: (e: NodeExecution, owner?: Run) => void;
   states: Record<string, string>;
-  definition: WorkflowDefinition | null;
+  undispatchedPaths: UndispatchedPaths | undefined;
 }) {
   const [expandedVisits, setExpanded] = useState<Record<string, boolean>>({});
   const ancestors = new Set<string>();
@@ -189,7 +183,7 @@ export function RunTimeline({
     if (seen.has(owner.id)) return null;
     const visited = new Set(seen).add(owner.id);
     return owner.executions.map((step, i) => {
-      const rows = rowsFor(step, runIndex, owner, definition);
+      const rows = rowsFor(step, runIndex, owner, undispatchedPaths);
       const expanded =
         rows.length > 0 &&
         (ancestors.has(step.id) ||

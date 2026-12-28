@@ -8,6 +8,7 @@ import {
   type Run,
   type RunAncestry,
   type WorkRequest,
+  type WorkflowVersion,
 } from '@interlock/core';
 import type { ProjectionState, Store } from '@interlock/storage';
 import { assignmentInstructions } from './agentInstructions.js';
@@ -30,6 +31,37 @@ import type { WorkResources } from './workResources.js';
 
 const terminal = (s: string) =>
   ['completed', 'failed', 'cancelled'].includes(s);
+
+/** Read only the bound definitions needed to label undispatched Parallel paths. */
+function undispatchedParallelPaths(
+  store: Store,
+  runs: Run[],
+  root: Run,
+  rootDefinition: WorkflowVersion | undefined,
+) {
+  const definitions = new Map<string, WorkflowVersion | undefined>([
+    [`${root.workflowId}:${root.version}`, rootDefinition],
+  ]);
+  const paths: Record<string, { id: string; key: string }[]> = {};
+  for (const run of runs) {
+    for (const execution of run.executions) {
+      if (execution.kind !== 'parallel') continue;
+      const version = execution.version ?? run.version;
+      const key = `${run.workflowId}:${version}`;
+      if (!definitions.has(key))
+        definitions.set(key, store.getVersion(run.workflowId, version));
+      const group = definitions
+        .get(key)
+        ?.definition.nodes.find((node) => node.id === execution.nodeId);
+      if (
+        group?.kind === 'parallel' &&
+        group.branches.length > execution.nextItem
+      )
+        paths[execution.id] = group.branches.slice(execution.nextItem);
+    }
+  }
+  return paths;
+}
 
 /** Read-only run, work and history projections the Engine exposes. */
 export class RunInspection {
@@ -78,7 +110,7 @@ export class RunInspection {
     );
     return runs.map((run) => ({ ...run, ...project(run.id) }));
   }
-  inspect(id: string, includePendingRequests = false) {
+  inspect(id: string, full = false) {
     const run = this.run(id);
     const handledFailure = this.handledWorkflowFailure(run);
     if (run.batchNodeId && run.parentRunId && !run.parentExecutionId) {
@@ -108,9 +140,7 @@ export class RunInspection {
         // Full inspectors need exact request links, never the action payload or answers.
         const managed = visible.managedExecution;
         const pending =
-          includePendingRequests &&
-          managed?.executionId &&
-          managed.pendingRequests
+          full && managed?.executionId && managed.pendingRequests
             ? this.store
                 .get<ManagedExecution>(attemptsCollection, managed.executionId)
                 ?.requests.filter((request) => request.state === 'pending')
@@ -134,6 +164,16 @@ export class RunInspection {
     return {
       runFolder: folder(id),
       currentVisit,
+      ...(full
+        ? {
+            undispatchedParallelPaths: undispatchedParallelPaths(
+              this.store,
+              [run, ...descendants],
+              run,
+              definition,
+            ),
+          }
+        : {}),
       run: { ...run, ...projected },
       ...(workspace ? { workspace } : {}),
       externalInputHeldByRunId: this.store.externalInputHoldOwner(run.id),

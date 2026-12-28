@@ -523,7 +523,7 @@ export function createMcpServer(
   );
   tool(
     'delete_workflow',
-    'Permanently remove the workflow, layout, versions, cleanup identities, run trees (including detached runs), assignments, events, tests, comparisons, simulations, triggers and logs. Event receipts and start tombstones survive. External references or parents, owned children, active runs/simulations, queued or active comparison pins, unreconciled reservations and unfinished trial cleanup block deletion. Prefer update_workflow archived:true to preserve history. Use manage_run_history for selected trees.',
+    'Permanently remove the workflow, layout, versions, cleanup identities, run trees (including detached runs), assignments, events, tests, comparisons, simulations, triggers and logs. Event receipts and start tombstones survive. External references or parents, owned children, active runs/simulations, queued or active comparison pins, unsettled operations or history, reservations and unfinished trial cleanup block deletion. Prefer update_workflow archived:true to preserve history. Use manage_run_history for selected trees.',
     { id: z.string() },
     (input) => client.workflows.delete(input),
   );
@@ -558,7 +558,7 @@ export function createMcpServer(
   );
   tool(
     'get_run',
-    'Inspect run, descendants, steps, events and token-free work. runFolder gives engine-host location and state, never access. Full work, claim and renewal use the assignment owner. Above 64 KiB use full:true or get_run_result. Restore removed versions before retry. Follow chain.nextRunId. Detached runs are independent.',
+    'Inspect run, descendants, steps, events and token-free work. runFolder gives engine-host location and state, never access. Full work, claim and renewal use the assignment owner. full:true includes undispatched Parallel paths by execution. Above 64 KiB use full:true or get_run_result. Restore removed versions before retry. Follow chain.nextRunId. Detached runs are independent.',
     { id: z.string(), full: z.boolean().optional() },
     (input) => client.runs.get(input),
   );

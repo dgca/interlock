@@ -136,7 +136,6 @@ export class WorkResources {
     execution.resourceActive = false;
   }
   settleLocalScript(runId: string, execution: NodeExecution) {
-    guardFolder(this.store, runId, execution.id, false);
     const attempt = execution.resourceAttempt ?? execution.attempt ?? 1;
     const record = this.store.get<UncertainOperation>(
       uncertainOperationCollection,
@@ -144,6 +143,7 @@ export class WorkResources {
     );
     if (record?.runId === runId)
       this.releaseExecution(runId, execution.id, attempt, 'Local Script');
+    else guardFolder(this.store, runId, execution.id, false);
   }
   releaseExecution(
     runId: string,

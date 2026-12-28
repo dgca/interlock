@@ -505,7 +505,12 @@ export function RunInspector({
           return child ? [child] : [];
         })
       : [];
-  const pathRows = rowsFor(parallelVisit, runIndex, run, definition);
+  const pathRows = rowsFor(
+    parallelVisit,
+    runIndex,
+    pathOwner ? run : (owner ?? run),
+    data.undispatchedParallelPaths,
+  );
   const parallelParent = run.parallelBranch ? run.parentRunId : undefined;
   const managedSelection = selectedWork.some(
     (work) => work.executor && work.managedExecution?.executionId,
@@ -972,6 +977,9 @@ export function RunInspector({
                       <div className={styles.linkedRuns}>
                         {pathRows.map(({ id, key, run: child, status }) => {
                           const step = child?.executions.at(-1);
+                          const pathStatus = child
+                            ? (progress.runStates[child.id] ?? child.status)
+                            : (status ?? 'queued');
                           return step && child ? (
                             <button
                               key={id}
@@ -980,17 +988,13 @@ export function RunInspector({
                               onClick={() => selectExecution(step, child, true)}
                             >
                               <span className={styles.branchName}>{key}</span>
-                              <StatusBadge
-                                status={
-                                  progress.runStates[child.id] ?? child.status
-                                }
-                              />
+                              <StatusBadge status={pathStatus} />
                               <ChevronRight size={14} />
                             </button>
                           ) : (
                             <div key={id} className={styles.branchPending}>
                               <span className={styles.branchName}>{key}</span>
-                              <StatusBadge status={status ?? 'queued'} />
+                              <StatusBadge status={pathStatus} />
                             </div>
                           );
                         })}
@@ -1358,7 +1362,7 @@ export function RunInspector({
                 runIndex={runIndex}
                 selectExecution={selectExecution}
                 states={progress.runStates}
-                definition={definition}
+                undispatchedPaths={data.undispatchedParallelPaths}
               />
               {childWorkflows.length > 0 && (
                 <>

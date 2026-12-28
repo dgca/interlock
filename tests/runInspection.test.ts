@@ -81,7 +81,7 @@ it('keeps full inspection scoped to ordered related runs, work, holds, and selec
   });
   e.publish(workflowId);
 
-  const before = e.inspect(root.id);
+  const before = e.inspect(root.id, true);
   const legacy = e.inspect(item.id);
   const hold = before.work[0].holdHistory!.items[0];
   const runs = e.store.runs();
@@ -187,7 +187,7 @@ it('keeps full inspection scoped to ordered related runs, work, holds, and selec
     });
     expect(history).toHaveBeenCalledWith(root.id);
     history.mockRestore();
-    expect(e.inspect(root.id)).toEqual(before);
+    expect(e.inspect(root.id, true)).toEqual(before);
     expect(e.inspect(item.id)).toEqual(legacy);
   } finally {
     spy.mockRestore();

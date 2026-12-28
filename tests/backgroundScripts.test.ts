@@ -256,9 +256,12 @@ it('treats a persisted launch without a supervisor as uncertain and blocks retry
     .mockImplementationOnce(() => {});
   const id = start(
     engine,
-    `require('node:fs').appendFileSync('effects','x'); return 1;`,
+    `if (input === null) require('node:fs').appendFileSync('effects','x'); return 1;`,
   );
   launch.mockRestore();
+  const workflowId = engine.run(id).workflowId;
+  const sibling = engine.start(workflowId, 'sibling').run;
+  await state(engine, sibling.id);
   const e = step(engine, id);
   expect(e.background?.state).toBe('launching');
   const job = engine.store.get<BackgroundJob>('backgroundJobs', e.id)!;
@@ -270,6 +273,12 @@ it('treats a persisted launch without a supervisor as uncertain and blocks retry
   await state(next, id, 'failed');
   expect(step(next, id).background?.state).toBe('uncertain');
   expect(() => next.retry(id)).toThrow('Reconcile');
+  const siblingFolder = next.store.get('runFolders', sibling.id);
+  expect(() => next.deleteWorkflow(workflowId)).toThrow(
+    'Check affected runs for interrupted Background Scripts',
+  );
+  expect(next.run(sibling.id).status).toBe('completed');
+  expect(next.store.get('runFolders', sibling.id)).toEqual(siblingFolder);
   expect(existsSync(join(root, 'effects'))).toBe(false);
   next.manageScript({
     action: 'reconcile',
@@ -282,6 +291,11 @@ it('treats a persisted launch without a supervisor as uncertain and blocks retry
   next.retry(id);
   await state(next, id);
   expect(readFileSync(join(root, 'effects'), 'utf8')).toBe('x');
+  expect(next.deleteWorkflow(workflowId)).toEqual({ id: workflowId });
+  expect(next.store.get('runs', sibling.id)).toBeUndefined();
+  expect(next.store.get('runFolders', sibling.id)).toMatchObject({
+    settled: true,
+  });
 });
 it('preserves legacy Bash JSON results', async () => {
   const { open } = setup();

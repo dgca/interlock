@@ -42,7 +42,7 @@ Open a request to review what the agent wants to do. **Allow once** covers only 
 
 After a decision, check the receipt or open the next request for that run. Reopening an answered request shows the recorded decision. Use **Open run** for the execution timeline. See [Run agents](agents.md).
 
-**Activity** opens at the current execution. Expand a Parallel visit to inspect a particular path. Selecting an earlier visit or scrolling back pauses following. Use **Jump to current** to resume. On smaller screens select a row to open its details, then use **Back to activity** to return. A finished run can show its result first.
+**Activity** opens at the current execution. Expand a Parallel visit to inspect its paths, including queued paths in attached workflows. A path can fail before its first step starts. Selecting an earlier visit or scrolling back pauses following. Use **Jump to current** to resume. On smaller screens select a row to open its details, then use **Back to activity** to return. A finished run can show its result first.
 
 **Graph** keeps your viewport when you change tabs. Selecting a pending node leaves your last recorded Activity selection intact. If a published version was removed, use **View activity** to read stored executions.
 
