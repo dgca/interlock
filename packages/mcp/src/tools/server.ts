@@ -638,7 +638,7 @@ export function createMcpServer(
   );
   tool(
     'list_work',
-    'Find available Agent work globally or under runId, including detached descendants after completion. Summaries omit payloads. full and claim_work return the captured assignment, unchanged by version moves. availableUntil is the unclaimed deadline. executor and managedExecution show automatic dispatch. Empty can mean blocked. Check get_run_briefing and wait. Timers advance independently. Full results may include the owning runFolder on the engine host.',
+    'Find available Agent assignments, including detached descendants under runId. Summary omits payloads. Full includes the captured assignment and its engine host runFolder. Version changes leave captures intact. availableUntil is the claim deadline. executor and managedExecution show dispatch. If empty, inspect get_run_briefing and wait.',
     {
       runId: z.string().optional(),
       fields: z
@@ -674,7 +674,7 @@ export function createMcpServer(
   );
   tool(
     'claim_work',
-    'Claim an available assignment, declaring your actual capabilities; custom launcher sessions also pass claimTicket. A continuityGroup requires session:{executorId,sessionId} matching its binding or an explicit handoff. Admission gates spend no attempts; held work needs a resume and an inspection of side effects. Resources are reserved atomically; stop all use of them before submitting or failing. Revocation leaves ownership uncertain. leaseSeconds (10 to 3600) overrides the node value and the default of 300; renew before leaseUntil. Expired tokens cannot renew or submit; inspect side effects before claiming again. Each expiry spends maxLeaseExpiries or maxAttempts. Managed trials need the interlock-local-trials capability. Claiming stops the availableUntil deadline and starts maxExecutionMs; renewals do not extend it, and pauses and holds are excluded from it. runFolder describes the owning run on the engine host and grants no access.',
+    'Claim work with your actual capabilities. Launchers pass claimTicket. Continuity requires a matching session or handoff. Resume held work and inspect effects first. Admission gates spend no attempts. Stop resource use before submitting or failing. Revocation leaves ownership uncertain. leaseSeconds (10–3600) overrides the node value or default 300. Renew before leaseUntil. Expiry spends maxLeaseExpiries or maxAttempts. Managed trials require interlock-local-trials. Claim starts maxExecutionMs, excluding pauses and holds. runFolder is on the engine host and grants no access.',
     {
       workId: z.string(),
       workerId: z.string(),
@@ -691,7 +691,7 @@ export function createMcpServer(
   );
   tool(
     'manage_work_resources',
-    'Inspect, read-only, the resource reservations of an Agent assignment by workId or a deterministic step by runId and executionId, without tokens or hashes. Includes resource-free uncertainClaims and uncertainOperations left after revocation. release takes expectedAttempt, actor and confirmStopped:true, and is only for after the exact old worker, subprocess or remote operation has stopped. Active owners reject, and a replacement owner is never touched. Cancellation, expiry, a hold, or a Fetch timeout or disconnect never proves a stop. There is no fencing or termination. Returns applied and released counts.',
+    'Inspect reservations and uncertain attempts by workId or runId and executionId. Release needs expectedAttempt, actor and confirmStopped:true after verifying that the exact worker, subprocesses and remote work stopped. Active owners reject and replacement owners are untouched. Cancellation, expiry, holds and transport failures cannot prove a stop. No termination or fencing.',
     { request: workResourceRequestSchema },
     ({ request }) => client.work.resources(request),
   );
@@ -727,7 +727,7 @@ export function createMcpServer(
   );
   tool(
     'renew_claim',
-    'Renew an active claim before its lease expires. Deadline becomes now plus leaseSeconds (10–3600, default original claimLeaseSeconds or 300). Renewal resets claimed-idle time and retains resource ownership; it does not extend optional maxExecutionMs. Active execution deadline expiry rejects renewal. Held and expired claims cannot be renewed. Expired tokens require inspecting diagnostics and claiming anew. Report usage does not renew claims; renew independently. runFolder describes the owning run on the engine host and grants no access.',
+    'Renew before leaseUntil. leaseSeconds (10–3600) defaults to the original lease or 300. Renewal resets idle time and keeps reservations. maxExecutionMs still applies. Held or expired claims reject. Inspect effects before reclaiming. Renew separately from usage reporting. runFolder describes the engine host.',
     {
       workId: z.string(),
       token: z.string(),

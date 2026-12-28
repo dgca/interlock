@@ -35,22 +35,17 @@ export const mcpMutationDetailSchema = mutationDetailSchema
 
 export { withNextCall } from '@interlock/core';
 
+// The engine returns a path and owner only for available folders. Library and
+// generation metadata can also pass through for paired-runner protocols.
 const runFolderField = z
-  .union([
-    z.object({ state: z.enum(['unavailable', 'removed']) }),
-    z.object({
-      state: z.literal('available'),
-      scope: z.literal('engine-host'),
-      path: z.string(),
-      library: z.string(),
-      generation: z.string(),
-      runId: z.string(),
-    }),
-  ])
-  .optional()
-  .describe(
-    'Folder of the owning run on the engine host. Discovery grants no access.',
-  );
+  .object({
+    state: z.enum(['available', 'unavailable', 'removed']),
+    scope: z.literal('engine-host').optional(),
+    path: z.string().optional(),
+    runId: z.string().optional(),
+  })
+  .passthrough()
+  .optional();
 
 // SDK v1 requires an object root, so discovery describes both modes' fields.
 // Required compact fields are validated by the runtime's complete summary schema.
