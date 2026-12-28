@@ -6,7 +6,8 @@ jobs:
   native:
     strategy:
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
+        # Xcode builds both Mac slices here. The installed matrix runs each natively.
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
