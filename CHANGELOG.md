@@ -1,5 +1,12 @@
 # @type_of/interlock
 
+## 0.3.10
+
+### Patch Changes
+
+- 243242e: Contributors on Apple Silicon can build and switch to a signed local Mac app, verify the active library, and return to a saved release. Local builds show the Git revision and skip automatic release updates.
+- 24ddb15: Keep files in a separate folder for each run, with optional cleanup after the run finishes. Follow the current step in Activity, switch to Graph, and find files, usage and captured context in Run details.
+
 ## 0.3.9
 
 ### Patch Changes
