@@ -125,4 +125,6 @@ The bundle includes the `/core` entry of `@anthropic-ai/claude-agent-sdk`, which
 
 Decision: keep bundling `/core` and ship the SDK's license text unchanged in `dist/licenses/claude-agent-sdk.md`, which the build writes from the installed SDK version. Declaring the SDK as a dependency instead would make every install download its native Claude Code binary (about 300 MB) that Interlock never runs. Loading the user's own SDK install would add an installation step. Revisit this if Anthropic publishes different redistribution terms for the SDK, and check the generated notice when upgrading the SDK.
 
-The run folder packaging workflow builds static Linux x64 and arm64 helpers and a universal signed Mac helper. CI installs one assembled tarball on all four targets. Release and prepack reuse the verified staging manifest. A local host-only build cannot replace that check. The Mac app also signs the separate native folder opener.
+## Validate native release artifacts
+
+When the root package version is absent from npm, the release workflow builds static Linux x64 and arm64 helpers and a universal signed Mac helper. It installs one assembled tarball on Linux x64, Linux arm64, Apple Silicon, and Intel Mac before allowing publication. Release and prepack reuse the verified staging manifest. When the version is already published, Changesets can create or update the release PR without running that matrix. The Mac app also signs the separate native folder opener.

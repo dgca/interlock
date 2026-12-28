@@ -23,11 +23,15 @@ let server;
 let client;
 let logs = '';
 async function stop() {
-  if (server && server.exitCode === null) {
-    const exited = once(server, 'exit');
+  if (!server?.pid || server.exitCode !== null || server.signalCode !== null)
+    return;
+  const exited = once(server, 'exit');
+  try {
     process.kill(-server.pid, 'SIGTERM');
-    await exited;
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
   }
+  await exited;
 }
 try {
   const archive = process.env.INTERLOCK_TEST_ARCHIVE;
@@ -203,7 +207,8 @@ try {
       logs += chunk;
     });
     for (let attempt = 0; attempt < 100; attempt++) {
-      if (server.exitCode !== null) throw new Error(`Server exited: ${logs}`);
+      if (server.exitCode !== null || server.signalCode !== null)
+        throw new Error(`Server exited: ${logs}`);
       if (
         await fetch(`${url}/health`)
           .then((r) => r.ok)
@@ -321,10 +326,14 @@ try {
   assert.deepEqual(starters, []);
   await assertInvalidReportBounds();
   await client.close();
+  // Synchronous CLI assertions can block the client long enough for the
+  // server to close an idle connection before the client observes it.
+  const httpTransport = () =>
+    new StreamableHTTPClientTransport(new URL(connection.mcpUrl), {
+      requestInit: { headers: { connection: 'close' } },
+    });
   client = new Client({ name: 'package-http-smoke', version: '1.0.0' });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(connection.mcpUrl)),
-  );
+  await client.connect(httpTransport());
   assert.equal(client.getServerVersion().version, version);
   await assertInvalidReportBounds();
   const call = async (name, args = {}) => {
@@ -1043,9 +1052,7 @@ try {
   assert.equal(fullReplay.run.output, 42);
   await client.close();
   client = new Client({ name: 'package-http-reconnect', version: '1.0.0' });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(connection.mcpUrl)),
-  );
+  await client.connect(httpTransport());
   assert.equal(client.getServerVersion().version, version);
   assert(
     (await call('list_workflows')).some((item) => item.id === agentWorkflow.id),
@@ -1095,9 +1102,7 @@ try {
   fixture.close();
   await start();
   client = new Client({ name: 'package-cleanup', version: '1.0.0' });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(connection.mcpUrl)),
-  );
+  await client.connect(httpTransport());
   await call('manage_run_history', {
     request: {
       action: 'configure_folders',
