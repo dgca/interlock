@@ -104,7 +104,7 @@ export function boardRuns(
             SELECT json_extract(e.value, '$.at')
             FROM documents e INDEXED BY documents_run
             WHERE e.collection = 'events' AND json_extract(e.value, '$.runId') = latest.runId
-              AND json_extract(e.value, '$.type') IN ('run.completed','run.cancelled','node.failed')
+              AND json_extract(e.value, '$.type') IN ('run.completed','run.cancelled','node.failed','run.failed')
             ORDER BY e.rowid DESC LIMIT 1
           ) END, updatedAt
         ) AS changedAt

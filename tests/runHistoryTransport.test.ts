@@ -81,6 +81,12 @@ it.each(['http', 'stdio'])(
         'acknowledgeHistoryLoss',
       ])
         expect(discovered).toContain(field);
+      for (const name of ['list_work', 'claim_work', 'renew_claim']) {
+        const entry = tools.find((candidate) => candidate.name === name);
+        expect(entry?.description).toContain('engine host');
+        expect(JSON.stringify(entry?.outputSchema)).toContain('"runFolder"');
+        expect(JSON.stringify(entry?.outputSchema)).toContain('"engine-host"');
+      }
       type Preview = ReturnType<typeof engine.history.preview>;
       type Removal = ReturnType<typeof engine.history.delete>;
       type Assignment = ReturnType<typeof engine.claim>;
@@ -229,6 +235,9 @@ it.each(['http', 'stdio'])(
         workerId: 'history',
       });
       expect(claimed.runFolder).toEqual(details.runFolder);
+      const legacy = engine.store.get<Assignment>('work', claimed.id)!;
+      Reflect.deleteProperty(legacy, 'claimLeaseSeconds');
+      engine.store.put('work', legacy);
       expect(
         (
           await call<Assignment>('renew_claim', {

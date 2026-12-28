@@ -12,6 +12,7 @@ import type { Continuation } from './continuation.js';
 import { type Cb, now, terminal } from './engineHelpers.js';
 import type { RunChains } from './runChains.js';
 import type { RunInspection } from './runInspection.js';
+import { hasFolderGuard } from './runFolders.js';
 import type { Usage } from './usage.js';
 import type { WorkHolds } from './workHolds.js';
 import type { WorkResources } from './workResources.js';
@@ -59,7 +60,8 @@ export class RunCancellation {
       this.resources.uncertainExecution(
         run.id,
         execution,
-        'Cancelled request may still be running remotely',
+        'Cancelled operation may still be active',
+        hasFolderGuard(this.store, run.id, execution.id),
       );
     const stop = () => {
       if (

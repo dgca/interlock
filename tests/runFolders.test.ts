@@ -68,6 +68,133 @@ const worker = {
   skills: [],
   freshContext: true,
 };
+it('recovers an empty private root and reports a conflicting root as a run failure', () => {
+  const root = setup();
+  const folders = join(root, 'runs');
+  const conflict = join(folders, 'keep');
+  mkdirSync(folders, { mode: 0o700 });
+  writeFileSync(conflict, 'existing');
+  const source = publish();
+  const trigger = engine.triggers.mutate({
+    action: 'create',
+    workflowId: publish(),
+    config: {
+      kind: 'event',
+      name: 'Notify on allocation failure',
+      events: ['failed'],
+      scope: { type: 'workflow', workflowId: source },
+    },
+  }).trigger!;
+  engine.triggers.mutate({
+    action: 'enable',
+    id: trigger.id,
+    expectedRevision: trigger.revision,
+  });
+  const failed = engine.start(source, null);
+  expect(failed.run.status).toBe('failed');
+  expect(failed.events).toContainEqual(
+    expect.objectContaining({ type: 'run.failed' }),
+  );
+  expect(engine.store.eventDeliveries(trigger.id).items).toContainEqual(
+    expect.objectContaining({ sourceRunId: failed.run.id }),
+  );
+  expect(readFileSync(conflict, 'utf8')).toBe('existing');
+  rmSync(conflict);
+  close();
+  setup(root);
+  engine.retry(failed.run.id);
+  expect(engine.inspect(failed.run.id).runFolder?.state).toBe('available');
+});
+
+it('reconciles a cancelled foreground Script across shutdown before removing its folder', () => {
+  const root = setup();
+  const definition = blankDefinition();
+  definition.nodes[1] = nodeSchema.parse({
+    id: 'agent',
+    kind: 'script',
+    label: 'Foreground fixture',
+    language: 'javascript',
+    command:
+      'await new Promise(resolve => setTimeout(resolve, 100)); return null;',
+  });
+  const { run } = engine.start(publish(definition), null);
+  const executionId = run.executions.at(-1)!.id;
+  engine.cancel(run.id);
+  close();
+  now += 2 * 86400000;
+  setup(root);
+  engine.folders.configure(policy);
+  const request = { runId: run.id, executionId };
+  expect(
+    engine.manageWorkResources({ ...request, action: 'inspect' }),
+  ).toMatchObject({
+    uncertainOperations: [expect.objectContaining({ attempt: 1 })],
+  });
+  expect(engine.inspect(run.id).runFolder?.state).toBe('available');
+  expect(
+    engine.history.preview({ rootRunIds: [run.id] }).items[0].canDelete,
+  ).toBe(false);
+  expect(
+    engine.manageWorkResources({
+      ...request,
+      action: 'release',
+      expectedAttempt: 1,
+      actor: 'test',
+      confirmStopped: true,
+    }),
+  ).toMatchObject({ uncertainOperationsReleased: 1 });
+  now += 60001;
+  engine.pump();
+  expect(engine.inspect(run.id).runFolder?.state).toBe('removed');
+});
+
+it('keeps folder settlement linear when deleting a rollover chain', () => {
+  setup();
+  const count = 12;
+  const definition = blankDefinition();
+  definition.nodes[2] = nodeSchema.parse({
+    ...definition.nodes[2],
+    continueAsNew: { maxRuns: count },
+  });
+  const { run } = engine.start(publish(definition), null);
+  let member = run.id;
+  for (let i = 0; i < count; i++) {
+    const work = engine.claim(engine.available(member)[0].id, worker);
+    engine.submit(work.id, work.token!, null);
+    member = engine.run(member).chain?.nextRunId ?? member;
+  }
+  const selected = engine.history.preview({ rootRunIds: [run.id] }).items[0];
+  const reads = vi.spyOn(engine.store, 'sourceRunTree');
+  expect(
+    engine.history.delete({
+      roots: [{ runId: run.id, confirmation: selected.confirmation! }],
+      acknowledgeHistoryLoss: true,
+    }).deletedRuns,
+  ).toBe(count);
+  expect(reads).not.toHaveBeenCalled();
+});
+
+it('retries after an unregistered run directory has been moved aside', () => {
+  const root = setup();
+  start();
+  const workflow = publish();
+  const run = engine.store.transaction(() => engine.start(workflow, null).run);
+  const path = join(root, 'runs', run.id);
+  mkdirSync(path, { mode: 0o700 });
+  close();
+  setup(root);
+  engine.pump();
+  expect(engine.run(run.id).status).toBe('failed');
+  engine.retry(run.id);
+  expect(engine.inspect(run.id).runFolder?.state).toBe('unavailable');
+  renameSync(path, path + '-unregistered');
+  engine.retry(run.id);
+  expect(engine.inspect(run.id).runFolder).toMatchObject({
+    state: 'available',
+    path,
+  });
+  expect(existsSync(path + '-unregistered')).toBe(true);
+});
 it('binds child and batch folders to the owning assignment without new grants', () => {
   const root = setup();
   const batch = publish(batchDefinition());

@@ -135,7 +135,13 @@ export class ComparisonMetrics {
             : r.status === 'cancelled'
               ? 'run.cancelled'
               : undefined;
-      return source.events.get(r.id)?.findLast((e) => e.type === type)?.at;
+      return source.events
+        .get(r.id)
+        ?.findLast(
+          (e) =>
+            e.type === type ||
+            (r.status === 'failed' && e.type === 'run.failed'),
+        )?.at;
     };
     const endTimes = tree.map((r) => Date.parse(terminalAt(r) ?? ''));
     const unclaimed: (number | undefined)[] = [],

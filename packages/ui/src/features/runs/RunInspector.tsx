@@ -30,6 +30,10 @@ type Choice = { nodeId: string; runId?: string; executionId?: string };
 import { paths } from '../../routes/paths';
 import { needsManagedAttention } from '../executors/managedStatus';
 import {
+  createManagedMessageDrafts,
+  ManagedMessageDrafts,
+} from '../executors/managedMessageDrafts';
+import {
   ArrowLeft,
   ShieldCheck,
   ArrowUpRight,
@@ -45,7 +49,13 @@ import { useRunSnapshot } from './useRunSnapshot';
 import { InspectorSkeleton, views } from './InspectorSkeleton';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { RunGraph } from './RunGraph';
-import { runProgress, statusLabels, isConnectedClaim } from './runProgress';
+import {
+  findRunVisit,
+  graphRepresents,
+  runProgress,
+  statusLabels,
+  isConnectedClaim,
+} from './runProgress';
 import { ExecutionProposals } from '../proposals/ExecutionProposals';
 import { detachedBoundary } from './runScope';
 import { AgentHandoff } from './AgentHandoff';
@@ -99,6 +109,7 @@ export function RunInspector({
   const detailRef = useRef<HTMLElement>(null);
   const focusReview = useRef(false);
   const resultDrafts = useRef(new Map<string, string>());
+  const [messageDrafts] = useState(createManagedMessageDrafts);
   const retryPending = useRef(false);
   const [retrying, setRetrying] = useState(false);
   const [retryRequested, setRetryRequested] = useState(false);
@@ -164,10 +175,27 @@ export function RunInspector({
     if (narrow && pageRef.current) pageRef.current.scrollTop = 0;
   }
   function back() {
+    const previous = origin.current;
+    origin.current = null;
     setDrill(false);
     requestAnimationFrame(() => {
-      origin.current?.focus({ preventScroll: true });
-      if (pageRef.current) pageRef.current.scrollTop = position.current;
+      if (previous && pageRef.current?.contains(previous)) {
+        previous.focus({ preventScroll: true });
+        pageRef.current.scrollTop = position.current;
+        return;
+      }
+      const row =
+        tab === 'activity' && execution
+          ? overview.current?.querySelector<HTMLElement>(
+              '[data-visit="' + CSS.escape(execution.id) + '"]',
+            )
+          : undefined;
+      (
+        row ??
+        pageRef.current?.querySelector<HTMLElement>(
+          '[role="tab"][aria-selected="true"]',
+        )
+      )?.focus();
     });
   }
   useEffect(() => {
@@ -210,15 +238,12 @@ export function RunInspector({
     setFollow(false);
     if (tab !== 'graph' || target.executionId) setLinked(undefined);
     if (tab === 'graph' && !target.executionId && !activity && targetId) {
-      const source = [run, ...data.descendants].find((r) =>
-        r.executions.some((e) => e.id === targetId),
-      );
-      const step = source?.executions.find((e) => e.id === targetId);
-      if (step)
+      const visit = findRunVisit(targetId, [run, ...data.descendants]);
+      if (visit)
         setActivity({
-          nodeId: step.nodeId,
-          executionId: step.id,
-          runId: source?.id,
+          nodeId: visit.execution.nodeId,
+          executionId: visit.execution.id,
+          runId: visit.owner.id,
         });
     }
     setDrill(narrow);
@@ -226,17 +251,8 @@ export function RunInspector({
       setActivity(target);
       setResult(false);
     }
-    if (
-      tab === 'graph' ||
-      (definition?.nodes.some((n) => n.id === target.nodeId) &&
-        (!target.runId ||
-          target.runId === id ||
-          data.descendants.some(
-            (r) =>
-              r.id === target.runId &&
-              (r.batchNodeId || r.parallelBranch || r.toolCall),
-          )))
-    )
+    const stepOwner = target.runId ? runIndex.get(target.runId) : run;
+    if (stepOwner && graphRepresents(definition, run, target.nodeId, stepOwner))
       setGraph(target);
   };
   const retry = async (
@@ -293,15 +309,18 @@ export function RunInspector({
       r.parentMode === 'detached' &&
       ['queued', 'running', 'waiting'].includes(r.status),
   );
-  const requestedOwner =
+  const target =
     !selected && targetId
-      ? [run, ...descendants].find((candidate) =>
-          candidate.executions.some((e) => e.id === targetId),
-        )
+      ? findRunVisit(targetId, [run, ...descendants])
       : undefined;
-  const requestedExecution = requestedOwner?.executions.find(
-    (e) => e.id === targetId,
-  );
+  const requested =
+    tab === 'graph' &&
+    target &&
+    !graphRepresents(definition, run, target.execution.nodeId, target.owner)
+      ? undefined
+      : target;
+  const requestedOwner = requested?.owner;
+  const requestedExecution = requested?.execution;
   const nodeId =
     selected?.nodeId ??
     requestedExecution?.nodeId ??
@@ -487,13 +506,6 @@ export function RunInspector({
         })
       : [];
   const pathRows = rowsFor(parallelVisit, runIndex, run, definition);
-  const pathStatus = (child?: Run) =>
-    child
-      ? (progress.runStates[child.id] ?? child.status)
-      : parallelVisit?.status === 'failed' ||
-          parallelVisit?.status === 'cancelled'
-        ? 'not started'
-        : 'queued';
   const parallelParent = run.parallelBranch ? run.parentRunId : undefined;
   const managedSelection = selectedWork.some(
     (work) => work.executor && work.managedExecution?.executionId,
@@ -851,34 +863,36 @@ export function RunInspector({
                   )}
                 </div>
                 <div className="inspector-fields">
-                  {selectedWork.map((w) => {
-                    const key = `${w.id}:${w.attempt}`;
-                    return (
-                      <WorkPanel
-                        key={w.id}
-                        work={w}
-                        linkedRequests={
-                          attention.includes(w)
-                            ? w.pendingAgentRequests
-                            : undefined
-                        }
-                        details={
-                          <StepData
-                            execution={execution}
-                            input={owner?.input ?? run.input}
-                            assignments={[w]}
-                          />
-                        }
-                        onRefresh={refresh}
-                        draft={resultDrafts.current.get(key)}
-                        onDraftChange={(value) => {
-                          if (value === undefined)
-                            resultDrafts.current.delete(key);
-                          else resultDrafts.current.set(key, value);
-                        }}
-                      />
-                    );
-                  })}
+                  <ManagedMessageDrafts.Provider value={messageDrafts}>
+                    {selectedWork.map((w) => {
+                      const key = `${w.id}:${w.attempt}`;
+                      return (
+                        <WorkPanel
+                          key={w.id}
+                          work={w}
+                          linkedRequests={
+                            attention.includes(w)
+                              ? w.pendingAgentRequests
+                              : undefined
+                          }
+                          details={
+                            <StepData
+                              execution={execution}
+                              input={owner?.input ?? run.input}
+                              assignments={[w]}
+                            />
+                          }
+                          onRefresh={refresh}
+                          draft={resultDrafts.current.get(key)}
+                          onDraftChange={(value) => {
+                            if (value === undefined)
+                              resultDrafts.current.delete(key);
+                            else resultDrafts.current.set(key, value);
+                          }}
+                        />
+                      );
+                    })}
+                  </ManagedMessageDrafts.Provider>
                   {progressLabel &&
                     !waitingForInput &&
                     !execution?.resumeAt &&
@@ -956,7 +970,7 @@ export function RunInspector({
                     <section aria-label="Parallel paths">
                       <h3>Paths</h3>
                       <div className={styles.linkedRuns}>
-                        {pathRows.map(({ id, key, run: child }) => {
+                        {pathRows.map(({ id, key, run: child, status }) => {
                           const step = child?.executions.at(-1);
                           return step && child ? (
                             <button
@@ -966,13 +980,17 @@ export function RunInspector({
                               onClick={() => selectExecution(step, child, true)}
                             >
                               <span className={styles.branchName}>{key}</span>
-                              <StatusBadge status={pathStatus(child)} />
+                              <StatusBadge
+                                status={
+                                  progress.runStates[child.id] ?? child.status
+                                }
+                              />
                               <ChevronRight size={14} />
                             </button>
                           ) : (
                             <div key={id} className={styles.branchPending}>
                               <span className={styles.branchName}>{key}</span>
-                              <StatusBadge status={pathStatus(child)} />
+                              <StatusBadge status={status ?? 'queued'} />
                             </div>
                           );
                         })}
@@ -1259,7 +1277,11 @@ export function RunInspector({
                     progress={graphProgress}
                     selected={nodeId}
                     onSelect={(nodeId) => {
-                      if (nodeId === execution?.nodeId && owner) {
+                      if (
+                        nodeId === execution?.nodeId &&
+                        owner &&
+                        graphRepresents(definition, run, nodeId, owner)
+                      ) {
                         selectExecution(execution, owner);
                         return;
                       }

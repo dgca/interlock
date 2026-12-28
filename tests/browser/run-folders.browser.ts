@@ -1,6 +1,7 @@
 import { chromium } from 'playwright';
 import { expect, it, vi } from 'vitest';
 import { preview } from './inspectorPreview';
+import { parallelDefinition } from '../fixtures/parallel';
 
 it('follows the exact visit, preserves deliberate selections and restores narrow keyboard focus', async () => {
   const app = await preview();
@@ -68,6 +69,63 @@ it('follows the exact visit, preserves deliberate selections and restores narrow
       );
       expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
     }
+    const link = new URL(app.routes.normal);
+    const { run: linkedRun } = app.engine.inspect(
+      link.pathname.split('/').at(-1)!,
+    );
+    const visit = linkedRun.executions.at(-1)!.id;
+    link.searchParams.set('execution', visit);
+    await page.goto(link.href);
+    await page.getByRole('button', { name: 'Back to activity' }).press('Enter');
+    await vi.waitFor(async () =>
+      expect(await page.locator(':focus').getAttribute('data-visit')).toBe(
+        visit,
+      ),
+    );
+
+    const definition = parallelDefinition({
+      keys: ['Dispatched', 'Undispatched'],
+      concurrency: 1,
+    });
+    const workflow = app.engine.create('Cancelled parallel', '', definition);
+    app.engine.publish(workflow.id);
+    const { run: cancelled } = app.engine.start(workflow.id, null);
+    app.engine.cancel(cancelled.id);
+    await page.setViewportSize({ width: 1360, height: 900 });
+    await page.goto(new URL('/runs/' + cancelled.id, app.routes.normal).href);
+    const parallel = page.getByRole('button', { name: /Reviews/ });
+    await parallel.waitFor();
+    if ((await parallel.getAttribute('aria-expanded')) !== 'true')
+      await parallel.click();
+    await page
+      .getByRole('region', { name: 'Undispatched' })
+      .getByText('not started', { exact: true })
+      .waitFor();
+
+    const early = app.engine.create(
+      'Early join',
+      '',
+      parallelDefinition({
+        keys: ['First', 'Skipped'],
+        concurrency: 1,
+        join: { joinAfter: 1, onBranchFailure: 'continue' },
+      }),
+    );
+    app.engine.publish(early.id);
+    const { run: joined } = app.engine.start(early.id, null);
+    const work = app.engine.claim(app.engine.available(joined.id)[0].id, {
+      workerId: 'fixture',
+      tools: [],
+      skills: [],
+      freshContext: true,
+    });
+    app.engine.submit(work.id, work.token!, null);
+    await page.goto(new URL('/runs/' + joined.id, app.routes.normal).href);
+    await page.getByRole('button', { name: /Reviews/ }).click();
+    await page
+      .getByRole('region', { name: 'Skipped' })
+      .getByText('cancelled', { exact: true })
+      .waitFor();
   } finally {
     await browser.close();
     await app.close();

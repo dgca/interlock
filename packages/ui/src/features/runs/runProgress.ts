@@ -39,6 +39,32 @@ export type NodeProgress = {
   total?: number;
   finished?: number;
 };
+
+export function graphRepresents(
+  definition: WorkflowDefinition | null,
+  run: Run,
+  nodeId: string,
+  stepOwner: Run,
+) {
+  const member = definition?.nodes.find((candidate) => candidate.id === nodeId);
+  if (!member) return false;
+  if (stepOwner.id === run.id) return true;
+  if (stepOwner.workflowId !== run.workflowId) return false;
+  if (stepOwner.parallelBranch)
+    return (
+      member.parallelId === stepOwner.parallelBranch.nodeId &&
+      member.parallelBranchId === stepOwner.parallelBranch.id
+    );
+  if (stepOwner.batchNodeId) return member.batchId === stepOwner.batchNodeId;
+  return !!stepOwner.toolCall;
+}
+
+export function findRunVisit(executionId: string, owners: Run[]) {
+  for (const owner of owners) {
+    const execution = owner.executions.find((step) => step.id === executionId);
+    if (execution) return { owner, execution };
+  }
+}
 const latest = (run: Run, nodeId: string) =>
   run.executions.filter((execution) => execution.nodeId === nodeId).at(-1);
 const labels: Record<ProgressState, string> = {

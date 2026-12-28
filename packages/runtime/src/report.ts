@@ -199,7 +199,11 @@ export function generateWorkflowReport(
   // The last terminal event per run, indexed once rather than scanned per run.
   const terminalAt = new Map<string, string>();
   for (const e of eventsList)
-    if (['run.completed', 'node.failed', 'run.cancelled'].includes(e.type))
+    if (
+      ['run.completed', 'node.failed', 'run.failed', 'run.cancelled'].includes(
+        e.type,
+      )
+    )
       terminalAt.set(e.runId, e.at);
   for (const run of runs) {
     const createdAtMs = Date.parse(run.createdAt);
@@ -399,7 +403,9 @@ export function generateWorkflowReport(
     attemptsList.filter((a) => a.outcome === 'expired').length;
 
   const failures =
-    eventsList.filter((e) => e.type === 'node.failed').length ||
+    eventsList.filter(
+      (e) => e.type === 'node.failed' || e.type === 'run.failed',
+    ).length ||
     workList.reduce((sum, w) => sum + (w.failureCount ?? 0), 0) ||
     attemptsList.filter((a) => a.outcome === 'failed').length;
 

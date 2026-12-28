@@ -90,6 +90,10 @@ History cleanup leaves run folders intact. **Settings → Execution → Run fold
 
 Interlock skips active runs, unresolved operations and folders whose ownership it cannot verify. It keeps a small registration after history deletion so it can still check eligibility. Removing files preserves available run history and Git worktrees. Restore missing mounts or permissions before retrying cleanup. Leave partially removed directories in place for recovery. If the native helper is unavailable, cleanup is suspended until support returns. You can still save **Keep folders**.
 
+If Interlock shuts down while a cancelled local Script is stopping, it keeps the exact execution and attempt waiting for reconciliation. After verifying that the Script and its subprocesses have stopped, inspect and release that attempt with `manage_work_resources` or `interlock work-resources`. Timed cleanup can then consider the folder again.
+
+If folder creation stops before a run's ownership marker is written, retry will report that the original path is occupied. Inspect `runs/<run ID>` in the current library and move the unregistered directory aside before retrying. The retry creates a new private directory and does not use any files from the original path.
+
 With operate access, read `interlock run-history '{"action":"folder_settings"}'` and check `available`. For example, if the returned revision is 3 and you accept permanent deletion after 30 days, run
 
 ```sh

@@ -1,4 +1,4 @@
-import { RunFolders } from './runFolders.js';
+import { RunFolders, hasFolderGuard } from './runFolders.js';
 import { AccessTokens } from './accessTokens.js';
 import { EventTriggers } from './eventTriggers.js';
 import { RunVersions } from './runVersions.js';
@@ -10,6 +10,7 @@ import {
 import { generateWorkflowReport } from './report.js';
 import {
   sourceQuiescence,
+  scopeQuiescence,
   uncertainClaimCollection,
   type UncertainClaim,
   uncertainOperationCollection,
@@ -428,12 +429,19 @@ export class Engine {
     this.folders = new RunFolders(
       store,
       () => this.nowMs(),
-      (id) =>
-        this.quiescence(id).quiescent &&
-        !this.inspection.historyDeletionBlockers(
-          new Set(this.store.sourceRunTree(id).map((run) => run.id)),
-        ).length,
+      (id) => {
+        const runs = store.sourceRunTree(id);
+        return (
+          scopeQuiescence(store, runs, id, new Set(this.localJobs.keys()))
+            .quiescent &&
+          !this.inspection.historyDeletionBlockers(
+            new Set(runs.map((run) => run.id)),
+            runs,
+          ).length
+        );
+      },
       (run) => this.save(run),
+      (run, error) => this.event(run, 'run.failed', error),
     );
     this.retention = new HistoryRetention(store, this.history);
     this.trials = new TrialEnvironments(store, options.trialRoot, () =>
@@ -1445,6 +1453,14 @@ export class Engine {
               .map(({ id: _id, ...operation }) => operation),
           };
     this.pump();
+    if (
+      'executionId' in q &&
+      this.localJobs.has(q.executionId) &&
+      hasFolderGuard(this.store, q.runId, q.executionId)
+    )
+      throw new InterlockError(
+        'Operation is active or still stopping. Wait for it to settle.',
+      );
     const result = this.store.transaction(() =>
       'workId' in q
         ? this.resources.release(q.workId, q.expectedAttempt, q.actor)

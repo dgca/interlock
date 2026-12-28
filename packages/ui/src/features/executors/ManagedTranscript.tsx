@@ -11,6 +11,7 @@ import type { ExecutorRequest, MessageReceipt } from '@interlock/core';
 import { api, errorMessage } from '../../lib/api';
 import { trpc, useQuery } from '../../lib/query';
 import styles from './ManagedTranscript.module.css';
+import { useManagedMessageDraft } from './managedMessageDrafts';
 
 export function ManagedTranscript({
   executionId,
@@ -328,14 +329,8 @@ function Composer({
   agentName?: string;
   onRecorded: () => void;
 }) {
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [receipt, setReceipt] = useState<MessageReceipt>();
-  const [error, setError] = useState('');
-  const pending = useRef<{ requestId: string; message: string } | undefined>(
-    undefined,
-  );
-  const inFlight = useRef(false);
+  const { state, read, update } = useManagedMessageDraft(executionId);
+  const { text, busy, receipt, error, requestId } = state;
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -344,55 +339,57 @@ function Composer({
     };
   }, []);
   const acknowledge = (value: MessageReceipt) => {
-    if (!alive.current) return;
-    setReceipt(value);
     if (value.status === 'accepted') {
-      setText('');
-      pending.current = undefined;
-      onRecorded();
+      update({ receipt: value, text: '', requestId: undefined });
+      if (alive.current) onRecorded();
+    } else if (value.status === 'failed') {
+      update({ receipt: value, requestId: undefined });
+    } else {
+      update({ receipt: value });
     }
-    if (value.status === 'failed') pending.current = undefined;
   };
   const check = async () => {
-    const request = pending.current;
-    if (!request || inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
+    const current = read();
+    if (!current.requestId || current.busy) return;
+    update({ busy: true, error: undefined });
     try {
       const result = await api.executors.receipt.query({
         executionId,
-        requestId: request.requestId,
+        requestId: current.requestId,
       });
-      if (!alive.current) return;
       if (result.receipt) acknowledge(result.receipt);
       else if (result.receiptsPruned) {
-        setError(
-          'Delivery receipts for this ended execution were pruned. This request cannot be resent.',
-        );
+        update({
+          error:
+            'Delivery receipts for this ended execution were pruned. This request cannot be resent.',
+        });
       } else {
-        pending.current = undefined;
-        setError(
-          'The server has no delivery receipt. The message was not dispatched.',
-        );
+        update({
+          requestId: undefined,
+          error:
+            'The server has no delivery receipt. The message was not dispatched.',
+        });
       }
     } catch {
-      if (alive.current)
-        setError(
+      update({
+        error:
           'Delivery status is unavailable. Check again before sending another message.',
-        );
+      });
     } finally {
-      inFlight.current = false;
-      if (alive.current) setBusy(false);
+      update({ busy: false });
     }
   };
   const send = async () => {
-    if (!enabled || inFlight.current || pending.current || !text.trim()) return;
-    const request = { requestId: crypto.randomUUID(), message: text };
-    pending.current = request;
-    inFlight.current = true;
-    setBusy(true);
-    setError('');
-    setReceipt(undefined);
+    const current = read();
+    if (!enabled || current.busy || current.requestId || !current.text.trim())
+      return;
+    const request = { requestId: crypto.randomUUID(), message: current.text };
+    update({
+      requestId: request.requestId,
+      busy: true,
+      error: undefined,
+      receipt: undefined,
+    });
     try {
       const value = (await api.executors.manage.mutate({
         action: 'message',
@@ -403,20 +400,19 @@ function Composer({
       })) as MessageReceipt;
       acknowledge(value);
     } catch {
-      if (alive.current)
-        setError(
+      // Retain the exact request across views, even if delivery is unknown.
+      update({
+        error:
           'Delivery is unconfirmed. Check its status before sending again.',
-        );
-      // Even a transport error after an accepted send cannot become an automatic resend.
+      });
     } finally {
-      inFlight.current = false;
-      if (alive.current) setBusy(false);
+      update({ busy: false });
     }
   };
-  if (!enabled && !receipt && !pending.current && !text) return null;
+  if (!enabled && !receipt && !requestId && !text) return null;
   return (
     <div className={styles.composer}>
-      {(enabled || receipt || pending.current || text) && (
+      {(enabled || receipt || requestId || text) && (
         <Textarea
           aria-label="Message agent"
           value={text}
@@ -425,8 +421,8 @@ function Composer({
           maxRows={5}
           placeholder={`Message ${agentName ?? 'agent'}…`}
           autosize
-          disabled={!enabled || busy || !!pending.current}
-          onChange={(e) => setText(e.currentTarget.value)}
+          disabled={!enabled || busy || !!requestId}
+          onChange={(e) => update({ text: e.currentTarget.value })}
         />
       )}
       {error && (
@@ -446,7 +442,7 @@ function Composer({
         </p>
       )}
       <Group gap="xs" justify="flex-end">
-        {pending.current ? (
+        {requestId ? (
           <>
             <Button
               variant="secondary"
@@ -460,10 +456,12 @@ function Composer({
                 variant="secondary"
                 disabled={busy}
                 onClick={() => {
-                  pending.current = undefined;
-                  setText('');
-                  setReceipt(undefined);
-                  setError('');
+                  update({
+                    requestId: undefined,
+                    text: '',
+                    receipt: undefined,
+                    error: undefined,
+                  });
                 }}
               >
                 Write another message

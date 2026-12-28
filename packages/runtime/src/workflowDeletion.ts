@@ -1,4 +1,5 @@
 import { retainFolders } from './runFolders.js';
+import { scopeQuiescence } from './quiescence.js';
 import {
   InterlockError,
   type Workflow,
@@ -130,7 +131,14 @@ export class WorkflowDeletion {
           'Cancel or finish active runs before deleting this workflow.',
         );
       this.executors.assertDelete(removed);
-      retainFolders(this.store, removed);
+      retainFolders(
+        this.store,
+        removed,
+        scopeQuiescence(
+          this.store,
+          runs.filter((run) => removed.has(run.id)),
+        ).quiescent,
+      );
       for (const work of this.store.work())
         if (removed.has(work.runId)) this.store.remove('work', work.id);
       this.usage.removeRuns(removed);

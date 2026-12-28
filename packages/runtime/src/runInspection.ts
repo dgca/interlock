@@ -322,44 +322,38 @@ export class RunInspection {
       };
     });
   }
-  historyDeletionBlockers(ids: Set<string>) {
+  historyDeletionBlockers(ids: Set<string>, runs = this.store.runTrees(ids)) {
     const { store } = this;
     const blockers: string[] = [];
     if (
       this.localJobs.size > 0 &&
-      store
-        .runTrees(ids)
-        .some((run) =>
-          run.executions.some((execution) => this.localJobs.has(execution.id)),
-        )
+      runs.some((run) =>
+        run.executions.some((execution) => this.localJobs.has(execution.id)),
+      )
     )
       blockers.push(
         'Native operations are still closing. Retry after they stop.',
       );
     if (
-      store
-        .runTrees(ids)
-        .some((run) =>
-          run.executions.some(
-            (execution) =>
-              execution.background &&
-              ['launching', 'running', 'uncertain'].includes(
-                execution.background.state,
-              ),
-          ),
-        )
+      runs.some((run) =>
+        run.executions.some(
+          (execution) =>
+            execution.background &&
+            ['launching', 'running', 'uncertain'].includes(
+              execution.background.state,
+            ),
+        ),
+      )
     )
       blockers.push(
         'Background Scripts must have a verified outcome or explicit stopped reconciliation before deleting history.',
       );
     if (
-      store
-        .runTrees(ids)
-        .some((run) =>
-          run.executions.some((execution) =>
-            execution.childRunIds?.some((id) => !ids.has(id)),
-          ),
-        )
+      runs.some((run) =>
+        run.executions.some((execution) =>
+          execution.childRunIds?.some((id) => !ids.has(id)),
+        ),
+      )
     )
       blockers.push(
         'Incomplete descendant history must be recovered before cleanup.',

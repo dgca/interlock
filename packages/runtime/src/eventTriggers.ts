@@ -62,7 +62,8 @@ export class EventTriggers {
       ? 'completed'
       : event.type === 'run.cancelled'
         ? 'cancelled'
-        : event.type === 'node.failed' && run.status === 'failed'
+        : (event.type === 'node.failed' || event.type === 'run.failed') &&
+            run.status === 'failed'
           ? 'failed'
           : event.type === 'needs_attention'
             ? 'needs_attention'

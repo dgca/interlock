@@ -207,6 +207,47 @@ it.each(['cancel', 'stop'])(
     expect(existsSync(join(root, 'descendant'))).toBe(false);
   },
 );
+it('keeps a cancelled background reservation until the supervisor completion is verified', async () => {
+  const { open } = setup();
+  const engine = open();
+  const runId = start(
+    engine,
+    'await new Promise(resolve => setTimeout(resolve, 3000)); return null;',
+    { resources: [{ source: 'literal', value: 'fixture:checkout' }] },
+  );
+  await running(engine, runId);
+  const executionId = step(engine, runId).id;
+  const snapshot = vi
+    .spyOn(BackgroundScripts.prototype, 'snapshot')
+    .mockReturnValue(undefined);
+  const inspect = () =>
+    engine.manageWorkResources({ action: 'inspect', runId, executionId });
+  try {
+    engine.cancel(runId);
+    await vi.waitFor(() => {
+      expect(
+        engine.quiescence(runId).blockers.items.map((item) => item.kind),
+      ).not.toContain('local_operation');
+    });
+    expect(inspect()).toMatchObject({
+      reservations: [expect.objectContaining({ state: 'uncertain' })],
+      uncertainOperations: [expect.objectContaining({ executionId })],
+    });
+  } finally {
+    snapshot.mockRestore();
+  }
+  await vi.waitFor(
+    () => {
+      engine.pump();
+      expect(inspect()).toMatchObject({
+        reservations: [],
+        uncertainOperations: [],
+      });
+    },
+    { timeout: 5000 },
+  );
+});
+
 it('treats a persisted launch without a supervisor as uncertain and blocks retry until explicit reconciliation', async () => {
   const { open, root } = setup();
   const engine = open();

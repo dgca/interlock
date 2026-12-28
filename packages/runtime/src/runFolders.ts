@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import {
   lstatSync,
   mkdirSync,
+  opendirSync,
   realpathSync,
+  linkSync,
+  rmSync,
   writeFileSync,
   constants,
   openSync,
@@ -20,7 +23,6 @@ import {
 } from '@interlock/core';
 import type { Store } from '@interlock/storage';
 import { terminal } from './engineHelpers.js';
-import { sourceQuiescence } from './quiescence.js';
 
 const registry = 'runFolders',
   pending = 'pendingRunFolders',
@@ -76,7 +78,24 @@ export function readLabel(path: string) {
   }
 }
 function mark(path: string, label: string) {
-  writeFileSync(path, label, { mode: 0o600, flag: 'wx' });
+  const staged = join(dirname(dirname(path)), '.folder-marker-' + randomUUID());
+  writeFileSync(staged, label, { mode: 0o600, flag: 'wx' });
+  try {
+    try {
+      linkSync(staged, path);
+    } catch (error) {
+      if (
+        !['ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'EXDEV'].includes(
+          (error as NodeJS.ErrnoException).code ?? '',
+        )
+      )
+        throw error;
+      // Some supported library volumes lack hard links.
+      writeFileSync(path, label, { mode: 0o600, flag: 'wx' });
+    }
+  } finally {
+    rmSync(staged, { force: true });
+  }
 }
 function location(store: Store) {
   // SQLite follows a selected database alias. Never follow a later retarget.
@@ -104,17 +123,33 @@ function root(store: Store) {
   const id = loc.db + '@' + resolve(store.paths.runs.path);
   let a = store.get<Anchor>('runFolderRoots', id);
   if (!a) {
-    let made = false;
     try {
       mkdirSync(loc.path, { mode: 0o700 });
-      made = true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
     const root = identity(loc.path);
     const marker = join(loc.path, '.interlock-library');
-    if (made) mark(marker, randomUUID());
-    a = { ...loc, id, root, library: readLabel(marker) };
+    let library: string;
+    try {
+      library = readLabel(marker);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      // A crash after mkdir can leave an empty root. Existing files and roots
+      // outside the current user's private directory are never adopted.
+      const stat = lstatSync(loc.path);
+      requireSafe(process.getuid?.() === stat.uid && (stat.mode & 0o077) === 0);
+      const entries = opendirSync(loc.path);
+      try {
+        requireSafe(entries.readSync() === null);
+      } finally {
+        entries.closeSync();
+      }
+      requireSafe(identity(loc.path) === root);
+      mark(marker, randomUUID());
+      library = readLabel(marker);
+    }
+    a = { ...loc, id, root, library };
     store.put('runFolderRoots', a);
   }
   checkRoot(store, a);
@@ -165,7 +200,14 @@ export function guardFolder(
   else jobs.delete(job);
   store.put(registry, { ...f, jobs: [...jobs] });
 }
-export function retainFolders(store: Store, ids: Set<string>) {
+export function hasFolderGuard(store: Store, id: string, executionId: string) {
+  return read(store, id)?.jobs?.includes(executionId) ?? false;
+}
+export function retainFolders(
+  store: Store,
+  ids: Set<string>,
+  settled: boolean,
+) {
   for (const id of ids) {
     const f = read(store, id);
     if (!f) continue;
@@ -174,7 +216,7 @@ export function retainFolders(store: Store, ids: Set<string>) {
     else
       store.put(registry, {
         ...f,
-        settled: sourceQuiescence(store, id).quiescent && !f.jobs?.length,
+        settled: settled && !f.jobs?.length,
       });
   }
 }
@@ -215,6 +257,7 @@ export class RunFolders {
     private now: () => number,
     private safe: (id: string) => boolean,
     private save: (run: Run) => void,
+    private failed: (run: Run, error: string) => void,
   ) {}
   pending(id: string) {
     return this.store.path !== ':memory:' && !!this.store.get(pending, id);
@@ -266,10 +309,18 @@ export class RunFolders {
         requireSafe(uuid.test(id) && uuid.test(f.generation));
         const anchor = root(this.store);
         const path = join(anchor.path, id);
-        mkdirSync(path, { mode: 0o700 });
+        try {
+          mkdirSync(path, { mode: 0o700 });
+          mark(join(path, '.interlock-generation'), f.generation);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          // A pending record and its exact marker survive a crash before save.
+          requireSafe(
+            readLabel(join(path, '.interlock-generation')) === f.generation,
+          );
+        }
         f.anchor = anchor;
         f.identity = identity(path);
-        mark(join(path, '.interlock-generation'), f.generation);
         verified(this.store, f);
         f.state = 'ready';
       } catch {
@@ -283,6 +334,7 @@ export class RunFolders {
           run.error =
             'Could not create a private run folder. Check the library location, permissions and conflicting files before retrying.';
           this.save(run);
+          this.failed(run, run.error);
         }
       });
     }

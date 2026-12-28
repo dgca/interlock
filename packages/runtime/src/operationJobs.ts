@@ -1,4 +1,4 @@
-import { guardFolder } from './runFolders.js';
+import { guardFolder, hasFolderGuard } from './runFolders.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   assertContract,
@@ -176,11 +176,20 @@ export class OperationJobs {
           }),
         )
         .then((result) => {
-          if (!this.stopped && (!('uncertain' in result) || !result.uncertain))
-            guardFolder(this.store, run.id, execution.id, false);
           if (this.stopped) return;
           this.store.transaction(() => {
             const latest = this.run(run.id);
+            const background = latest.executions.find(
+              (step) => step.id === execution.id,
+            )?.background;
+            if (
+              (!('uncertain' in result) || !result.uncertain) &&
+              (!background || background.state === 'completed')
+            ) {
+              if (node.kind === 'script')
+                this.resources.settleLocalScript(run.id, execution);
+              else guardFolder(this.store, run.id, execution.id, false);
+            }
             if (
               latest.status !== 'running' ||
               latest.executions.at(-1)?.id !== execution.id
@@ -440,6 +449,7 @@ export class OperationJobs {
           );
           if (snapshot?.state === 'completed') {
             execution.background = snapshot;
+            this.resources.settleLocalScript(run.id, execution);
             this.save(run);
           }
         } catch {
@@ -460,7 +470,8 @@ export class OperationJobs {
       this.resources.uncertainExecution(
         run.id,
         execution,
-        'Polling check timed out while remote work may still be active',
+        'Polling check timed out while work may still be active',
+        hasFolderGuard(this.store, run.id, execution.id),
       );
     this.localJobs.get(execution.id)?.abort();
     if (execution.resourceActive)
@@ -557,9 +568,12 @@ export class OperationJobs {
       resolvedCwd?: string;
     }) => {
       if (this.stopped) return;
-      if (!result.uncertain)
-        guardFolder(this.store, run.id, execution.id, false);
       this.store.transaction(() => {
+        if (!result.uncertain) {
+          if (timing.check.kind === 'script')
+            this.resources.settleLocalScript(run.id, execution);
+          else guardFolder(this.store, run.id, execution.id, false);
+        }
         const latest = this.run(run.id);
         const current = latest.executions.at(-1);
         if (

@@ -35,6 +35,23 @@ export const mcpMutationDetailSchema = mutationDetailSchema
 
 export { withNextCall } from '@interlock/core';
 
+const runFolderField = z
+  .union([
+    z.object({ state: z.enum(['unavailable', 'removed']) }),
+    z.object({
+      state: z.literal('available'),
+      scope: z.literal('engine-host'),
+      path: z.string(),
+      library: z.string(),
+      generation: z.string(),
+      runId: z.string(),
+    }),
+  ])
+  .optional()
+  .describe(
+    'Folder of the owning run on the engine host. Discovery grants no access.',
+  );
+
 // SDK v1 requires an object root, so discovery describes both modes' fields.
 // Required compact fields are validated by the runtime's complete summary schema.
 // Legacy payloads stay open-ended and are never transformed by these schemas.
@@ -42,19 +59,7 @@ const inspectionFields = {
   currentVisit: z
     .object({ runId: z.string(), executionId: z.string().optional() })
     .optional(),
-  runFolder: z
-    .union([
-      z.object({ state: z.enum(['unavailable', 'removed']) }),
-      z.object({
-        state: z.literal('available'),
-        scope: z.literal('engine-host'),
-        path: z.string(),
-        library: z.string(),
-        generation: z.string(),
-        runId: z.string(),
-      }),
-    ])
-    .optional(),
+  runFolder: runFolderField,
   stalls: z
     .object({
       items: z.array(z.record(z.unknown())),
@@ -126,6 +131,7 @@ export const workListResponseSchema = z
           managedExecution: managedWorkSummarySchema.optional(),
           trialEnvironmentId: z.string().optional(),
           runId: z.string(),
+          runFolder: runFolderField,
           nodeId: z.string(),
           label: z.string(),
           status: z.literal('available'),
@@ -205,6 +211,7 @@ export const claimResponseSchema = z
     trialEnvironment: trialWorkContextSchema.optional(),
     id: z.string(),
     runId: z.string(),
+    runFolder: runFolderField,
     executionId: z.string(),
     nodeId: z.string(),
     label: z.string(),
@@ -233,4 +240,8 @@ export const claimResponseSchema = z
     continuity: continuitySchema.optional(),
     executionInstructions: z.string().optional(),
   })
+  .passthrough();
+
+export const renewResponseSchema = claimResponseSchema
+  .pick({ id: true, runId: true, leaseUntil: true, runFolder: true })
   .passthrough();

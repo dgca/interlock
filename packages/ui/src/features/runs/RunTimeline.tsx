@@ -76,12 +76,14 @@ function TimelineStep({
   );
 }
 
+type PathRow = { id: string; key: string; run?: Run; status?: string };
+
 export function rowsFor(
   parallelVisit: NodeExecution | undefined,
   runIndex: Map<string, Run>,
   run: Run,
   definition: WorkflowDefinition | null,
-) {
+): PathRow[] {
   const group = definition?.nodes.find(
     (candidate) =>
       candidate.kind === 'parallel' && candidate.id === parallelVisit?.nodeId,
@@ -103,6 +105,11 @@ export function rowsFor(
       return [{ id: child.id, key, run: child }];
     });
   }
+  const output = parallelVisit?.output;
+  const outcomes =
+    output && typeof output === 'object' && !Array.isArray(output)
+      ? output.branches
+      : undefined;
   const pathRows = parallelVisit
     ? [
         ...parallelVisit.childRunIds.flatMap((id) => {
@@ -118,16 +125,33 @@ export function rowsFor(
             : [];
         }),
         ...(group?.kind === 'parallel' &&
-        parallelVisit.status !== 'completed' &&
         (parallelVisit.version ?? run.version) === run.version
-          ? group.branches
-              .slice(parallelVisit.nextItem)
-              .map((branch) => ({ ...branch, run: undefined }))
+          ? group.branches.slice(parallelVisit.nextItem).flatMap((branch) => {
+              if (parallelVisit.status !== 'completed')
+                return [
+                  {
+                    ...branch,
+                    status: undispatchedPathStatus(parallelVisit.status),
+                  },
+                ];
+              return outcomes &&
+                typeof outcomes === 'object' &&
+                !Array.isArray(outcomes) &&
+                outcomes[branch.key] === 'cancelled'
+                ? [{ ...branch, status: 'cancelled' }]
+                : [];
+            })
           : []),
       ]
     : [];
 
   return pathRows;
+}
+
+function undispatchedPathStatus(status: NodeExecution['status']) {
+  return status === 'failed' || status === 'cancelled'
+    ? 'not started'
+    : 'queued';
 }
 export function RunTimeline({
   run,
@@ -197,7 +221,7 @@ export function RunTimeline({
           />
           {expanded && (
             <div className={styles.parallelHistory} id={'paths-' + step.id}>
-              {rows.map(({ id, key, run: child }) => (
+              {rows.map(({ id, key, run: child, status }) => (
                 <section
                   key={id}
                   aria-label={key}
@@ -207,7 +231,9 @@ export function RunTimeline({
                     <h4>{key}</h4>
                     <StatusBadge
                       status={
-                        child ? (states[child.id] ?? child.status) : 'queued'
+                        child
+                          ? (states[child.id] ?? child.status)
+                          : (status ?? 'queued')
                       }
                     />
                   </div>
