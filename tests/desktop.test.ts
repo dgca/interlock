@@ -761,12 +761,19 @@ describe('cliInstall & bin wrapper', () => {
     ]);
   });
 
+  it('uses the distinct Mac icon for stamped local builds', () => {
+    expect(
+      createDesktopBuilderConfig('0.3.9-local.g123456789abc').mac.icon,
+    ).toBe('build/icon-local.svg');
+  });
+
   it('packages the CLI helper beside the launcher in both app architectures', async () => {
     const config = createDesktopBuilderConfig();
     const path = '../packages/desktop/electron-builder.mjs';
     const { default: actual } = (await import(path)) as {
       default: typeof config;
     };
+    expect(actual.mac.icon).toEqual(config.mac.icon);
     expect(actual.mac.target).toEqual(config.mac.target);
     expect(actual.extraResources).toEqual(config.extraResources);
     expect(config.extraResources).toContainEqual({

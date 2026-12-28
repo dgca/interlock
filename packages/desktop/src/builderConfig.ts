@@ -1,4 +1,5 @@
 import { VERSION } from '@interlock/core/version';
+import { macAppIcon } from './localVersion.js';
 
 export interface MacBuilderTarget {
   target: 'dmg' | 'zip';
@@ -56,7 +57,7 @@ export function createDesktopBuilderConfig(
         { target: 'zip', arch: ['arm64', 'x64'] },
       ],
       category: 'public.app-category.developer-tools',
-      icon: 'build/icon.icns',
+      icon: macAppIcon(version),
       hardenedRuntime: true,
       notarize: true,
       entitlements: 'build/entitlements.mac.plist',
