@@ -508,7 +508,7 @@ export function RunInspector({
   const pathRows = rowsFor(
     parallelVisit,
     runIndex,
-    pathOwner ? run : (owner ?? run),
+    run,
     data.undispatchedParallelPaths,
   );
   const parallelParent = run.parallelBranch ? run.parentRunId : undefined;

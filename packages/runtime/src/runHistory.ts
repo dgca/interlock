@@ -237,7 +237,7 @@ export class RunHistory {
         selected,
       ).length;
       // The reviewed plan already verifies that the selected trees are settled.
-      retainFolders(this.store, selected, true);
+      retainFolders(this.store, selected);
       this.markDeleted(selected);
       this.store.deleteHistoryDocuments(selected);
       return {

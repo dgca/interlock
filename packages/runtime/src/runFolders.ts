@@ -203,11 +203,7 @@ export function guardFolder(
 export function hasFolderGuard(store: Store, id: string, executionId: string) {
   return read(store, id)?.jobs?.includes(executionId) ?? false;
 }
-export function retainFolders(
-  store: Store,
-  ids: Set<string>,
-  settled: boolean,
-) {
+export function retainFolders(store: Store, ids: Set<string>) {
   for (const id of ids) {
     const f = read(store, id);
     if (!f) continue;
@@ -216,7 +212,7 @@ export function retainFolders(
     else
       store.put(registry, {
         ...f,
-        settled: settled && !f.jobs?.length,
+        settled: !f.jobs?.length,
       });
   }
 }

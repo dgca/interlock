@@ -148,7 +148,7 @@ export class WorkflowDeletion {
         throw new InterlockError(
           'Run history is not settled. Check affected runs for interrupted Background Scripts or incomplete history before deleting this workflow.',
         );
-      retainFolders(this.store, removed, true);
+      retainFolders(this.store, removed);
       for (const work of this.store.work())
         if (removed.has(work.runId)) this.store.remove('work', work.id);
       this.usage.removeRuns(removed);
