@@ -65,6 +65,8 @@ Inspect the failed **Release** run and check the version in npm first. For a tra
 
 Keep the existing version when retrying a failed publish. Changesets skips versions already in npm. A published version cannot be reused. If npm publication succeeded but GitHub release creation failed, check the tag and GitHub release separately, since a retry may skip the already-published package.
 
+To roll an unpublished version into the next patch, verify that npm has no such version and GitHub has no matching tag or release. Restore the changesets consumed by the abandoned release and remove its unpublished changelog entry. Keep the root version as the base for the next bump.
+
 ## Ship a bundled starter
 
 Keep the curated set small and self-contained. Add its template and a permanent identity in `packages/server/src/starters.ts`. Catalog additions make a choice available; they never install or execute it. Keep specialized examples in optional workflow files. Preserve catalog identities when a template changes so existing copies retain their provenance.
@@ -127,4 +129,4 @@ Decision: keep bundling `/core` and ship the SDK's license text unchanged in `di
 
 ## Validate native release artifacts
 
-When there are no pending changesets and the root package version is absent from npm, the release workflow builds static Linux x64 and arm64 helpers and compiles and signs a universal Mac helper on Intel. It installs one assembled tarball on Linux x64, Linux arm64, Apple Silicon, and Intel Mac before allowing publication. Release and prepack reuse the verified staging manifest. The Mac app also signs the separate native folder opener.
+When there are no pending changesets and the root package version is absent from npm, the release workflow builds static Linux x64 and arm64 helpers and a universal signed Mac helper. It installs one assembled tarball on Linux x64, Linux arm64, Apple Silicon, and Intel Mac before allowing publication. Release and prepack reuse the verified staging manifest. The Mac app also signs the separate native folder opener.
