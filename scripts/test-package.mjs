@@ -20,18 +20,19 @@ const { version } = JSON.parse(
 
 const temp = await mkdtemp(join(tmpdir(), 'interlock-package-'));
 let server;
+let serverClosed;
 let client;
 let logs = '';
 async function stop() {
-  if (!server?.pid || server.exitCode !== null || server.signalCode !== null)
-    return;
-  const exited = once(server, 'exit');
-  try {
-    process.kill(-server.pid, 'SIGTERM');
-  } catch (error) {
-    if (error.code !== 'ESRCH') throw error;
+  if (server?.pid && server.exitCode === null && server.signalCode === null) {
+    try {
+      process.kill(-server.pid, 'SIGTERM');
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
   }
-  await exited;
+  // The npx launcher can exit before the engine closes its inherited pipes.
+  await serverClosed;
 }
 try {
   const archive = process.env.INTERLOCK_TEST_ARCHIVE;
@@ -200,6 +201,7 @@ try {
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     );
+    serverClosed = new Promise((resolve) => server.once('close', resolve));
     server.stdout.on('data', (chunk) => {
       logs += chunk;
     });
