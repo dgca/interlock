@@ -40,8 +40,10 @@ const version = '0.3.9-local.gabcdef1234ab';
 let repo: string;
 let output: string;
 let checkout: string;
+let hasRunFolderSource: boolean;
 
 beforeEach(() => {
+  hasRunFolderSource = true;
   repo = mkdtempSync(join(tmpdir(), 'local build '));
   output = join(repo, 'Interlock.app');
   copyFileSync('packages/desktop/src/main.ts', join(repo, 'main.ts'));
@@ -55,6 +57,11 @@ beforeEach(() => {
         mkdirSync(dir, { recursive: true });
         copyFileSync(join(repo, 'main.ts'), join(dir, 'main.ts'));
         writeFileSync(join(checkout, 'package.json'), '{"version":"0.3.9"}');
+        if (hasRunFolderSource) {
+          const native = join(checkout, 'packages/runtime/native');
+          mkdirSync(native, { recursive: true });
+          writeFileSync(join(native, 'run-fs.c'), '');
+        }
       }
     } else {
       expect(bin).toBe('pnpm');
@@ -104,7 +111,21 @@ it('builds an unpacked local version from the fetched commit without release cre
   expect(env.CSC_NAME).toBe('SAME');
   expect(env.APPLE_APP_SPECIFIC_PASSWORD).toBeUndefined();
   expect(env.CSC_LINK).toBeUndefined();
+  expect(fake.verify).toHaveBeenNthCalledWith(1, '/Applications/Interlock.app');
+  expect(fake.verify).toHaveBeenLastCalledWith(
+    join(checkout, 'packages/desktop/release/mac-arm64/Interlock.app'),
+    { requireRunFolderHelpers: true },
+  );
   expect(readdirSync(repo)).toEqual(['Interlock.app', 'main.ts']);
+});
+
+it('can still stage a trusted revision that predates run folders', async () => {
+  hasRunFolderSource = false;
+  await buildLocal({ repo, output, ref: '243242ebe1ef' });
+  expect(fake.verify).toHaveBeenLastCalledWith(
+    join(checkout, 'packages/desktop/release/mac-arm64/Interlock.app'),
+    { requireRunFolderHelpers: false },
+  );
 });
 
 it('refuses a revision without local updater support and cleans up the checkout', async () => {

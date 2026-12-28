@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  existsSync,
   lstatSync,
   mkdtempSync,
   readFileSync,
@@ -70,7 +71,11 @@ export async function buildLocal({ repo, output, ref }) {
       'never',
     );
     const app = join(desktop, 'release/mac-arm64/Interlock.app');
-    const signed = verifyApp(app);
+    const signed = verifyApp(app, {
+      requireRunFolderHelpers: existsSync(
+        join(cwd, 'packages/runtime/native/run-fs.c'),
+      ),
+    });
     if (signed.team !== team || signed.version !== version)
       throw new Error('Unexpected signing team or version in the local build.');
     renameSync(app, output);

@@ -1,12 +1,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { accessSync, constants, lstatSync } from 'node:fs';
 import { join } from 'node:path';
+import { localSuffix } from '../../packages/desktop/src/localVersion.ts';
 
 const codesign = '/usr/bin/codesign';
 const read = (program, args) =>
   execFileSync(program, args, { encoding: 'utf8' }).trim();
 
-export function verifyApp(app) {
+export function verifyApp(app, { requireRunFolderHelpers = false } = {}) {
   if (!lstatSync(app).isDirectory()) throw new Error('Expected an app bundle.');
   const info = spawnSync(codesign, ['-dv', '--verbose=4', app], {
     encoding: 'utf8',
@@ -52,8 +53,21 @@ export function verifyApp(app) {
     if (slices.join(' ') !== 'arm64 x86_64')
       throw new Error('The CLI helper must support both Mac architectures.');
   }
-  if (!/^0\.3\.[0-9]$/.test(version))
-    for (const name of ['interlock-run-fs', 'interlock-open-run']) {
+  const folderHelpers = ['interlock-run-fs', 'interlock-open-run'];
+  const release = version.replace(localSuffix, '');
+  // Local builds on the 0.3.9 base exist on both sides of the run folder change.
+  // The outer signature has already been verified. If either helper is present,
+  // both must be present and pass their individual signature and slice checks.
+  if (
+    requireRunFolderHelpers ||
+    !/^0\.3\.[0-9]$/.test(release) ||
+    folderHelpers.some((name) =>
+      lstatSync(join(contents, 'Resources/bin', name), {
+        throwIfNoEntry: false,
+      }),
+    )
+  )
+    for (const name of folderHelpers) {
       const path = join(contents, 'Resources/bin', name);
       accessSync(path, constants.X_OK);
       verify(
