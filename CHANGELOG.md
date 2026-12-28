@@ -6,6 +6,7 @@
 
 - 243242e: Contributors on Apple Silicon can build and switch to a signed local Mac app, verify the active library, and return to a saved release. Local builds show the Git revision and skip automatic release updates.
 - 24ddb15: Keep files in a separate folder for each run, with optional cleanup after the run finishes. Follow the current step in Activity, switch to Graph, and find files, usage and captured context in Run details.
+- 4aa2590: Keep the Settings title and tabs visible when scrolling to the end of Execution settings.
 
 ## 0.3.9
 

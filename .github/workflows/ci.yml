@@ -26,17 +26,28 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          # Compare the Mac job and inherited settings without depending on the Linux jobs.
+          mac_smoke_config() {
+            git show "$1:.github/workflows/ci.yml" | ruby -ryaml -rjson -e '
+              workflow = YAML.safe_load(STDIN.read)
+              mac_job = workflow.fetch("jobs").fetch("mac-smoke")
+              puts JSON.generate([workflow.values_at("env", "defaults", "permissions"), mac_job])
+            '
+          }
+
           case "$EVENT_NAME" in
             workflow_dispatch) echo 'required=true' ;;
             push) echo 'required=false' ;;
             pull_request)
               if git diff --quiet "$BASE_SHA" HEAD -- \
-                .github/workflows/ci.yml .github/workflows/release.yml .github/workflows/run-helpers.yml \
                 packages/desktop packages/runtime/native \
                 packages/runtime/src/runFolders.ts packages/runtime/src/runner/sharedRunFolders.ts \
                 package.json pnpm-lock.yaml scripts/build-package.mjs scripts/run-helpers.mjs \
                 scripts/smoke-run-folder.ts scripts/test-package.mjs \
-                tests/desktopCliHelper.test.ts tests/desktopRunFolder.test.ts tests/runFolders.test.ts; then
+                tests/desktopCliHelper.test.ts tests/desktopRunFolder.test.ts tests/runFolders.test.ts &&
+                base_smoke=$(mac_smoke_config "$BASE_SHA") &&
+                head_smoke=$(mac_smoke_config HEAD) &&
+                [[ "$base_smoke" == "$head_smoke" ]]; then
                 echo 'required=false'
               else
                 echo 'required=true'
@@ -69,6 +80,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Lint GitHub Actions workflows
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$archive"
+          printf '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  %s\n' "$archive" | sha256sum --check --status
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24.13.0

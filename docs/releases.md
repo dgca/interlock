@@ -42,7 +42,7 @@ Inspect the pending release locally with `pnpm release:status`. Multiple patch c
 ## Release a version
 
 1. Merge the feature PR after CI passes.
-2. The **Release** workflow creates or updates a **Release Interlock** PR. It runs `pnpm release:version` to update the root version, changelog, and lockfile, and remove consumed changesets.
+2. The **Release** workflow creates or updates a **Release Interlock** PR on Linux. It runs `pnpm release:version` to update the root version, changelog, and lockfile, and remove consumed changesets. Native builds and install checks run when publishing the version.
 3. Review the generated diff. GitHub does not automatically trigger PR workflows for PRs created with `GITHUB_TOKEN`. To check the release branch before merging, run **Actions → CI → Run workflow** and select `changeset-release/main`.
 4. Merge the release PR. The next **Release** run executes `pnpm release`, which tests, builds, checks a packed install, and publishes unpublished versions. Changesets then pushes the release tag and creates a GitHub release.
 5. Verify the version:
@@ -61,7 +61,7 @@ Before releasing a persistence change, follow [Add a database migration](develop
 
 ## Retry a failed release
 
-Inspect the failed **Release** run and check the version in npm first. After fixing the cause, run **Actions → Release → Run workflow** on `main`. The workflow also runs when a fix merges to `main`.
+Inspect the failed **Release** run and check the version in npm first. For a transient failure, re-run failed jobs on the original release run. This retries the version at the commit that removed its changesets, even if `main` now has changesets for the next release. A fix merged to `main` triggers a new run there.
 
 Keep the existing version when retrying a failed publish. Changesets skips versions already in npm. A published version cannot be reused. If npm publication succeeded but GitHub release creation failed, check the tag and GitHub release separately, since a retry may skip the already-published package.
 
@@ -107,7 +107,7 @@ Production macOS builds require Apple Developer ID code signing and notarization
 
 Electron-builder signs the `.app` bundle, creates the `.dmg` and `.zip` distribution packages, submits the build to Apple's notarization service via `notarytool`, and staples the notarization ticket to the application and disk image.
 
-The `release-macos` job in `.github/workflows/release.yml` runs on `macos-latest` when a release publishes on `main` (or via manual `workflow_dispatch`). It imports Apple's Developer ID G2 intermediate certificate, builds and notarizes the application, and attaches the distribution artifacts to the GitHub release.
+The `release-macos` job in `.github/workflows/release.yml` runs on `macos-latest` when a release publishes on `main` (or via manual `workflow_dispatch` with **build_macos** enabled for a version already published to npm). It imports Apple's Developer ID G2 intermediate certificate, builds and notarizes the application, and attaches the distribution artifacts to the GitHub release.
 
 ### Auto-update artifacts
 
@@ -127,4 +127,4 @@ Decision: keep bundling `/core` and ship the SDK's license text unchanged in `di
 
 ## Validate native release artifacts
 
-When the root package version is absent from npm, the release workflow builds static Linux x64 and arm64 helpers and a universal signed Mac helper. It installs one assembled tarball on Linux x64, Linux arm64, Apple Silicon, and Intel Mac before allowing publication. Release and prepack reuse the verified staging manifest. When the version is already published, Changesets can create or update the release PR without running that matrix. The Mac app also signs the separate native folder opener.
+When there are no pending changesets and the root package version is absent from npm, the release workflow builds static Linux x64 and arm64 helpers and a universal signed Mac helper. It installs one assembled tarball on Linux x64, Linux arm64, Apple Silicon, and Intel Mac before allowing publication. Release and prepack reuse the verified staging manifest. The Mac app also signs the separate native folder opener.
