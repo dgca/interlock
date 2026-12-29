@@ -1,14 +1,14 @@
 import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
-import type { BrowserWindow } from 'electron';
 import { expect, it, vi } from 'vitest';
 import { InteractiveQuit } from '../packages/desktop/src/interactiveQuit';
 import {
   bindQuitBridge,
   type QuitBridge,
 } from '../packages/desktop/src/quitBridge';
-
 import { createMainWindow } from '../packages/desktop/src/window';
+
+type BrowserWindow = Parameters<typeof bindQuitBridge>[0];
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
