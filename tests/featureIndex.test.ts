@@ -7,6 +7,6 @@ it('groups the feature index into titled areas', () => {
     'utf8',
   );
 
-  expect( index ).toMatch(/^# Feature index$/m)
+  expect(index).toMatch(/^# Feature index$/m);
   expect(index.match(/^## .+$/gm)?.length).toBeGreaterThan(1);
 });
