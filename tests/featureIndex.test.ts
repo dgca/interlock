@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 
 it('groups the feature index into titled areas', () => {
   const index = readFileSync(
-    new URL('../docs/Features.md', import.meta.url),
+    new URL('../docs/features.md', import.meta.url),
     'utf8',
   );
 
