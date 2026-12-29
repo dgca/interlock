@@ -8,6 +8,8 @@ Open **Workflows → Import → Starters**, select **SDLC workflow**, choose whe
 
 Each import publishes a new SDLC copy and its own copies of Plan review and Change review, owned by it and pinned to their version 1. Edit a helper and publish it, then update the SDLC step's pinned version to use your change. **Add another copy** creates another set of three. Each workflow keeps a permanent starter identity, so the picker finds your copy later; shipped template changes never overwrite it.
 
+New copies added from **Starters** use the [Software delivery guidance prompt](starter-workflows.md#shared-software-delivery-prompt) for their Agent steps.
+
 The steps need a coding agent with file access, Git and the repository's tools: a [managed executor](managed-executors.md) or a [connected agent](connect-harness.md). The plan and change reviewers need fresh context: a new session or an isolated subagent. Pull requests need the [GitHub CLI](https://cli.github.com/) signed in, or an agent with the repository's own tooling and credentials. See [Open the pull request](#open-the-pull-request).
 
 For managed execution, choose **Default Agent executor** in **Workflow settings** and publish. Plan review and Change review inherit the harness and use their own [reviewer permissions](#reviewer-access).

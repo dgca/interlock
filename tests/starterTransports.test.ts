@@ -5,7 +5,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Engine } from '@interlock/runtime';
 import { Store } from '@interlock/storage';
-import { jsonSchema } from '@interlock/core';
+import { jsonSchema, type SavedPrompt } from '@interlock/core';
 import { createApp } from '../packages/server/src/app';
 import { exportWorkflows } from '../packages/runtime/src/transfer';
 import { createClient } from '@interlock/client';
@@ -214,6 +214,19 @@ it.each(['http', 'stdio'])(
       });
       expect(invalid.isError).toBe(true);
       expect(e.store.workflows()).toHaveLength(9);
+      const [prompt] = (await call('list_prompts')) as SavedPrompt[];
+      expect(prompt).toMatchObject({ name: 'Software delivery guidance' });
+      expect(bundle.prompts).toEqual([
+        expect.objectContaining({ id: prompt.id }),
+      ]);
+      const watcher = (await call('import_workflows', {
+        starterId: 'pr-watcher',
+        requestId: 'watcher',
+      })) as { workflow: { id: string } };
+      expect(await call('list_prompts')).toEqual([prompt]);
+      expect(exportWorkflows(e.store, watcher.workflow.id).prompts).toEqual(
+        bundle.prompts,
+      );
       const evaluator = {
         starterId: 'evaluate-comparison',
         requestId: 'evaluator',

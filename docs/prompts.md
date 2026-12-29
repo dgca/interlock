@@ -44,6 +44,8 @@ Open the prompt, choose **Delete** in its header, and confirm. Any draft or publ
 
 ## Transfer workflows and prompts
 
+Adding the SDLC or Pull request watcher starter creates or reuses one [Software delivery guidance prompt](starter-workflows.md#shared-software-delivery-prompt). Later starter imports keep your edits to that prompt.
+
 Workflow exports include the current content of saved prompts referenced by the bundled drafts and published versions. They also include the exact prompt revisions required by retained published pins. Other prompt history and historical run captures stay local.
 
 Bundles carry Agent preset requirements by name. Configure a matching local preset before starting an imported workflow that uses it. The source library's model candidates stay local. See [portable bundles](agent-workflows.md#export-and-import-portable-bundles) for the complete format list.

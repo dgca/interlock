@@ -51,6 +51,67 @@ it('lists bundled choices without installing, publishing or starting anything', 
   expect(e.store.workflows()).toEqual([]);
   expect(e.store.list('starterCopies')).toEqual([]);
   expect(e.store.runs()).toEqual([]);
+  expect(e.prompts.list()).toEqual([]);
+});
+it.each([
+  ['sdlc', 'pr-watcher'],
+  ['pr-watcher', 'sdlc'],
+])('shares the starter prompt when adding %s before %s', (first, second) => {
+  const e = setup();
+  const unrelated = e.prompts.create({
+    name: 'Software delivery guidance',
+    description: '',
+    content: 'An unrelated prompt with the same name.',
+  });
+  expect(listed(e, first)?.requirements).toContain(
+    'Adding a copy creates the shared prompt “Software delivery guidance”.',
+  );
+  const firstCopy = importStarter(e, { starterId: first, requestId: 'first' });
+  const prompt = e.prompts.list().find((item) => item.id !== unrelated.id)!;
+  expect(prompt.name).toBe('Software delivery guidance');
+  expect(prompt.content).toContain('Make routine, reversible decisions');
+  const edited = e.prompts.update(prompt.id, prompt.revision, {
+    name: 'Our delivery guidance',
+    description: 'Local delivery conventions.',
+    content: 'Use the pull request checklist when submitting changes.',
+  });
+  expect(listed(e, second)?.requirements).toContain(
+    'New copies reuse your shared software delivery prompt.',
+  );
+  const secondCopy = importStarter(e, {
+    starterId: second,
+    requestId: 'second',
+  });
+  const extra = importStarter(e, {
+    starterId: first,
+    requestId: 'extra',
+    copy: true,
+  });
+  expect(e.prompts.list()).toHaveLength(2);
+  expect(e.prompts.get(unrelated.id)).toEqual(unrelated);
+  expect(e.prompts.get(prompt.id)).toEqual(edited);
+  expect(e.store.runs()).toEqual([]);
+  for (const copy of [firstCopy, secondCopy, extra]) {
+    const bundle = exportWorkflows(e.store, copy.workflow.id);
+    expect(bundle.prompts).toEqual([
+      expect.objectContaining({
+        id: edited.id,
+        revision: edited.revision,
+        content: edited.content,
+      }),
+    ]);
+    const agents = bundle.workflows.flatMap((workflow) =>
+      definitionSchema
+        .parse(workflow.versions[0].definition)
+        .nodes.flatMap((node) =>
+          node.kind === 'agent' ? [node.promptIds] : [],
+        ),
+    );
+    expect(agents.length).toBeGreaterThan(1);
+    expect(
+      agents.every((ids) => ids?.length === 1 && ids[0] === edited.id),
+    ).toBe(true);
+  }
 });
 it.each(['draft', 'version'])(
   'ignores an incompatible saved %s when listing and importing starters',
@@ -192,6 +253,7 @@ it('reuses an earlier sdlc-v2 copy and adds a new copy beside an original SDLC c
   expect(listed(later, 'sdlc')?.existing?.id).toBe(v2.id);
   expect(add(later)).toMatchObject({ created: false, workflow: { id: v2.id } });
   expect(later.store.workflows()).toHaveLength(1);
+  expect(later.prompts.list()).toEqual([]);
 });
 it('provisions a starter credential without a value, beside a variable of the same name, once for every copy', () => {
   const e = setup();
@@ -359,6 +421,7 @@ it('rolls back starter publication when its destination board revision is stale'
   expect(() => importStarter(e, request)).toThrow(/Board settings changed/);
   expect(e.store.workflows()).toHaveLength(0);
   expect(e.store.list('starterImports')).toHaveLength(0);
+  expect(e.prompts.list()).toEqual([]);
   request.boardSetup.choices[0].expectedRevision = board.revision;
   const added = importStarter(e, request);
   expect(e.boards.list()).toHaveLength(1);

@@ -90,15 +90,7 @@ export class Prompts {
           return saved;
         }
       }
-      const time = new Date().toISOString();
-      const prompt: SavedPrompt = {
-        ...content,
-        id: randomUUID(),
-        revision: 1,
-        createdAt: time,
-        updatedAt: time,
-      };
-      this.store.savePrompt(prompt);
+      const prompt = this.saveNew(randomUUID(), 1, content);
       if (receipt)
         this.store.put<PromptCreation>(creations, {
           ...receipt,
@@ -106,6 +98,30 @@ export class Prompts {
         });
       return prompt;
     });
+  }
+  /** Give starter copies a shared prompt while retaining any local edits. */
+  provision(id: string, input: PromptContent) {
+    return this.store.transaction(
+      () =>
+        this.store.get<SavedPrompt>('prompts', id) ??
+        this.saveNew(
+          id,
+          this.store.latestPromptRevision(id) + 1,
+          promptContentSchema.parse(input),
+        ),
+    );
+  }
+  private saveNew(id: string, revision: number, content: PromptContent) {
+    const time = new Date().toISOString();
+    const prompt: SavedPrompt = {
+      ...content,
+      id,
+      revision,
+      createdAt: time,
+      updatedAt: time,
+    };
+    this.store.savePrompt(prompt);
+    return prompt;
   }
   update(id: string, revision: number, input: PromptContent) {
     return this.store.transaction(() => {

@@ -11,7 +11,7 @@ export function registerWorkflowLibraryTools(
 ) {
   tool(
     'list_workflows',
-    'Compact summaries include folderId when filed. includeDraft:true returns full records. ownerWorkflowId:null selects library workflows, an ID selects children, omission selects all. source:folders lists folder IDs and names. source:starters lists bundled choices, starterId includes board setup. Versions may have gaps.',
+    'Compact summaries include folderId when filed. includeDraft:true returns full records. ownerWorkflowId:null selects library workflows, an ID selects children, omission selects all. source:folders lists folder IDs and names. source:starters lists bundled choices and previews shared prompt reuse or creation. starterId includes board setup. Versions may have gaps.',
     {
       source: z.enum(['library', 'starters', 'folders']).default('library'),
       starterId: z.string().min(1).max(64).optional(),
