@@ -288,6 +288,15 @@ it('copies the registered host path and keeps manual work and retention edits sc
       expect(await select.inputValue()).toBe('keep'),
     );
     expect(app.engine.folders.settings().days).toBe(null);
+    await select.selectOption('timed');
+    await days.fill('12');
+    await save.click();
+    await card.getByRole('status').filter({ hasText: 'Saved' }).waitFor();
+    expect(app.engine.folders.settings().days).toBe(12);
+    await select.selectOption('keep');
+    await save.click();
+    await card.getByRole('status').filter({ hasText: 'Saved' }).waitFor();
+    expect(app.engine.folders.settings().days).toBe(null);
     const runId = new URL(app.routes.terminal).pathname.split('/').at(-1)!;
     app.seedPendingCleanup();
     await page.setViewportSize({ width: 390, height: 844 });

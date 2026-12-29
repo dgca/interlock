@@ -16,7 +16,7 @@
 }
 .sharedForm {
   display: grid;
-  gap: 24px;
+  gap: var(--mantine-spacing-md);
   align-items: start;
 }
 .sharedCopy {
@@ -43,11 +43,6 @@
 }
 .limitMode {
   width: 124px;
-}
-.limitValueActions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 .limitInput {
   width: 88px;
@@ -211,12 +206,6 @@
   .sharedControls {
     gap: 8px;
     flex-wrap: wrap;
-  }
-  .limitMode {
-    width: 100%;
-  }
-  .limitValueActions {
-    gap: 8px;
   }
 }
 

@@ -253,8 +253,8 @@ function setInput(input: HTMLInputElement, value: string) {
   )!.set!.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
-function button(text: string) {
-  return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+function button(text: string, scope: ParentNode = document) {
+  return [...scope.querySelectorAll<HTMLButtonElement>('button')].find(
     (b) =>
       b.textContent?.trim() === text || b.getAttribute('aria-label') === text,
   )!;
@@ -270,13 +270,14 @@ it('saves Unlimited explicitly and accepts a larger numeric limit when returning
   await act(async () =>
     root.render(h(DesignSystemProvider, {}, h(ExecutionSettings))),
   );
+  const concurrency = container.querySelector('#concurrency')!;
   await act(async () => setLimitMode('unlimited'));
   expect(
     container.querySelector('#concurrency input:not([type="hidden"])'),
   ).toBeNull();
   expect(container.textContent).toContain('Start every ready assignment');
   rpc.manage.mockResolvedValueOnce({ revision: 1, concurrency: null });
-  await act(async () => button('Save limit').click());
+  await act(async () => button('Save', concurrency).click());
   expect(rpc.manage).toHaveBeenLastCalledWith({
     action: 'save_settings',
     expectedRevision: 0,
@@ -289,7 +290,7 @@ it('saves Unlimited explicitly and accepts a larger numeric limit when returning
   expect(input.value).toBe('3');
   await act(async () => setInput(input, '25'));
   rpc.manage.mockResolvedValueOnce({ revision: 2, concurrency: 25 });
-  await act(async () => button('Save limit').click());
+  await act(async () => button('Save', concurrency).click());
   expect(rpc.manage).toHaveBeenLastCalledWith({
     action: 'save_settings',
     expectedRevision: 1,

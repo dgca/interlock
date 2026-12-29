@@ -17,6 +17,7 @@ import {
 
 import { api, errorMessage } from '../../lib/api';
 import { trpc, useQuery, useQueryClient } from '../../lib/query';
+import { SettingsSaveRow } from '../../components/SettingsSaveRow';
 import { DurationInput } from '../workflows/DurationInput';
 import styles from './StallSettings.module.css';
 
@@ -315,7 +316,7 @@ export function StallSettings({
               showHeading={showHeading}
               onChange={(patch) => setPolicy((p) => ({ ...p, ...patch }))}
             />
-            <div className={styles.actions}>
+            <SettingsSaveRow>
               <Button
                 type="submit"
                 variant="primary"
@@ -323,9 +324,9 @@ export function StallSettings({
                   !dirty || busy || !stallPolicySchema.safeParse(policy).success
                 }
               >
-                {busy ? 'Saving…' : 'Save stall settings'}
+                {busy ? 'Saving…' : 'Save'}
               </Button>
-            </div>
+            </SettingsSaveRow>
           </fieldset>
         </form>
       ) : !error ? (
