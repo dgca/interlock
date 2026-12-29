@@ -107,6 +107,8 @@ Work summaries also include `workflowId`, optional `parentRunId`, optional `pare
 
 Work summaries omit prompts, inputs, output schemas, and execution instructions. `claim_work` returns the complete assignment. Use `fields: "full"` to inspect complete assignments before claiming. CLI callers can use `interlock work RUN_ID --summary`. The shared API exposes `work.summaries` and `work.list`.
 
+Built-in, connected, and custom executors receive the same captured Agent prompt. For a new assignment, its `prompt` begins with the Interlock assignment brief, followed by any saved guidance, workflow memory, and the task instructions. Use the composed prompt with the supplied `input`, `outputSchema`, and any `executionInstructions`. Existing assignments retain their captured text.
+
 For managed Agent nodes, use `executorMode: "harness"` with an enabled local profile ID in `executor`. An optional `model` is literal. To select an Agent preset, use `executorMode: "preset"` and its ID from `manage_model_aliases` in `model`; omit `executor`. Set workflow `agentModelMode: "preset"` to use its `agentModel` as a preset reference for inheriting nodes, or `literal` for a concrete model ID. For a focused workflow edit, set both fields with `update_settings`. Unsetting `agentModel` also clears its mode. Leave the mode omitted on existing settings to preserve legacy alias routing. See [managed execution](managed-executors.md#model-aliases).
 
 ## Manage an existing run's version

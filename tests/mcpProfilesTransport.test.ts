@@ -125,20 +125,31 @@ it('serves bounded tool profiles over MCP without changing the default tool set'
         arguments: {},
       });
       const [work] = (
-        listed.structuredContent as { items: { runId: string }[] }
+        listed.structuredContent as { items: { id: string; runId: string }[] }
       ).items;
       expect(work.runId).toBe(run.id);
+      expect(work).not.toHaveProperty('prompt');
+      const full = await client.callTool({
+        name: 'list_work',
+        arguments: { fields: 'full', runId: run.id },
+      });
+      const [assignment] = (
+        full.structuredContent as { items: { prompt: string }[] }
+      ).items;
+      expect(assignment.prompt).toMatch(/^## Interlock assignment\n\n/);
       const claimed = (
-        await client.callTool({
+        await stdio.callTool({
           name: 'claim_work',
-          arguments: { workId: (work as { id?: string }).id, workerId: 'w' },
+          arguments: { workId: work.id, workerId: 'w' },
         })
       ).structuredContent as {
         id: string;
         token: string;
+        prompt: string;
         tools: { name: string }[];
         executionInstructions: string;
       };
+      expect(claimed.prompt).toBe(assignment.prompt);
       expect(claimed.tools.map((t) => t.name)).toEqual(['run_checks']);
       expect(claimed.executionInstructions).toContain('call_work_tool');
       const called = await client.callTool({

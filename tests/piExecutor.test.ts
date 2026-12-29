@@ -1,7 +1,11 @@
 import { chmodSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
-import { executorProfileSchema, type WorkRequest } from '@interlock/core';
+import {
+  composePrompt,
+  executorProfileSchema,
+  type WorkRequest,
+} from '@interlock/core';
 import { piAdapter, piPermissions } from '../packages/runtime/src/executors/pi';
 import type { HarnessRun } from '../packages/runtime/src/executors/contracts';
 import { interlockTools } from '../packages/runtime/src/executors/interlockTools';
@@ -25,7 +29,7 @@ const work: WorkRequest = {
   maxAttempts: 1,
   createdAt: new Date().toISOString(),
   input: {},
-  prompt: 'Complete the assignment',
+  prompt: composePrompt('Complete the assignment', []),
   context: { mode: 'fresh', instructions: '', tools: [], skills: [] },
   outputSchema: {
     type: 'object',
@@ -91,10 +95,16 @@ it('continues a Pi session after a large tool event', async () => {
 it.each(['standard', 'read-only', 'full-access'] as const)(
   'enforces Pi %s permissions and waits through retries until settled',
   async (permissions) => {
-    const args = input();
+    const userMessages: string[] = [];
+    const args = input({
+      onTranscript: ({ kind, text }) => {
+        if (kind === 'user' && text) userMessages.push(text);
+      },
+    });
     args.profile.permissions = permissions;
     const result = await piAdapter.run(args);
     expect(result.output).toEqual({ ok: permissions !== 'read-only' });
+    expect(userMessages[0]).toContain(work.prompt);
     expect(args.request).toHaveBeenCalledTimes(
       permissions === 'standard' ? 1 : 0,
     );

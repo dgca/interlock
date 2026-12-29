@@ -1,7 +1,11 @@
 import { expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { chmodSync } from 'node:fs';
-import { executorProfileSchema, type WorkRequest } from '@interlock/core';
+import {
+  composePrompt,
+  executorProfileSchema,
+  type WorkRequest,
+} from '@interlock/core';
 import { claudeAdapter } from '../packages/runtime/src/executors/claude';
 import { codexAdapter } from '../packages/runtime/src/executors/codex';
 import {
@@ -27,7 +31,7 @@ const work: WorkRequest = {
   id: 'work',
   runId: 'run',
   nodeId: 'agent',
-  prompt: 'Return whether the test action was allowed',
+  prompt: composePrompt('Return whether the test action was allowed', []),
   input: { test: true },
   context: { mode: 'fresh', instructions: '', tools: [], skills: [] },
   outputSchema: {
@@ -39,6 +43,7 @@ const work: WorkRequest = {
 
 it('keeps the Claude SDK session and result after a large assistant event', async () => {
   const ids: string[] = [];
+  const userMessages: string[] = [];
   const result = await claudeAdapter.run({
     command,
     cwd: process.cwd(),
@@ -55,10 +60,14 @@ it('keeps the Claude SDK session and result after a large assistant event', asyn
     }),
     signal: new AbortController().signal,
     onSession: (id) => ids.push(id),
+    onTranscript: ({ kind, text }) => {
+      if (kind === 'user' && text) userMessages.push(text);
+    },
     onProgress() {},
     request: () => Promise.resolve({ allow: false }),
   });
   expect(ids).toEqual(['existing-native-session']);
+  expect(userMessages[0]).toContain(work.prompt);
   expect(result.output).toEqual({ ok: true });
 });
 
@@ -74,6 +83,7 @@ it('recovers a Codex result with trailing prose without changing the contract', 
     allOf: [{ properties: { ok: { const: false } } }],
   };
   const assignment = { ...work, outputSchema: contract };
+  const userMessages: string[] = [];
   const result = await codexAdapter.run({
     command,
     cwd: process.cwd(),
@@ -86,10 +96,14 @@ it('recovers a Codex result with trailing prose without changing the contract', 
     }),
     signal: new AbortController().signal,
     onSession() {},
+    onTranscript: ({ kind, text }) => {
+      if (kind === 'user' && text) userMessages.push(text);
+    },
     onProgress() {},
     request: async () => ({ allow: true }),
   });
   expect(result.output).toEqual({ ok: true });
+  expect(userMessages[0]).toContain(work.prompt);
   // Transport must not weaken runtime acceptance or require the optional path.
   expect(() =>
     assertOwnPropertyContract(contract, result.output, 'Result'),

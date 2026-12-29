@@ -236,6 +236,9 @@ describe('Session visibility & templates (Issue #243)', () => {
         );
 
         expect(capturedPayload).toBeDefined();
+        expect((capturedPayload as { prompt: string }).prompt).toMatch(
+          /^## Interlock assignment\n\n/,
+        );
         expect(capturedPayload.sessionName).toBe('GH-243 Agent assignment');
 
         const agentWork = (e.store as any)
@@ -443,6 +446,9 @@ describe('Session visibility & templates (Issue #243)', () => {
         await vi.waitFor(
           () => {
             expect(launchPayload).toBeDefined();
+            expect((launchPayload as { prompt: string }).prompt).toMatch(
+              /^## Interlock assignment\n\n/,
+            );
             expect(launchPayload.sessionName).toBe('launcher-TICKET-99');
           },
           { timeout: 5000 },

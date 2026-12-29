@@ -7,6 +7,7 @@ import { batchDefinition } from './fixtures/batch';
 import { Store } from '@interlock/storage';
 import {
   blankDefinition,
+  composePrompt,
   definitionSchema,
   nodeSchema,
   validateDefinition,
@@ -90,7 +91,7 @@ describe('durable harness execution', () => {
     const run = engine.start(publish(engine, composed(child)), ['item']).run;
     const work = engine.available(run.id)[0];
     expect(work.runId).not.toBe(run.id);
-    expect(work.prompt).toBe(originalPrompt);
+    expect(work.prompt).toBe(composePrompt(originalPrompt, []));
     expect(work.executionInstructions).toContain(
       'isolated subagent without inherited conversation history',
     );

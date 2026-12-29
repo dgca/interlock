@@ -145,9 +145,9 @@ it('keeps defaults pinned while opt-in upgrades use the new next-step config and
   complete(e, pinned.id);
   complete(e, opted.id);
   expect(e.run(pinned.id).version).toBe(1);
-  expect(e.available(pinned.id)[0].prompt).toBe('Old next instructions');
+  expect(e.available(pinned.id)[0].prompt).toMatch(/Old next instructions$/);
   expect(e.run(opted.id).version).toBe(2);
-  expect(e.available(opted.id)[0].prompt).toBe('Published fix');
+  expect(e.available(opted.id)[0].prompt).toMatch(/Published fix$/);
   expect(e.run(opted.id).executions.map((x) => x.version)).toEqual([1, 1, 2]);
   expect(e.runVersions.read({ runId: opted.id }).history.items).toEqual(
     expect.arrayContaining([
@@ -464,13 +464,13 @@ it('keeps active Batch parent stable while newly dispatched items inherit policy
     false,
   );
   const first = e.available(run.id)[0];
-  expect(first.prompt).not.toBe('New item');
+  expect(first.prompt).not.toMatch(/New item$/);
   complete(e, first.runId, 10);
   const second = e.available(run.id)[0];
   expect(second.runId).not.toBe(first.runId);
   expect(e.run(run.id).version).toBe(1);
   expect(e.run(second.runId).version).toBe(2);
-  expect(second.prompt).toBe('New item');
+  expect(second.prompt).toMatch(/New item$/);
   complete(e, second.runId, 20);
   expect(e.run(run.id)).toMatchObject({
     version: 2,
