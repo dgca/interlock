@@ -20,7 +20,7 @@ export const usage = [
   'delete <id> --yes',
   'import <json|@file> [--force | --revisions JSON] [--restore-deleted-versions] [--variable-bindings json|@file] [--board-setup json|@file] [--dry-run] [--publish] [--cascade] (bind or provision required variables; force changes drafts only; restoration requires original definitions; dry-run previews semantic diffs and board suggestions; publish/cascade publishes atomically)',
   'starters (list bundled choices, existing copies and optional board setup)',
-  'import-starter <starter-id> [--copy] [--request-id key] [--board-setup json|@file] (publishes a new copy without starting a run; board setup requires a new copy)',
+  'import-starter <starter-id> [--copy] [--request-id key] [--board-setup json|@file] (publishes a new copy without starting a run; SDLC and PR watcher share a saved prompt; board setup requires a new copy)',
   'export <id>',
   'publish <id> [--cascade]',
   'work-resources <json|@file> (inspect by workId or runId+executionId; release exact uncertain attempt after stop confirmation)',

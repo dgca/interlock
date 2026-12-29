@@ -35,6 +35,12 @@ More detail for each:
 - [Evaluate workflow comparison](https://github.com/dgca/interlock/blob/main/docs/workflow-evaluation.md). Reads the results of a [workflow comparison](testing-workflows.md#compare-two-published-versions).
 - [GitHub issue intake](https://github.com/dgca/interlock/blob/main/docs/integration-starters.md). On each issue it starts, it removes your label and adds a picked-up label. Adding it creates the `github_token` Secret without a value, or reuses one an earlier copy created. Set the value in **Variables** before the first run. It does not create an automation; add the schedule yourself.
 
+## Shared software delivery prompt
+
+Adding SDLC or Pull request watcher from **Starters** creates one **Software delivery guidance** prompt in **Prompts**. Every new copy of either starter uses that prompt for its Agent steps, including the owned workflows. The picker shows whether adding a copy creates or reuses the prompt. Edit it once for both starters. Future unpinned runs pick up your edits when they start.
+
+To use the prompt with an older copy, select it under **Saved prompts** in the relevant Agent steps and publish the workflow and any changed helpers. Update the parent’s version pins to use the new helper versions.
+
 ## Set up a board for SDLC
 
 SDLC suggests a **Software development** board with **Planning**, **Implementation**, **Review** and **Delivery** columns. When you add it, choose one:
@@ -80,7 +86,7 @@ In MCP, list starters with `list_workflows`:
 { "source": "starters" }
 ```
 
-The default `list_workflows` call still lists your library. Each choice has its metadata, references to existing copies and the ID of its suggested board. Add `"starterId"` to read one choice with its full board setup. Choices never include definitions or prompts.
+The default `list_workflows` call still lists your library. Each choice has its metadata, references to existing copies and the ID of its suggested board. The requirements text previews shared prompt creation or reuse. Add `"starterId"` to read one choice with its full board setup. Choices omit definitions and prompt bodies.
 
 Import with `import_workflows`:
 
@@ -89,6 +95,8 @@ Import with `import_workflows`:
 ```
 
 Add `"copy": true` and a new key for another copy. With `boardSetup`, use the starter's `requestId` for both keys. See [board setup choices](https://github.com/dgca/interlock/blob/main/docs/agent-workflows.md#choose-board-setup-on-import).
+
+After adding SDLC or Pull request watcher, find **Software delivery guidance** with `list_prompts`. Use `get_prompt` to see which drafts and published versions reference it.
 
 ## Reference
 

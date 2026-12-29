@@ -8,6 +8,8 @@
 
 Open **Workflows → Import → Starters**, select **Pull request watcher** and choose **Add to library**. From the CLI: `interlock import-starter pr-watcher`. Nothing runs. Each import publishes the watcher with two workflows it owns: **Pull request fix**, which runs the fixer, and its own copy of SDLC's Change review.
 
+The fixer and reviewer use the [Software delivery guidance prompt](starter-workflows.md#shared-software-delivery-prompt), shared with the SDLC starter.
+
 It needs:
 
 - The [GitHub CLI](https://cli.github.com/) on the PATH of the Interlock process, signed in to an account that can read the pull request (`gh auth status`).

@@ -58,6 +58,16 @@ const bundleRoot = (bundle: StarterBundle) => {
 const sdlcV2Bundle = sdlcV2 as StarterBundle;
 const prWatcherBundle = prWatcher as StarterBundle;
 const intakeBundle = issueIntake as StarterBundle;
+const softwareDeliveryGuidance = {
+  id: 'ea139c6a-6c01-46e7-97b0-ef89e508ea53',
+  name: 'Software delivery guidance',
+  description: 'Shared guidance for coding and review assignments.',
+  content: [
+    '- Make routine, reversible decisions yourself. Use the original request and repo conventions to resolve ambiguity. Record assumptions that materially affect the result.',
+    '- Use the artifact locations specified by the assignment for plans, review findings, and verification evidence. Keep the handoff focused on the result, what you verified, and any open issues.',
+    '- Escalate when progress requires missing access, required approval, or a decision that would materially change the requested outcome. Explain what is blocked, what you tried, and what you need. Respect the workflow’s explicit approval gates.',
+  ].join('\n'),
+};
 const catalog = [
   {
     id: 'sdlc',
@@ -66,6 +76,7 @@ const catalog = [
     trackedAs: 'sdlc-v2',
     template: bundleRoot(sdlcV2Bundle),
     bundle: sdlcV2Bundle,
+    sharedPrompt: softwareDeliveryGuidance,
     boardSuggestion: sdlcBoard,
     summary:
       'Plan, build, and review a change, with its own Plan and Change review.',
@@ -76,6 +87,7 @@ const catalog = [
     id: 'pr-watcher',
     template: bundleRoot(prWatcherBundle),
     bundle: prWatcherBundle,
+    sharedPrompt: softwareDeliveryGuidance,
     boardSuggestion: undefined,
     summary:
       'Experimental. Fix failing checks and trusted review comments on a pull request.',
@@ -103,6 +115,8 @@ const catalog = [
 ] as const;
 type Starter = (typeof catalog)[number];
 const bundleOf = (s: Starter) => ('bundle' in s ? s.bundle : undefined);
+const sharedPromptOf = (s: Starter) =>
+  'sharedPrompt' in s ? s.sharedPrompt : undefined;
 /** The identity copies are tracked under, and helper identities start with. */
 const trackedId = (s: Starter) => ('trackedAs' in s ? s.trackedAs : s.id);
 /** Earlier catalog identities that still select a starter. */
@@ -220,6 +234,22 @@ function setupForCopy(
   };
 }
 
+function starterDefinition(source: unknown, promptId?: string) {
+  const definition = definitionSchema.parse(source);
+  if (!promptId) return definition;
+  return {
+    ...definition,
+    nodes: definition.nodes.map((node) =>
+      node.kind === 'agent'
+        ? {
+            ...node,
+            promptIds: [...new Set([promptId, ...(node.promptIds ?? [])])],
+          }
+        : node,
+    ),
+  };
+}
+
 /**
  * Give a new root copy its own published copies of the bundle's helpers, owned
  * by it, and point the root's Workflow steps at them. Each helper keeps a
@@ -231,6 +261,7 @@ function addHelpers(
   bundle: StarterBundle,
   rootId: string,
   publishedBy?: string,
+  promptId?: string,
 ) {
   const ids = new Map<string, { id: string; version: number }>();
   for (const helper of bundle.workflows) {
@@ -238,7 +269,7 @@ function addHelpers(
     const copy = engine.create(
       helper.name,
       helper.description,
-      definitionSchema.parse(helper.versions.at(-1)!.definition),
+      starterDefinition(helper.versions.at(-1)!.definition, promptId),
       rootId,
     );
     engine.publish(copy.id, false, publishedBy);
@@ -280,6 +311,14 @@ export function listStarters(
   return chosen.map((s) => {
     const definition = definitionSchema.parse(s.template.definition),
       copy = existing(engine, s);
+    const sharedPrompt = sharedPromptOf(s);
+    const hasSharedPrompt =
+      sharedPrompt && engine.store.get('prompts', sharedPrompt.id);
+    const promptPreview = sharedPrompt
+      ? hasSharedPrompt
+        ? ' New copies reuse your shared software delivery prompt.'
+        : ` Adding a copy creates the shared prompt “${sharedPrompt.name}”.`
+      : '';
     const boardSetup =
       detail &&
       s.boardSuggestion &&
@@ -293,7 +332,7 @@ export function listStarters(
       id: s.id,
       name: s.template.name,
       description: s.summary,
-      requirements: s.requirements,
+      requirements: s.requirements + promptPreview,
       nodeCount: definition.nodes.length,
       ...(s.boardSuggestion ? { board: s.boardSuggestion.id } : {}),
       ...(boardSetup ? { boardSetup } : {}),
@@ -360,7 +399,6 @@ export function importStarter(
         ...(prior.boardSetup ? { boardSetup: prior.boardSetup } : {}),
       };
     }
-    const definition = definitionSchema.parse(starter.template.definition);
     const found = q.copy ? undefined : existing(engine, starter);
     if (q.boardSetup && !starter.boardSuggestion)
       throw new InterlockError('This starter has no suggested board.');
@@ -368,13 +406,18 @@ export function importStarter(
       throw new InterlockError(
         'Choose another copy to set up a board for this starter.',
       );
-    if (!found) provisionStarterVariables(engine, bundleOf(starter)?.variables);
+    const bundle = bundleOf(starter);
+    const sharedPrompt = sharedPromptOf(starter);
+    if (!found) {
+      provisionStarterVariables(engine, bundle?.variables);
+      if (sharedPrompt) engine.prompts.provision(sharedPrompt.id, sharedPrompt);
+    }
     const workflow =
       found ??
       engine.create(
         starter.template.name,
         starter.template.description,
-        definition,
+        starterDefinition(starter.template.definition, sharedPrompt?.id),
       );
     let boardSetup: BoardImportResult | undefined;
     if (!found) {
@@ -397,7 +440,6 @@ export function importStarter(
           );
         }
       }
-      const bundle = bundleOf(starter);
       if (bundle)
         addHelpers(
           engine,
@@ -405,6 +447,7 @@ export function importStarter(
           bundle,
           workflow.id,
           publishedBy,
+          sharedPrompt?.id,
         );
       engine.publish(workflow.id, false, publishedBy);
     }
