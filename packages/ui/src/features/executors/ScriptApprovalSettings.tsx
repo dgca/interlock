@@ -8,6 +8,7 @@ import {
 } from '../../design-system';
 import { api, errorMessage } from '../../lib/api';
 import { trpc, useQuery, useQueryClient } from '../../lib/query';
+import { SettingsSaveRow } from '../../components/SettingsSaveRow';
 import styles from './Harnesses.module.css';
 
 const choices: { value: ScriptApprovalMode; label: string; help: string }[] = [
@@ -117,6 +118,8 @@ export function ScriptApprovalSettings({
           }}
           data={choices.map(({ value, label }) => ({ value, label }))}
         />
+      </div>
+      <SettingsSaveRow>
         <Button
           type="submit"
           variant="primary"
@@ -127,7 +130,7 @@ export function ScriptApprovalSettings({
         <VisuallyHidden role="status">
           {saved ? 'Script approval saved.' : ''}
         </VisuallyHidden>
-      </div>
+      </SettingsSaveRow>
     </form>
   );
 }

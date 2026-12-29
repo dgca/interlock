@@ -16,6 +16,7 @@ import {
 } from '../../design-system';
 import { api, errorMessage } from '../../lib/api';
 import { trpc, useQuery, useQueryClient } from '../../lib/query';
+import { SettingsSaveRow } from '../../components/SettingsSaveRow';
 import { permissionLabels, permissionOptions } from './permissions';
 import styles from './Harnesses.module.css';
 
@@ -137,13 +138,15 @@ export function DefaultPermissionsSettings({
             ...permissionOptions,
           ]}
         />
+      </div>
+      <SettingsSaveRow>
         <Button type="submit" variant="primary" disabled={!dirty || busy}>
           {busy ? 'Saving…' : saved && !dirty ? 'Saved' : 'Save'}
         </Button>
         <VisuallyHidden role="status">
           {saved ? 'Default agent permissions saved.' : ''}
         </VisuallyHidden>
-      </div>
+      </SettingsSaveRow>
     </form>
   );
 }

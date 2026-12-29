@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SettingsSaveRow } from '../../components/SettingsSaveRow';
 import {
   Button,
   NativeSelect,
@@ -143,7 +144,8 @@ export function FolderRetention({
             </Alert>
           )}
           <ActionError message={current.lastError ?? ''} />
-          <Group>
+          <SettingsSaveRow>
+            {saved && <Text role="status">Saved</Text>}
             <Button
               variant="primary"
               disabled={!valid || !dirty || busy}
@@ -151,8 +153,7 @@ export function FolderRetention({
             >
               Save
             </Button>
-            {saved && <Text role="status">Saved</Text>}
-          </Group>
+          </SettingsSaveRow>
         </fieldset>
       )}
       <ActionError

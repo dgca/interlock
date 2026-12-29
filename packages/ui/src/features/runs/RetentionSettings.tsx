@@ -19,6 +19,7 @@ import { retentionPolicySchema, type RetentionPolicy } from '@interlock/core';
 
 import { api, errorMessage } from '../../lib/api';
 import { trpc, useQuery, useQueryClient } from '../../lib/query';
+import { SettingsSaveRow } from '../../components/SettingsSaveRow';
 import styles from './RetentionSettings.module.css';
 
 type Settings = Awaited<ReturnType<typeof api.runs.retentionSettings.query>>;
@@ -47,6 +48,7 @@ type RetentionSettingsProps = {
   onDirty?: (dirty: boolean) => void;
   onBusy?: (busy: boolean) => void;
   showHeading?: boolean;
+  executionCard?: boolean;
 };
 
 export function RetentionSettings(props: RetentionSettingsProps) {
@@ -67,6 +69,7 @@ function RetentionSettingsForm({
   onDirty,
   onBusy,
   showHeading = true,
+  executionCard = false,
 }: RetentionSettingsProps) {
   const queryClient = useQueryClient();
   const settingsQuery = useQuery(
@@ -270,7 +273,7 @@ function RetentionSettingsForm({
               Cleanup permanently deletes run inputs, outputs, and usage. Active
               runs and protected history are kept. Changes apply when saved.
             </Text>
-            <Group gap="sm" justify="flex-end">
+            <SettingsSaveRow>
               <Text size="sm" role="status">
                 {saved ? 'Retention settings saved.' : ''}
               </Text>
@@ -279,9 +282,13 @@ function RetentionSettingsForm({
                 variant="primary"
                 disabled={!dirty || !valid || busy || loading}
               >
-                {busy ? 'Saving…' : 'Save retention settings'}
+                {busy
+                  ? 'Saving…'
+                  : executionCard
+                    ? 'Save'
+                    : 'Save retention settings'}
               </Button>
-            </Group>
+            </SettingsSaveRow>
           </fieldset>
         </form>
       ) : !error ? (

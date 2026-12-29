@@ -18,6 +18,7 @@ import { executorSettingsSchema } from '@interlock/core';
 
 import { api, errorMessage } from '../../lib/api';
 import { trpc, useQuery, useQueryClient } from '../../lib/query';
+import { SettingsSaveRow } from '../../components/SettingsSaveRow';
 import styles from './Harnesses.module.css';
 
 export function ExecutionSettings({
@@ -179,46 +180,46 @@ export function ExecutionSettings({
                   { value: 'unlimited', label: 'Unlimited' },
                 ]}
               />
-              <div className={styles.limitValueActions}>
-                {mode === 'limited' && (
-                  <NumberInput
-                    id={inputId}
-                    aria-labelledby={`${inputId}-label`}
-                    min={1}
-                    allowDecimal={false}
-                    allowNegative={false}
-                    value={value}
-                    onChange={(value) => {
-                      setValue(value);
-                      setSaved(false);
-                    }}
-                    disabled={busy || loading}
-                    className={styles.limitInput}
-                  />
-                )}
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={
-                    !valid ||
-                    busy ||
-                    loading ||
-                    concurrency === settings.concurrency
-                  }
-                >
-                  {busy
-                    ? 'Saving…'
-                    : loading
-                      ? 'Loading…'
-                      : saved
-                        ? 'Saved'
-                        : 'Save limit'}
-                </Button>
-                <VisuallyHidden role="status">
-                  {saved ? 'Concurrent assignment limit saved.' : ''}
-                </VisuallyHidden>
-              </div>
+              {mode === 'limited' && (
+                <NumberInput
+                  id={inputId}
+                  aria-labelledby={`${inputId}-label`}
+                  min={1}
+                  allowDecimal={false}
+                  allowNegative={false}
+                  value={value}
+                  onChange={(value) => {
+                    setValue(value);
+                    setSaved(false);
+                  }}
+                  disabled={busy || loading}
+                  className={styles.limitInput}
+                />
+              )}
             </div>
+            <SettingsSaveRow>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={
+                  !valid ||
+                  busy ||
+                  loading ||
+                  concurrency === settings.concurrency
+                }
+              >
+                {busy
+                  ? 'Saving…'
+                  : loading
+                    ? 'Loading…'
+                    : saved
+                      ? 'Saved'
+                      : 'Save'}
+              </Button>
+              <VisuallyHidden role="status">
+                {saved ? 'Concurrent assignment limit saved.' : ''}
+              </VisuallyHidden>
+            </SettingsSaveRow>
           </form>
         ) : !error ? (
           <Skeleton
@@ -243,7 +244,11 @@ export function ExecutionSettings({
       </div>
       <section id="history-retention" className={workspacePage.card}>
         <h3 className={styles.settingsHeading}>History retention</h3>
-        <RetentionSettings showHeading={false} onDirty={setRetentionDirty} />
+        <RetentionSettings
+          showHeading={false}
+          executionCard
+          onDirty={setRetentionDirty}
+        />
       </section>
       <section id="folder-retention" className={workspacePage.card}>
         <h3 className={styles.settingsHeading}>Run folder retention</h3>

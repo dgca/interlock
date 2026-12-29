@@ -1,7 +1,220 @@
 import { chromium } from 'playwright';
 import { expect, it } from 'vitest';
 import { openBrowserApp } from './app';
+import { parallelDefinition } from '../fixtures/parallel';
 import type { DesktopStatus, LibraryMode } from '@interlock/core/desktop';
+
+it('keeps Execution settings drafts independent across a shared revision conflict', async () => {
+  const app = await openBrowserApp();
+  const browser = await chromium.launch();
+  let finishSave!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finishSave = resolve;
+  });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1360, height: 900 },
+    });
+    page.setDefaultTimeout(5000);
+    await page.goto(app.url + '/workflows');
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByRole('link', { name: 'Execution', exact: true }).click();
+    const permissions = page.locator('#default-permissions');
+    const concurrency = page.locator('#concurrency');
+    const mode = concurrency.getByLabel('Assignment limit mode');
+    const limit = concurrency.getByLabel('Concurrent assignments', {
+      exact: true,
+    });
+    const level = permissions.getByLabel('Default agent permissions');
+    const savePermissions = permissions.getByRole('button', {
+      name: 'Save',
+      exact: true,
+    });
+    const saveLimit = concurrency.getByRole('button', {
+      name: 'Save',
+      exact: true,
+    });
+    const keepEditing = async () => {
+      await page.getByRole('link', { name: 'Harnesses', exact: true }).click();
+      await page.getByRole('button', { name: 'Keep editing' }).click();
+    };
+    await limit.waitFor();
+    expect(await limit.inputValue()).toBe('3');
+    expect(await level.inputValue()).toBe('');
+    expect(await saveLimit.isDisabled()).toBe(true);
+    expect(await savePermissions.isDisabled()).toBe(true);
+    await limit.clear();
+    expect(await saveLimit.isDisabled()).toBe(true);
+    await level.selectOption('standard');
+    await mode.selectOption('unlimited');
+    expect(await limit.count()).toBe(0);
+
+    const manage = '**/trpc/executors.manage*';
+    let saves = 0;
+    await page.route(manage, async (route) => {
+      saves++;
+      await pending;
+      await route.continue();
+    });
+    await saveLimit.click();
+    expect(
+      await concurrency.getByRole('button', { name: 'Saving…' }).isDisabled(),
+    ).toBe(true);
+    expect(await mode.isDisabled()).toBe(true);
+    await keepEditing();
+    finishSave();
+    await concurrency.getByText('Concurrent assignment limit saved.').waitFor();
+    expect(saves).toBe(1);
+    await page.unroute(manage);
+    expect(app.engine.executors.settings()).toMatchObject({
+      concurrency: null,
+    });
+    expect(app.engine.executors.settings().defaultPermissions).toBeUndefined();
+    expect(await level.inputValue()).toBe('standard');
+    await keepEditing();
+    await savePermissions.click();
+    await permissions.getByText('Default agent permissions saved.').waitFor();
+
+    await page.reload();
+    await level.waitFor();
+    expect(await level.inputValue()).toBe('standard');
+    expect(await mode.inputValue()).toBe('unlimited');
+    await mode.selectOption('limited');
+    await limit.fill('5');
+    await level.selectOption('read-only');
+    await savePermissions.click();
+    await permissions.getByText('Default agent permissions saved.').waitFor();
+    await saveLimit.click();
+    await concurrency
+      .getByRole('alert')
+      .filter({ hasText: 'Reload before saving' })
+      .waitFor();
+    expect(await limit.inputValue()).toBe('5');
+    expect(app.engine.executors.settings()).toMatchObject({
+      concurrency: null,
+      defaultPermissions: 'read-only',
+    });
+    await concurrency.getByRole('button', { name: 'Reload settings' }).click();
+    await limit.waitFor({ state: 'hidden' });
+    await mode.selectOption('limited');
+    await limit.fill('5');
+    await limit.press('Tab');
+    expect(
+      await saveLimit.evaluate((button) => document.activeElement === button),
+    ).toBe(true);
+    await page.keyboard.press('Enter');
+    await concurrency.getByText('Concurrent assignment limit saved.').waitFor();
+    expect(app.engine.executors.settings()).toMatchObject({
+      concurrency: 5,
+      defaultPermissions: 'read-only',
+    });
+
+    const stall = page.locator('#stall-settings');
+    await stall.getByRole('switch', { name: 'Unclaimed stall' }).check();
+    await stall
+      .getByRole('spinbutton', { name: /^Unclaimed threshold/ })
+      .fill('8');
+    await stall.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect
+      .poll(() => app.engine.stalls.settings().policy)
+      .toMatchObject({
+        unclaimedStallMs: 480000,
+      });
+    const approval = page.locator('#script-approval');
+    await approval
+      .getByLabel('Scripts that need approval')
+      .selectOption('imports_and_agents');
+    await approval.getByRole('button', { name: 'Save', exact: true }).click();
+    await approval.getByText('Script approval saved.').waitFor();
+    expect(app.engine.scriptApprovals.settings().mode).toBe(
+      'imports_and_agents',
+    );
+  } finally {
+    finishSave();
+    await browser.close();
+    await app.close();
+  }
+});
+
+it('keeps history retention Save and status refresh separate', async () => {
+  const app = await openBrowserApp();
+  const browser = await chromium.launch();
+  try {
+    const workflow = app.engine.create(
+      'Review fixture',
+      '',
+      parallelDefinition(),
+    );
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+    });
+    page.setDefaultTimeout(5000);
+    await page.goto(app.url + '/settings/ai?tab=execution');
+    const history = page.locator('#history-retention');
+    const cleanupMode = history.getByLabel('Automatic cleanup');
+    const age = history.getByLabel('Maximum age in days');
+    const save = history.getByRole('button', { name: 'Save', exact: true });
+    const refresh = history.getByRole('button', { name: 'Refresh status' });
+    await cleanupMode.selectOption('enabled');
+    expect(await save.isDisabled()).toBe(true);
+    await age.fill('90');
+    const statusRead = page.waitForResponse('**/trpc/runs.retentionStatus*');
+    await save.click();
+    await statusRead;
+    await history.getByText('Retention settings saved.').waitFor();
+    expect(app.engine.retention.settings({}).policy).toEqual({
+      maxAgeDays: 90,
+    });
+
+    await age.fill('120');
+    const statusRoute = '**/trpc/runs.retentionStatus*';
+    await page.route(statusRoute, (route) => route.abort());
+    await refresh.click();
+    const retry = history.getByRole('button', { name: 'Retry status' });
+    await retry.waitFor();
+    await page.unroute(statusRoute);
+    await retry.click();
+    await retry.waitFor({ state: 'hidden' });
+    expect(await age.inputValue()).toBe('120');
+    expect(app.engine.retention.settings({}).policy).toEqual({
+      maxAgeDays: 90,
+    });
+
+    for (const [path, scope, mode] of [
+      ['/runs', 'Library', 'enabled'],
+      [`/workflows/${workflow.id}?view=runs`, 'Workflow', 'inherit'],
+    ]) {
+      await page.goto(app.url + path);
+      const settings = page.getByRole('button', { name: 'History settings' });
+      await settings.click();
+      await page.getByRole('menuitem', { name: 'Retention settings' }).click();
+      const dialog = page.getByRole('dialog', {
+        name: `${scope} history retention`,
+      });
+      expect(await dialog.getByLabel('Automatic cleanup').inputValue()).toBe(
+        mode,
+      );
+      expect(
+        await dialog
+          .getByRole('button', { name: 'Save retention settings' })
+          .isDisabled(),
+      ).toBe(true);
+      await dialog
+        .getByRole('button', { name: 'Close', exact: true })
+        .last()
+        .click();
+      await dialog.waitFor({ state: 'hidden' });
+      await expect
+        .poll(() =>
+          settings.evaluate((button) => document.activeElement === button),
+        )
+        .toBe(true);
+    }
+  } finally {
+    await browser.close();
+    await app.close();
+  }
+});
 
 it.each([1200, 390])(
   'keeps the Settings header in place past the end of Execution at %dpx',
@@ -10,6 +223,7 @@ it.each([1200, 390])(
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage({ viewport: { width, height: 640 } });
+      page.setDefaultTimeout(4000);
       await page.goto(app.url + '/settings/ai?tab=execution');
       const title = page.getByRole('heading', {
         name: 'Settings',
@@ -18,6 +232,33 @@ it.each([1200, 390])(
       const tabs = page.getByRole('navigation', { name: 'Settings sections' });
       const scriptApproval = page.getByLabel('Scripts that need approval');
       await scriptApproval.waitFor();
+      for (const [id, field] of [
+        ['default-permissions', page.getByLabel('Default agent permissions')],
+        [
+          'concurrency',
+          page.getByLabel('Concurrent assignments', { exact: true }),
+        ],
+        [
+          'stall-settings',
+          page.getByText('Managed idle recovery', { exact: true }),
+        ],
+        ['history-retention', page.getByText(/^Cleanup permanently deletes/)],
+        ['folder-retention', page.getByLabel('Run folders', { exact: true })],
+        ['script-approval', scriptApproval],
+      ] as const) {
+        const card = page.locator('#' + id);
+        const save = card.getByRole('button', { name: 'Save', exact: true });
+        const insets = await card.evaluate((node) => ({
+          right: node.getBoundingClientRect().right,
+          padding: parseFloat(getComputedStyle(node).paddingRight),
+        }));
+        const button = (await save.boundingBox())!;
+        const control = (await field.boundingBox())!;
+        expect(button.x + button.width).toBeCloseTo(
+          insets.right - insets.padding,
+        );
+        expect(button.y).toBeGreaterThan(control.y + control.height);
+      }
       const top = async (element: typeof title) =>
         element.evaluate((node) => node.getBoundingClientRect().top);
       const titleTop = await top(title);

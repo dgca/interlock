@@ -63,7 +63,7 @@ it('Reload restores valid stall settings even when value and revision match an i
     root.render(h(DesignSystemProvider, { env: 'test' }, h(StallSettings))),
   );
   await fill('2');
-  await act(async () => button('Save stall settings').click());
+  await act(async () => button('Save').click());
   expect(container.textContent).toContain('Save unavailable');
   await act(async () => {
     unit().value = '86400000';
@@ -79,12 +79,12 @@ it('Reload restores valid stall settings even when value and revision match an i
   expect(input().validity.valid).toBe(true);
   expect(input().validationMessage).toBe('');
   await fill('2');
-  expect(button('Save stall settings').disabled).toBe(false);
+  expect(button('Save').disabled).toBe(false);
   mocks.configure.mockResolvedValueOnce({
     revision: 8,
     policy: { unclaimedStallMs: 2 },
   });
-  await act(async () => button('Save stall settings').click());
+  await act(async () => button('Save').click());
   expect(mocks.configure).toHaveBeenLastCalledWith({
     expectedRevision: 7,
     policy: { unclaimedStallMs: 2 },
@@ -112,7 +112,7 @@ it('uses library switches to configure and disable thresholds and idle recovery'
   await toggle('Claimed idle stall');
   await toggle('Managed idle recovery');
   await fill('7');
-  await act(async () => button('Save stall settings').click());
+  await act(async () => button('Save').click());
   expect(mocks.configure).toHaveBeenLastCalledWith({
     expectedRevision: 2,
     policy: {
@@ -123,7 +123,7 @@ it('uses library switches to configure and disable thresholds and idle recovery'
   await toggle('Managed idle recovery');
   await toggle('Claimed idle stall');
   expect(container.querySelector('input[type="number"]')).toBeNull();
-  await act(async () => button('Save stall settings').click());
+  await act(async () => button('Save').click());
   expect(mocks.configure).toHaveBeenLastCalledWith({
     expectedRevision: 3,
     policy: { claimedIdleStallMs: undefined, idleRecovery: undefined },
@@ -144,7 +144,7 @@ it('keeps zero-attempt recovery off until enabled and requires a positive count'
   const recovery = document.getElementById(label.htmlFor) as HTMLInputElement;
   expect(recovery.checked).toBe(false);
   expect(input()).toBeNull();
-  expect(button('Save stall settings').disabled).toBe(true);
+  expect(button('Save').disabled).toBe(true);
   expect(mocks.configure).not.toHaveBeenCalled();
   await act(async () => recovery.click());
   expect(recovery.checked).toBe(true);
@@ -153,6 +153,6 @@ it('keeps zero-attempt recovery off until enabled and requires a positive count'
   await fill('0');
   expect(recovery.checked).toBe(true);
   expect(input().validity.valid).toBe(false);
-  await act(async () => button('Save stall settings').click());
+  await act(async () => button('Save').click());
   expect(mocks.configure).not.toHaveBeenCalled();
 });
