@@ -1,3 +1,4 @@
+import { useSettingsQuitSave } from '../../lib/settingsQuit';
 import { useEffect, useState } from 'react';
 import { SettingsSaveRow } from '../../components/SettingsSaveRow';
 import {
@@ -27,6 +28,7 @@ export function FolderRetention({
     days: string | number;
   }>();
   const [busy, setBusy] = useState(false);
+  useSettingsQuitSave(busy);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
   const current = query.data;

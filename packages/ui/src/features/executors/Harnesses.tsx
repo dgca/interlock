@@ -11,7 +11,7 @@ import {
   workspacePage,
 } from '../../design-system';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 
 import { Settings as Gear, Info, Plug, RefreshCw, Plus } from 'lucide-react';
@@ -74,9 +74,13 @@ export function Harnesses({
   const restoredFocus = useRef<string>(undefined);
   const activeTab = aiSettingsTab(location);
   const [dirty, limitDirty] = useState(false);
-  const { busy: saving, beginSave, finishSave } = useEditorDraft(dirty);
-  useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
-  useEffect(() => () => onDirty?.(false), [onDirty]);
+  const {
+    busy: saving,
+    beginSave,
+    finishSave,
+  } = useEditorDraft(dirty, dirty, true);
+  useLayoutEffect(() => onDirty?.(dirty), [dirty, onDirty]);
+  useLayoutEffect(() => () => onDirty?.(false), [onDirty]);
   const principal = useHostedPrincipal();
   const canManageRunners = !principal || principal.scope === 'admin';
   const request = useRef(0);

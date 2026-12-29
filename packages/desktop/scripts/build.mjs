@@ -27,7 +27,7 @@ await build({
 });
 
 await build({
-  entryPoints: ['preload', 'cliPreload'].map((name) =>
+  entryPoints: ['preload', 'cliPreload', 'quitPreload'].map((name) =>
     resolve(desktopRoot, 'src', name + '.ts'),
   ),
   outdir: distDir,

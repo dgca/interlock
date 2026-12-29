@@ -154,7 +154,11 @@ function IntegrationEditor({
     deepLinkTemplate,
   } = draft;
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
-  const { busy: saving, beginSave, finishSave } = useEditorDraft(dirty);
+  const {
+    busy: saving,
+    beginSave,
+    finishSave,
+  } = useEditorDraft(dirty, dirty, true);
   const [error, setError] = useState('');
   const [readError, setReadError] = useState('');
   const [uncertain, setUncertain] = useState(false);

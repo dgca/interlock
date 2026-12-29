@@ -1,3 +1,4 @@
+import { useSettingsQuitSave } from '../../lib/settingsQuit';
 import { useEffect, useState } from 'react';
 import type { ScriptApprovalMode } from '@interlock/core';
 import {
@@ -52,6 +53,7 @@ export function ScriptApprovalSettings({
   const query = useQuery(trpc.scripts.settings.queryOptions());
   const [mode, setMode] = useState<ScriptApprovalMode>();
   const [busy, setBusy] = useState(false);
+  useSettingsQuitSave(busy);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
   const { controlledByConfig, source } = readApprovalPolicy(query.data);

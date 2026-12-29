@@ -39,7 +39,7 @@ import { useDraftDismissal } from '../../lib/useDraftDismissal';
 import { useEditorDraft } from '../../lib/useEditorDraft';
 import { trpc, useQuery, useQueryClient } from '../../lib/query';
 import { ModelSettings } from './ModelSettings';
-import { readModelAlias } from './modelAliasApi';
+import { missingPreset, readModelAlias } from './modelAliasApi';
 
 import {
   harnessLabel,
@@ -70,13 +70,6 @@ function presetHarnessLabel(
   if (!supportsPresetPermissions(profile, permissions))
     return `${label} · cannot enforce permissions`;
   return label;
-}
-
-function missingPreset(error: unknown) {
-  return (
-    isConfirmedWriteRejection(error) &&
-    errorMessage(error).endsWith('does not exist.')
-  );
 }
 
 export function AgentPresets({
@@ -368,7 +361,11 @@ function PresetEditor({
     candidates: alias?.candidates ?? [{ model: '' }],
   };
   const dirty = JSON.stringify(current) !== JSON.stringify(initial);
-  const { busy: saving, beginSave, finishSave } = useEditorDraft(dirty);
+  const {
+    busy: saving,
+    beginSave,
+    finishSave,
+  } = useEditorDraft(dirty, dirty, true);
   const busy = saving || checking;
   const dismissal = useDraftDismissal(dirty, busy, onClose);
   const conflict = Boolean(
@@ -505,6 +502,7 @@ function PresetEditor({
   };
   const form = (
     <form
+      data-settings-quit-draft
       className={styles.editor}
       onSubmit={(event) => {
         event.preventDefault();

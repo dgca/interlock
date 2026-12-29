@@ -1,3 +1,4 @@
+import { useSettingsQuitSave } from '../../lib/settingsQuit';
 import {
   NativeSelect,
   Switch,
@@ -254,6 +255,7 @@ export function StallSettings({
     actionError ||
     (settingsQuery.error ? errorMessage(settingsQuery.error) : '');
   const [busy, setBusy] = useState(false);
+  useSettingsQuitSave(busy);
   const [loadGeneration, setLoadGeneration] = useState(0);
   const dirty =
     !!saved && JSON.stringify(saved.policy) !== JSON.stringify(policy);

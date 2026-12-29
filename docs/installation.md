@@ -36,7 +36,7 @@ On macOS you can run Interlock as an app instead of from a terminal. It includes
 
 The app and CLI use `~/.interlock/interlock.db` and `http://127.0.0.1:4310` by default. The Mac app remembers a different folder when you [change the data location](#change-the-mac-data-location).
 
-- **Closing the window does not stop Interlock.** It keeps running in the Dock and the menu bar, and notifies you when a run fails or needs you. Choose **Quit Interlock** to stop it. Quitting asks first when runs are active, because it ends them.
+- **Closing the window does not stop Interlock.** It keeps running in the Dock and the menu bar, and notifies you when a run fails or needs you. Choose **Quit Interlock** to stop it. If you have unsaved Settings changes, choose **Keep editing** to cancel or **Discard and quit** to continue. If the app owns the engine and runs are still active, Interlock asks before ending them.
 - **If `interlock` is already running in a terminal,** the app connects when it can verify the engine uses the same database and token path. When the terminal process stops, the app starts its own engine.
 - **Workflows without their own directory run in your home folder,** not the folder where you started the CLI. Pick another folder with **Change Default Working Directory…** in the menu, and set a directory on workflows that depend on one.
 - **Tools on your `PATH` are available.** The app reads the `PATH` from your login shell, so Scripts and agents find tools installed with Homebrew, mise, nvm or asdf.

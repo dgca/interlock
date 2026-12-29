@@ -1,3 +1,4 @@
+import './quitPreload.js';
 import { contextBridge, ipcRenderer } from 'electron';
 import type { UpdaterStatus } from './updater.js';
 

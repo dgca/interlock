@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router';
 import type { AppContext } from '../App';
+import { replaceDiscardConfirmation } from './settingsQuit';
 import { DiscardChangesDialog } from '../components/DiscardChangesDialog';
 
 export function useDraftDismissal(
@@ -11,6 +12,13 @@ export function useDraftDismissal(
   const navigationBlocked = useOutletContext<AppContext | null>()
     ?.editorNavigationBlocked;
   const [confirming, setConfirming] = useState(false);
+  useEffect(() => {
+    if (!confirming) return;
+    const keepEditing = () => setConfirming(false);
+    window.addEventListener(replaceDiscardConfirmation, keepEditing);
+    return () =>
+      window.removeEventListener(replaceDiscardConfirmation, keepEditing);
+  }, [confirming]);
   return {
     dismiss: () => {
       if (busy || confirming || navigationBlocked) return;
