@@ -1,4 +1,12 @@
-import { api } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
+import { isConfirmedWriteRejection } from '../../lib/isConfirmedWriteRejection';
+
+export function missingPreset(error: unknown) {
+  return (
+    isConfirmedWriteRejection(error) &&
+    errorMessage(error).endsWith('does not exist.')
+  );
+}
 
 export async function readModelAliases(
   options: { search?: string; offset?: number; limit?: number } = {},

@@ -1,3 +1,4 @@
+import { useSettingsQuitSave } from '../../lib/settingsQuit';
 import { useEffect, useState } from 'react';
 import {
   executorSettingsSchema,
@@ -75,6 +76,7 @@ export function DefaultPermissionsSettings({
   const saveDefault = useSaveDefaultPermissions();
   const [mode, setMode] = useState<ExecutorPermissionMode>();
   const [busy, setBusy] = useState(false);
+  useSettingsQuitSave(busy);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
   const current = query.data?.defaultPermissions;

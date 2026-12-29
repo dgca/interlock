@@ -1,3 +1,4 @@
+import { useSettingsQuitSave } from '../../lib/settingsQuit';
 import {
   Alert,
   Group,
@@ -93,6 +94,7 @@ function RetentionSettingsForm({
   );
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  useSettingsQuitSave(busy);
   const [saved, setSaved] = useState(false);
   const [actionError, setError] = useState('');
   const error =

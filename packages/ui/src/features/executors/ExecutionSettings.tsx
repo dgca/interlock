@@ -1,3 +1,4 @@
+import { useSettingsQuitSave } from '../../lib/settingsQuit';
 import { FolderRetention } from '../runs/FolderRetention';
 import {
   NativeSelect,
@@ -12,7 +13,7 @@ import { StallSettings } from './StallSettings';
 import { RetentionSettings } from '../runs/RetentionSettings';
 import { ScriptApprovalSettings } from './ScriptApprovalSettings';
 import { DefaultPermissionsSettings } from './DefaultPermissions';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useState } from 'react';
 
 import { executorSettingsSchema } from '@interlock/core';
 
@@ -42,6 +43,7 @@ export function ExecutionSettings({
     settingsQuery.data?.concurrency === null ? 'unlimited' : 'limited',
   );
   const [busy, setBusy] = useState(false);
+  useSettingsQuitSave(busy);
   const [loading, setLoading] = useState(false);
   const [actionError, setError] = useState('');
   const error =
@@ -78,7 +80,7 @@ export function ExecutionSettings({
     setMode(next.concurrency === null ? 'unlimited' : 'limited');
     setValue(next.concurrency ?? 3);
   }, [settingsQuery.data, dirty, busy]);
-  useEffect(
+  useLayoutEffect(
     () =>
       onDirty?.(
         dirty ||
@@ -98,7 +100,7 @@ export function ExecutionSettings({
       onDirty,
     ],
   );
-  useEffect(() => () => onDirty?.(false), [onDirty]);
+  useLayoutEffect(() => () => onDirty?.(false), [onDirty]);
   return (
     <>
       <section

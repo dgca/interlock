@@ -35,6 +35,8 @@ import {
 import { nativeOperation } from './cliOperation.js';
 import { CliWindow } from './cliWindow.js';
 import { bindUpdateBridge, blockingUpdateWindow } from './updateBridge.js';
+import { InteractiveQuit } from './interactiveQuit.js';
+import { bindQuitBridge, type QuitBridge } from './quitBridge.js';
 import { DesktopUpdater, type UpdaterLike } from './updater.js';
 import {
   buildAppMenuTemplate,
@@ -120,12 +122,7 @@ function updateMenus(updaterStatus = updater.getStatus()): void {
     attentionCount: lastAttentionCount,
     activeRunCount: updaterStatus.activeRuns,
     updaterStatus,
-    onOpenWindow: () => {
-      if (mainWindow) {
-        mainWindow.show();
-        mainWindow.focus();
-      }
-    },
+    onOpenWindow: () => showWindow(),
     onChangeWorkdir: () => {
       void handleChangeWorkdir().catch((error) =>
         dialog.showErrorBox(
@@ -141,6 +138,7 @@ function updateMenus(updaterStatus = updater.getStatus()): void {
       if (!change?.busy) void checkForUpdates();
     },
     onApplyUpdate: () => {
+      if (interactiveQuit.active) return;
       if (updater.hasUnsavedEdits) explainBlockedRestart(mainWindow);
       else void updater.requestRestartToApply();
     },
@@ -169,6 +167,7 @@ function updateMenus(updaterStatus = updater.getStatus()): void {
 
 async function handleChangeWorkdir(fromSettings = false): Promise<void> {
   if (
+    interactiveQuit.active ||
     pickingWorkdir ||
     commandLine?.open ||
     change?.busy ||
@@ -228,10 +227,12 @@ async function chooseWorkdir(fromSettings: boolean) {
 }
 
 function handleInstallCli() {
-  if (mainWindow) commandLine?.show(mainWindow);
+  const win = availableMainWindow();
+  if (win && !interactiveQuit.active) commandLine?.show(win);
 }
 
 app.on('second-instance', (_event, argv, _cwd, data) => {
+  if (interactiveQuit.active || isQuitting) return;
   if (isLocalQuit(localBuild, argv, data)) {
     if (!mainWindow || !change) return;
     void quitForLocalUpdate(
@@ -253,31 +254,24 @@ app.on('second-instance', (_event, argv, _cwd, data) => {
     ).catch((error) => console.error('Local update blocked:', error));
     return;
   }
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  }
+  showWindow();
 });
 
-app.on('activate', () => {
-  if (mainWindow) {
-    mainWindow.show();
-    mainWindow.focus();
-  }
-});
+app.on('activate', () => showWindow());
 
-app.on('before-quit', (event) => {
-  if (isQuitting || !lifecycle) return;
-  if (change?.busy || commandLine?.busy) {
-    event.preventDefault();
-    return;
-  }
-
-  const activeRuns = lifecycle.activeRunCount();
-  if (shouldConfirmQuit(lifecycle.getMode(), activeRuns)) {
-    event.preventDefault();
-    const boxOptions = {
+const quitBridges = new WeakMap<BrowserWindow, QuitBridge>();
+const interactiveQuit = new InteractiveQuit({
+  windows: () => BrowserWindow.getAllWindows(),
+  mainWindow: () => mainWindow,
+  bridge: (win) => quitBridges.get(win),
+  origin: () => lifecycle.getEngineUrl(),
+  blocked: () =>
+    isQuitting || pickingWorkdir || !!change?.busy || !!commandLine?.busy,
+  dismissCommandLine: () => commandLine?.dismiss() ?? true,
+  confirmActiveRuns: () => {
+    const activeRuns = lifecycle.activeRunCount();
+    if (!shouldConfirmQuit(lifecycle.getMode(), activeRuns)) return true;
+    const options = {
       type: 'warning' as const,
       buttons: ['Quit Anyway', 'Cancel'],
       defaultId: 1,
@@ -285,22 +279,75 @@ app.on('before-quit', (event) => {
       title: 'Active Runs in Progress',
       message: `There are ${activeRuns} active workflow runs. Quitting now will terminate them. Are you sure you want to quit?`,
     };
-    const choice = mainWindow
-      ? dialog.showMessageBoxSync(mainWindow, boxOptions)
-      : dialog.showMessageBoxSync(boxOptions);
-    if (choice === 0) {
-      isQuitting = true;
-      void (async () => {
-        await lifecycle.stop();
-        app.quit();
-      })();
+    const win = availableMainWindow();
+    return (
+      (win
+        ? dialog.showMessageBoxSync(win, options)
+        : dialog.showMessageBoxSync(options)) === 0
+    );
+  },
+  explainRefusal: (window) => {
+    const win =
+      window && !window.isDestroyed() ? window : availableMainWindow();
+    const options = {
+      type: 'info' as const,
+      message: 'Interlock couldn’t quit',
+      detail:
+        'Finish any pending changes or let the window finish loading, then try quitting again.',
+    };
+    if (win) {
+      showWindow(win);
+      dialog.showMessageBoxSync(win, options);
+    } else {
+      dialog.showMessageBoxSync(options);
     }
+  },
+  quiesce: () => {
+    notificationTracker?.stop();
+    unsubscribeEngine?.();
+    unsubscribeEngine = undefined;
+    updater?.stopAutomaticChecks();
+  },
+  stop: () => lifecycle.stop(),
+  reportStopError: (error) => {
+    console.error('Could not stop Interlock:', error);
+    dialog.showErrorBox(
+      'Interlock couldn’t shut down cleanly',
+      'Reopen Interlock to reconnect to the engine.',
+    );
+  },
+  quit: () => app.quit(),
+  exit: (code) => app.exit(code),
+});
+app.on('before-quit', (event) => {
+  if (isQuitting || !lifecycle) return;
+  if (lifecycle.getMode() === 'stopped' && !interactiveQuit.active) {
+    // Library recovery can request quit after the engine is already gone.
+    isQuitting = true;
     return;
   }
-
-  isQuitting = true;
-  void lifecycle.stop();
+  interactiveQuit.beforeQuit(event);
 });
+app.on('will-quit', (event) => interactiveQuit.willQuit(event));
+// The interactive attempt closes windows in order and then explicitly quits.
+app.on('window-all-closed', () => {});
+
+function availableMainWindow(): BrowserWindow | undefined {
+  if (
+    isQuitting ||
+    interactiveQuit.finishing ||
+    interactiveQuit.canClose(mainWindow)
+  )
+    return undefined;
+  return mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+}
+
+function showWindow(win = availableMainWindow()) {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
 
 const startup = app.whenReady().then(async () => {
   if (!gotTheLock) return;
@@ -343,7 +390,8 @@ const startup = app.whenReady().then(async () => {
   commandLine = new CliWindow(
     cli,
     join(ui, 'desktop/cli.html'),
-    () => !!change?.busy || isQuitting || pickingWorkdir,
+    () =>
+      !!change?.busy || isQuitting || interactiveQuit.active || pickingWorkdir,
     BrowserWindow,
     (title, body) => dialog.showErrorBox(title, body),
   );
@@ -357,6 +405,7 @@ const startup = app.whenReady().then(async () => {
     port,
     expectedDatabase,
     guardWorkdir: async () =>
+      !interactiveQuit.active &&
       !commandLine?.open &&
       !change?.busy &&
       !updater.hasUnsavedEdits &&
@@ -365,13 +414,14 @@ const startup = app.whenReady().then(async () => {
         lifecycle.getEngineUrl(),
       )) &&
       !commandLine?.open &&
-      !change?.busy,
+      !change?.busy &&
+      !interactiveQuit.active,
     ui,
     onStateChange: (newState) => {
+      if (interactiveQuit.finishing || isQuitting) return;
       bindOwnedEngineSubscription();
-      if (mainWindow) {
-        void mainWindow.loadURL(newState.uiUrl);
-      }
+      const win = availableMainWindow();
+      if (win) void win.loadURL(newState.uiUrl);
       updateMenus();
     },
     onError: (err) => {
@@ -406,14 +456,18 @@ const startup = app.whenReady().then(async () => {
     updater: autoUpdater,
     getActiveRunCount: () => lifecycle.activeRunCount(),
     canRestart: async () => {
-      if (!commandLine?.dismiss()) return false;
+      if (interactiveQuit.active || !commandLine?.dismiss()) return false;
       const blocked = await blockingUpdateWindow(
         BrowserWindow.getAllWindows(),
         lifecycle.getEngineUrl(),
       );
-      if (blocked) explainBlockedRestart(blocked);
+      if (blocked && !interactiveQuit.active) explainBlockedRestart(blocked);
       return (
-        !blocked && !isQuitting && !settingsChange.busy && !commandLine?.open
+        !blocked &&
+        !isQuitting &&
+        !interactiveQuit.active &&
+        !settingsChange.busy &&
+        !commandLine?.open
       );
     },
     beforeRestart: async () => {
@@ -435,7 +489,7 @@ const startup = app.whenReady().then(async () => {
       }
     },
     onStatusChange: (status) => {
-      if (isQuitting) return;
+      if (isQuitting || interactiveQuit.finishing) return;
       bridge.publish(status);
       updateMenus(status);
     },
@@ -445,9 +499,18 @@ const startup = app.whenReady().then(async () => {
     uiUrl: settingsChange.status().outcome
       ? new URL('/settings' + new URL(state.uiUrl).search, state.uiUrl).href
       : state.uiUrl,
-    isQuitting: () => isQuitting,
+    isQuitting: () => isQuitting || interactiveQuit.canClose(mainWindow),
     BrowserWindowConstructor: BrowserWindow,
     openExternal: (url) => shell.openExternal(url),
+  });
+
+  const registerQuitWindow = (window: BrowserWindow) => {
+    quitBridges.set(window, bindQuitBridge(window, lifecycle.getEngineUrl()));
+    window.webContents.on('did-create-window', registerQuitWindow);
+  };
+  registerQuitWindow(mainWindow);
+  mainWindow.once('closed', () => {
+    mainWindow = undefined;
   });
 
   const bridge = bindUpdateBridge(
@@ -478,6 +541,7 @@ const startup = app.whenReady().then(async () => {
     cliStatus: () => cli.status(),
     cliOpen: () => !!commandLine?.open,
     blocked: () =>
+      interactiveQuit.active ||
       pickingWorkdir ||
       isQuitting ||
       updater.hasUnsavedEdits ||
@@ -500,12 +564,7 @@ const startup = app.whenReady().then(async () => {
   icon.setTemplateImage(true);
   tray = new Tray(icon);
   tray.setToolTip('Interlock');
-  tray.on('click', () => {
-    if (mainWindow) {
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  });
+  tray.on('click', () => showWindow());
 
   notificationTracker = new AttentionNotificationTracker({
     snapshotProvider: () => {
@@ -518,6 +577,7 @@ const startup = app.whenReady().then(async () => {
       );
     },
     setDockBadge: (badge) => {
+      if (interactiveQuit.finishing || isQuitting) return;
       if (process.platform === 'darwin' && app.dock) {
         app.dock.setBadge(badge);
       }
@@ -526,18 +586,19 @@ const startup = app.whenReady().then(async () => {
       updateMenus();
     },
     isWindowFocused: () => {
-      return mainWindow
-        ? mainWindow.isVisible() && mainWindow.isFocused()
-        : false;
+      const win = availableMainWindow();
+      return !!win && win.isVisible() && win.isFocused();
     },
     notify: (item) => {
+      if (interactiveQuit.finishing || isQuitting) return;
       const { title, body } = item;
       if (Notification.isSupported()) {
         const notif = new Notification({ title, body });
         notif.on('click', () => {
-          if (mainWindow) {
+          const win = availableMainWindow();
+          if (win && !interactiveQuit.active) {
             void navigateToRun(
-              mainWindow,
+              win,
               lifecycle.getEngineUrl(),
               item.kind === 'attention' ? item.target : item.runId,
             );
@@ -556,7 +617,8 @@ const startup = app.whenReady().then(async () => {
       packaged: app.isPackaged,
       platform: process.platform,
       powerMonitor,
-      blocked: () => isQuitting || settingsChange.busy,
+      blocked: () =>
+        isQuitting || interactiveQuit.active || settingsChange.busy,
     });
     app.once('will-quit', () => updater.stopAutomaticChecks());
   }

@@ -1,4 +1,4 @@
-import { chromium } from 'playwright';
+import { chromium, type Locator } from 'playwright';
 import { expect, it } from 'vitest';
 import { openBrowserApp } from './app';
 import { parallelDefinition } from '../fixtures/parallel';
@@ -537,3 +537,170 @@ it.each([1360, 800, 390])(
     }
   },
 );
+
+it('replaces a navigation discard with the desktop quit choice and preserves the draft', async () => {
+  const app = await openBrowserApp();
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 820 },
+    });
+    await page.addInitScript(() => {
+      window.interlockUpdates = {
+        getStatus: () => Promise.resolve({ state: 'idle', activeRuns: 0 }),
+        subscribe: () => () => {},
+        restart: async () => {},
+        cancelRestart: async () => {},
+        setUnsaved: () => {},
+      };
+      window.interlockQuit = {
+        subscribe(request, reset) {
+          const onRequest = (event: Event) => {
+            const phase: unknown =
+              event instanceof CustomEvent ? event.detail : undefined;
+            if (phase === 'inspect' || phase === 'confirm')
+              request('attempt', phase);
+          };
+          const onReset = () => reset('attempt');
+          window.addEventListener('fixture-quit', onRequest);
+          window.addEventListener('fixture-quit-reset', onReset);
+          return () => {
+            window.removeEventListener('fixture-quit', onRequest);
+            window.removeEventListener('fixture-quit-reset', onReset);
+          };
+        },
+        answer(_id, phase, decision) {
+          document.documentElement.dataset.quitAnswer = phase + ':' + decision;
+        },
+        closePermitted: () => false,
+      };
+    });
+    const request = (phase: 'inspect' | 'confirm') =>
+      page.evaluate((detail) => {
+        window.dispatchEvent(new CustomEvent('fixture-quit', { detail }));
+      }, phase);
+    const answer = (value: string) =>
+      expect
+        .poll(() => page.locator('html').getAttribute('data-quit-answer'))
+        .toBe(value);
+    const focused = (control: Locator) =>
+      expect
+        .poll(() =>
+          control.evaluate((element) => element === document.activeElement),
+        )
+        .toBe(true);
+    const quitDialog = page.getByRole('dialog', {
+      name: 'Discard unsaved changes?',
+    });
+    const link = (name: string) =>
+      page.getByRole('link', { name, exact: true });
+    await page.goto(app.url + '/workflows');
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await link('Settings').click();
+    await link('Execution').click();
+    const limit = page.getByLabel('Concurrent assignments', { exact: true });
+    const save = page
+      .locator('#concurrency')
+      .getByRole('button', { name: 'Save', exact: true });
+    await limit.waitFor();
+    const baseline = await limit.inputValue();
+    await request('inspect');
+    await answer('inspect:clean');
+
+    await limit.fill('5');
+    await link('Harnesses').click();
+    await quitDialog.getByRole('button', { name: 'Discard changes' }).waitFor();
+    await request('inspect');
+    await answer('inspect:dirty');
+    await request('confirm');
+    await quitDialog
+      .getByRole('button', { name: 'Discard and quit' })
+      .waitFor();
+    expect(await quitDialog.count()).toBe(1);
+    await focused(quitDialog.getByRole('button', { name: 'Keep editing' }));
+    await page.keyboard.press('Tab');
+    await focused(quitDialog.getByRole('button', { name: 'Discard and quit' }));
+    await page.mouse.click(2, 2);
+    await quitDialog.waitFor();
+    await page.keyboard.press('Escape');
+    await answer('confirm:cancel');
+    expect(await limit.inputValue()).toBe('5');
+    await focused(limit);
+    await link('Harnesses').click();
+    await quitDialog.getByRole('button', { name: 'Discard changes' }).waitFor();
+    await quitDialog.getByRole('button', { name: 'Keep editing' }).click();
+
+    await page.route(
+      '**/trpc/executors.manage*',
+      async (route) => {
+        await request('inspect');
+        await answer('inspect:blocked');
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await save.click();
+    await expect.poll(() => save.isEnabled()).toBe(true);
+    await request('inspect');
+    await answer('inspect:dirty');
+    await request('confirm');
+    await quitDialog.getByRole('button', { name: 'Close dialog' }).click();
+    await answer('confirm:cancel');
+    expect(await limit.inputValue()).toBe('5');
+    await limit.fill(baseline);
+    await expect.poll(() => save.isDisabled()).toBe(true);
+    await expect
+      .poll(async () => {
+        await request('inspect');
+        return page.locator('html').getAttribute('data-quit-answer');
+      })
+      .toBe('inspect:clean');
+    await limit.fill('6');
+    await save.click();
+    await page.getByText('Concurrent assignment limit saved.').waitFor();
+    await request('inspect');
+    await answer('inspect:clean');
+
+    await link('Agent presets').click();
+    await page.getByRole('button', { name: 'New preset' }).click();
+    const preset = page.getByRole('dialog', { name: 'New preset' });
+    const name = preset.getByRole('textbox', { name: 'Name', exact: true });
+    await name.fill('Fixture preset');
+    await preset.getByRole('button', { name: 'Close dialog' }).click();
+    await quitDialog.getByRole('button', { name: 'Discard changes' }).waitFor();
+    await request('inspect');
+    await answer('inspect:dirty');
+    await request('confirm');
+    await quitDialog
+      .getByRole('button', { name: 'Discard and quit' })
+      .waitFor();
+    expect(await quitDialog.count()).toBe(1);
+    await quitDialog.getByRole('button', { name: 'Discard and quit' }).click();
+    await answer('confirm:discard');
+    expect(
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new CustomEvent('beforeunload', {
+            cancelable: true,
+            detail: 'quit:attempt',
+          }),
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+      ),
+    ).toBe(false);
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event('fixture-quit-reset')),
+    );
+    await quitDialog.waitFor({ state: 'hidden' });
+    expect(await name.inputValue()).toBe('Fixture preset');
+    await preset.getByRole('button', { name: 'Close dialog' }).click();
+    await quitDialog.getByRole('button', { name: 'Discard changes' }).waitFor();
+  } finally {
+    await browser.close();
+    await app.close();
+  }
+});

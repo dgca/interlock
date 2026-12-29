@@ -2,6 +2,18 @@
 
 interface Window {
   __INTERLOCK_CONFIG__?: unknown;
+  interlockQuit?: {
+    subscribe(
+      request: (id: string, phase: 'inspect' | 'confirm') => void,
+      reset: (id: string) => void,
+    ): () => void;
+    answer(
+      id: string,
+      phase: 'inspect' | 'confirm',
+      decision: 'clean' | 'dirty' | 'discard' | 'cancel' | 'blocked',
+    ): void;
+    closePermitted(id: string): boolean;
+  };
   interlockUpdates?: {
     getStatus(): Promise<DesktopUpdateStatus>;
     subscribe(listener: (status: DesktopUpdateStatus) => void): () => void;

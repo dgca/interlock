@@ -5,7 +5,13 @@ import { useUiFeatures } from './lib/uiFeatures';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, AlertCircle } from 'lucide-react';
 
-import { Outlet, useBlocker, useMatch, useNavigate } from 'react-router';
+import {
+  Outlet,
+  useBlocker,
+  useLocation,
+  useMatch,
+  useNavigate,
+} from 'react-router';
 import { automationDraftKey, paths } from './routes/paths';
 import { useActionFeedback } from './lib/useActionFeedback';
 import { workflowCatalogEntry, type Workflow } from '@interlock/core';
@@ -28,6 +34,7 @@ import { aiSettingsTab } from './features/executors/aiSettingsNavigation';
 import { DiscardChangesDialog } from './components/DiscardChangesDialog';
 import { WorkflowLayoutNotice } from './features/workflows/WorkflowLayoutNotice';
 import { useWorkflowSyncAlerts } from './features/workflows/WorkflowSyncAlerts';
+import { useDesktopSettingsQuit } from './lib/useDesktopSettingsQuit';
 import { useMemoryReviews } from './features/memory/MemoryReviews';
 
 function isRetryableReadFailure(error: unknown) {
@@ -72,6 +79,7 @@ export function App() {
   const onSignOut = useHostedSignOut();
   const principal = useHostedPrincipal();
   const navigate = useNavigate();
+  const location = useLocation();
   const workflowMatch = useMatch('/workflows/:workflowId');
   const runMatch = useMatch('/runs/*');
   const boardMatch = useMatch('/boards/*');
@@ -172,7 +180,7 @@ export function App() {
   const editorGuard = useRef<EditorGuard>(undefined);
   const onEditorGuard = useCallback((guard: EditorGuard) => {
     editorGuard.current = guard;
-    if (window.interlockUpdates) setRestartGuard(guard);
+    if (window.interlockUpdates || window.interlockQuit) setRestartGuard(guard);
   }, []);
   const blockedWhileSaving = useRef(false);
   const [connectDialog, setConnectDialog] = useState<{
@@ -200,6 +208,15 @@ export function App() {
     if (blocker.state === 'blocked' && blockedWhileSaving.current)
       blocker.reset();
   }, [blocker]);
+  const desktopQuit = useDesktopSettingsQuit({
+    route: location.key,
+    settings: Boolean(harnessMatch),
+    dirty: editorDirty || restartGuard === 'dirty',
+    saving: restartGuard === 'saving',
+    resetNavigation: () => {
+      if (blocker.state === 'blocked') blocker.reset();
+    },
+  });
   const [runDialog, setRunDialog] = useState<Workflow>();
   useEffect(() => {
     let mounted = true;
@@ -303,7 +320,8 @@ export function App() {
     act,
     onDirty: setEditorDirty,
     onEditorGuard,
-    editorNavigationBlocked,
+    editorNavigationBlocked:
+      editorNavigationBlocked || Boolean(desktopQuit.request),
     onSaved: (workflow) => {
       const detailKey = trpc.workflows.get.queryKey({ id: workflow.id });
       const current = queryClient.getQueryData(detailKey);
@@ -464,14 +482,26 @@ export function App() {
             <Outlet context={context} />
           </main>
         </Sidebar>
-        {blocker.state === 'blocked' && editorNavigationBlocked && (
+        {desktopQuit.request ? (
           <DiscardChangesDialog
-            onKeepEditing={blocker.reset}
-            onDiscard={() => {
-              setEditorDirty(false);
-              blocker.proceed();
-            }}
+            key="desktop-quit"
+            discardLabel="Discard and quit"
+            busy={desktopQuit.request.approved}
+            onKeepEditing={desktopQuit.dismiss}
+            onDiscard={desktopQuit.discard}
+            returnFocusTo={desktopQuit.returnFocusTo}
           />
+        ) : (
+          blocker.state === 'blocked' &&
+          editorNavigationBlocked && (
+            <DiscardChangesDialog
+              onKeepEditing={blocker.reset}
+              onDiscard={() => {
+                setEditorDirty(false);
+                blocker.proceed();
+              }}
+            />
+          )
         )}
         {features.connectAgent && connectDialog && (
           <ConnectDialog

@@ -66,6 +66,13 @@ export function createMainWindow(
     throw new Error('BrowserWindow is not available outside Electron runtime');
   }
 
+  const uiOrigin = new URL(options.uiUrl).origin;
+  const webPreferences = {
+    nodeIntegration: false,
+    contextIsolation: true,
+    preload: resolve(import.meta.dirname, 'preload.cjs'),
+    additionalArguments: [`--interlock-ui-origin=${uiOrigin}`],
+  };
   const win = new ctor({
     width: 1280,
     height: 840,
@@ -76,14 +83,7 @@ export function createMainWindow(
     trafficLightPosition: { x: 14, y: 10 },
     backgroundColor: '#1a1a1a',
     show: false,
-    webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-      preload: resolve(import.meta.dirname, 'preload.cjs'),
-      additionalArguments: [
-        `--interlock-ui-origin=${new URL(options.uiUrl).origin}`,
-      ],
-    },
+    webPreferences,
   });
 
   win.once('ready-to-show', () => {
@@ -113,11 +113,19 @@ export function createMainWindow(
 
   if (typeof win.webContents?.setWindowOpenHandler === 'function') {
     win.webContents.setWindowOpenHandler(({ url }) => {
-      if (!url.startsWith(new URL(options.uiUrl).origin)) {
+      if (new URL(url).origin !== uiOrigin) {
         if (options.openExternal) void options.openExternal(url);
         return { action: 'deny' };
       }
-      return { action: 'allow' };
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          webPreferences: {
+            ...webPreferences,
+            preload: resolve(import.meta.dirname, 'quitPreload.cjs'),
+          },
+        },
+      };
     });
   }
 

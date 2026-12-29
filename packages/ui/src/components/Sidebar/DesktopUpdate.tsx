@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useState } from 'react';
 import { ChevronRight, CircleArrowUp, Clock } from 'lucide-react';
 import { ActionError, Button, Group, Popover, Text } from '../../design-system';
 import { usePendingWorkflowLayouts } from '../../features/workflows/useWorkflowLayout';
+import { isKnownSettingsQuitProbe } from '../../lib/settingsQuit';
 import styles from './Sidebar.module.css';
 
 type Bridge = NonNullable<Window['interlockUpdates']>;
@@ -22,13 +23,19 @@ function protectDialog(event: BeforeUnloadEvent) {
     event instanceof CustomEvent && pending && event.detail === pending.id
       ? pending.modal
       : undefined;
+  const quitProbe = isKnownSettingsQuitProbe(event);
   for (const input of document.querySelectorAll(
     '[aria-modal="true"] :is(input, textarea, [contenteditable="true"])',
   )) {
-    if (input.closest('[aria-modal="true"]') !== exempt) {
-      event.preventDefault();
-      return;
-    }
+    const modal = input.closest('[aria-modal="true"]');
+    if (
+      modal === exempt ||
+      (quitProbe &&
+        modal?.querySelector('[data-settings-quit-draft]')?.contains(input))
+    )
+      continue;
+    event.preventDefault();
+    return;
   }
 }
 
