@@ -8,5 +8,5 @@ it('groups the feature index into titled areas', () => {
   );
 
   expect( index ).toMatch(/^# Feature index$/m)
-  expect(index.match(/^## .+$/gm)?.length).toBeGreaterThan(1);
+  expect( index.match(/^## .+$/gm)?.length).toBeGreaterThan(1);
 });
