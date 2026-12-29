@@ -23,7 +23,7 @@ function setup() {
     detect: async () => ({ status: 'detected', command: '/fake/codex' }),
     run: async (i) => {
       const answer = await i.request(
-        i.work.prompt === 'question'
+        i.work.input === 'ask-question'
           ? {
               kind: 'question',
               title: 'Choose a language',
@@ -97,9 +97,7 @@ it('reports exact human requests without advancing runs or exposing task data', 
 });
 it('counts questions and excludes ordinary queued work and non-human holds', async () => {
   const e = setup();
-  const d = blankDefinition();
-  d.nodes.find((n) => n.kind === 'agent')!.prompt = 'question';
-  const run = e.start(workflow(e, d).id, {}).run;
+  const run = e.start(workflow(e).id, 'ask-question').run;
   await waiting(e);
   expect(e.runAttention()[0]).toMatchObject({
     runId: run.id,

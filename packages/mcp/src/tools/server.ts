@@ -674,7 +674,7 @@ export function createMcpServer(
   );
   tool(
     'claim_work',
-    'Claim work with your actual capabilities. Launchers pass claimTicket. Continuity requires a matching session or handoff. Resume held work and inspect effects first. Admission gates spend no attempts. Stop resource use before submitting or failing. Revocation leaves ownership uncertain. leaseSeconds (10–3600) overrides the node value or default 300. Renew before leaseUntil. Expiry spends maxLeaseExpiries or maxAttempts. Managed trials require interlock-local-trials. Claim starts maxExecutionMs, excluding pauses and holds. runFolder is on the engine host and grants no access.',
+    'Claim work with your actual capabilities. The captured prompt for new work starts with the Interlock assignment brief. Launchers pass claimTicket. Continuity requires a matching session or handoff. Resume held work and inspect effects first. Admission gates spend no attempts. Stop resource use before submitting or failing. Revocation leaves ownership uncertain. leaseSeconds (10–3600) overrides the node value or default 300. Renew before leaseUntil. Expiry spends maxLeaseExpiries or maxAttempts. Managed trials require interlock-local-trials. Claim starts maxExecutionMs, excluding pauses and holds. runFolder is on the engine host and grants no access.',
     {
       workId: z.string(),
       workerId: z.string(),

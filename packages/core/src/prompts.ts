@@ -83,14 +83,16 @@ export function snapshotPrompt(prompt: PromptSnapshot): PromptSnapshot {
   const { id, revision, name, description, content } = prompt;
   return { id, revision, name, description, content };
 }
-/** Saved prompts, then captured memory for the node, then the task. */
+/** Compose the captured prompt shared by every Agent executor. */
 export function composePrompt(
   task: string,
   prompts: PromptSnapshot[],
   memory?: string,
 ) {
-  if (!prompts.length && !memory) return task;
   return [
+    `## Interlock assignment
+
+Interlock assigned you one step in a workflow run. Follow the task instructions and work within the assignment's permissions. Return the result using the supplied contract. If blocked, report what you need and where you stopped.`,
     ...prompts.map(
       (prompt) => `## Saved prompt: ${prompt.name}\n\n${prompt.content}`,
     ),

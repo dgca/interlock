@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   blankDefinition,
+  composePrompt,
   nodeSchema,
   type WorkflowDefinition,
 } from '@interlock/core';
@@ -187,7 +188,7 @@ describe('Retry a failed step on a fixed workflow version (#584)', () => {
     // Retry executes the failed step on v2 while preserving v1 on the failed execution.
     engine.retry(run.id);
     const [w2] = engine.available(run.id);
-    expect(w2.prompt).toBe('Fixed v2 instructions');
+    expect(w2.prompt).toBe(composePrompt('Fixed v2 instructions', []));
     expect(w2.executorPermissions).toBe('standard');
     const c2 = engine.claim(w2.id, worker);
     engine.submit(w2.id, c2.token!, { ok: true });
@@ -263,7 +264,7 @@ describe('Retry a failed step on a fixed workflow version (#584)', () => {
     // Retry parent -> resumes child on child v2!
     engine.retry(parent.id);
     const [w2] = engine.available(child.id);
-    expect(w2.prompt).toBe('Child v2 fix');
+    expect(w2.prompt).toBe(composePrompt('Child v2 fix', []));
     expect(w2.executorPermissions).toBe('standard');
     const c2 = engine.claim(w2.id, worker);
     engine.submit(w2.id, c2.token!, { passed: true });

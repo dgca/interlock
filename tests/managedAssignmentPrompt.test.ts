@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { WorkRequest } from '@interlock/core';
+import { composePrompt, type WorkRequest } from '@interlock/core';
 import { assignmentPrompt } from '../packages/runtime/src/executors/contracts';
 import { freshContextInstructions } from '../packages/runtime/src/agentInstructions';
 import { toolCallToken } from '../packages/runtime/src/toolCalls';
@@ -15,7 +15,7 @@ it('executes fresh managed work in its existing isolated session while retaining
     createdAt: new Date().toISOString(),
     id: 'work',
     runId: 'run',
-    prompt: 'Write the test marker.',
+    prompt: composePrompt('Write the test marker.', []),
     input: {},
     outputSchema: {},
     context: {
@@ -28,6 +28,7 @@ it('executes fresh managed work in its existing isolated session while retaining
     executionInstructions: freshContextInstructions('root-run', 'work'),
   } as WorkRequest;
   const prompt = assignmentPrompt(work);
+  expect(prompt.startsWith(work.prompt + '\n\n')).toBe(true);
   expect(prompt).not.toContain(
     'Run it in a fresh session or an isolated subagent',
   );

@@ -125,7 +125,7 @@ it('recovers keyed prompt creation after restart and rejects conflicting or dele
   after.stop();
 });
 
-it('composes saved guidance in order, preserves exact legacy text and raw/stable-ID references', () => {
+it('adds the assignment brief before saved guidance and preserves authored task text', () => {
   const engine = setup();
   const a = prompt(engine, 'Alpha'),
     b = prompt(engine, 'Beta');
@@ -135,15 +135,23 @@ it('composes saved guidance in order, preserves exact legacy text and raw/stable
   expect(work.prompt).toBe(
     composePrompt('Do this task', [snapshotPrompt(b), snapshotPrompt(a)]),
   );
+  expect(work.prompt).toMatch(
+    /^## Interlock assignment\n\nInterlock assigned you one step in a workflow run\./,
+  );
   expect(work.savedPrompts?.map((p) => p.id)).toEqual([b.id, a.id]);
   const raw = parseRawDefinition(JSON.stringify(engine.workflow(id).draft));
-  expect(raw.definition?.nodes[1]).toHaveProperty('promptIds', [b.id, a.id]);
+  expect(raw.definition?.nodes[1]).toMatchObject({
+    promptIds: [b.id, a.id],
+    prompt: 'Do this task',
+  });
   const edited = engine.editDraft(id, engine.workflow(id).draftRevision, [
     { op: 'update_node', id: 'agent', set: { promptIds: [a.id] } },
   ]);
   expect(edited.applied).toBe(true);
   const legacy = engine.start(publish(engine, definition()), null).run;
-  expect(engine.available(legacy.id)[0].prompt).toBe('Do this task');
+  expect(engine.available(legacy.id)[0].prompt).toBe(
+    composePrompt('Do this task', []),
+  );
   expect(engine.available(legacy.id)[0].savedPrompts).toBeUndefined();
 });
 
