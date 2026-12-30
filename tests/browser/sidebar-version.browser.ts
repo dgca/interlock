@@ -1,34 +1,30 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { blankDefinition, nodeSchema } from '@interlock/core';
 import { chromium, type Browser, type Page } from 'playwright';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 import { paths } from '../../packages/ui/src/routes/paths';
 import { openBrowserApp } from './app';
-import {
-  buildSidebarVersionUi,
-  installSidebarVersion,
-  localVersion,
-  releaseVersion,
-} from './sidebar-version-fixture';
 
+const releaseVersion = '0.3.10';
+const localVersion = `${releaseVersion}-local.g037cda0e4f5a`;
 const overflowVersion = `${localVersion}.${'abcdef0123456789'.repeat(12)}`;
-let directory: string;
 let browser: Browser;
 let app: Awaited<ReturnType<typeof openBrowserApp>>;
 
 beforeAll(async () => {
-  directory = await mkdtemp(join(tmpdir(), 'interlock-sidebar-version-'));
-  app = await openBrowserApp({ ui: await buildSidebarVersionUi(directory) });
+  app = await openBrowserApp({ ui: inject('sidebarVersionUi') });
   browser = await chromium.launch();
 });
 
 afterAll(async () => {
   await browser?.close();
   await app?.close();
-  if (directory) await rm(directory, { recursive: true, force: true });
 });
+
+function installSidebarVersion(page: Page, version: string) {
+  return page.addInitScript((value) => {
+    Object.assign(window, { fixtureVersion: value });
+  }, version);
+}
 
 const mainNav = (page: Page) =>
   page.getByRole('navigation', { name: 'Main navigation' });
