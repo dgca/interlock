@@ -1,5 +1,15 @@
 # @type_of/interlock
 
+## 0.3.11
+
+### Patch Changes
+
+- 908d816: Give built-in, connected, and custom agents a shared assignment brief that identifies Interlock as the source of each workflow step and explains how to finish or report a blocker.
+- bf6ff96: Ask before discarding unsaved Settings when quitting the Mac app. Canceling keeps the draft and the engine running.
+- 45f7ada: Align the Save buttons below the fields and warnings in each Execution settings section.
+- 037cda0: New copies of the SDLC and Pull request watcher starters share one editable Software delivery guidance prompt.
+- b423b58: Show the version below the Interlock name in the desktop sidebar. Long versions stay on one line, and hovering reveals the full version.
+
 ## 0.3.10
 
 ### Patch Changes
