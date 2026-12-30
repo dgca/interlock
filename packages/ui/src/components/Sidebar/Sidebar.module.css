@@ -21,11 +21,32 @@
   padding: 0 24px;
   border-bottom: 1px solid var(--border);
 }
+.brand > img {
+  flex-shrink: 0;
+}
+.brandCopy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
 .version {
   font: 10px var(--mono);
   color: var(--muted);
   padding: 0;
   letter-spacing: 0;
+}
+.brandVersion {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.versionTooltip {
+  max-width: min(32rem, calc(100vw - 2rem));
+  overflow-wrap: anywhere;
+}
+.sidebar footer .version {
   margin-left: auto;
 }
 .sidebar footer small {

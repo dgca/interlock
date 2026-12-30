@@ -5,6 +5,7 @@ import {
   Modal,
   ModalBody,
   PageHeaderNavigation,
+  Tooltip,
 } from '../../design-system';
 import { useMediaQuery } from '@mantine/hooks';
 
@@ -213,19 +214,27 @@ export function Sidebar({
       to: paths.variables,
     },
   ];
-  const logo = (
-    <>
-      <img src="/interlock-logo.svg" width={32} height={32} alt="" />
-      Interlock
-    </>
-  );
-  const version = <span className={styles.version}>v{VERSION}</span>;
+  const logo = <img src="/interlock-logo.svg" width={32} height={32} alt="" />;
+  const version = `v${VERSION}`;
   const navigation = (
     <aside className={styles.sidebar} data-compact={compactAt960 || undefined}>
       {!mobile && (
         <div className={styles.brand}>
           {logo}
-          {version}
+          <div className={styles.brandCopy}>
+            <span>Interlock</span>
+            <Tooltip
+              label={version}
+              openDelay={350}
+              withinPortal
+              multiline
+              classNames={{ tooltip: styles.versionTooltip }}
+            >
+              <span className={`${styles.version} ${styles.brandVersion}`}>
+                {version}
+              </span>
+            </Tooltip>
+          </div>
         </div>
       )}
       <nav aria-label="Main navigation">
@@ -363,7 +372,7 @@ export function Sidebar({
                 : 'Connecting to engine'}
             {engineHost && <small>{engineHost}</small>}
           </div>
-          {mobile && version}
+          {mobile && <span className={styles.version}>{version}</span>}
         </footer>
       </div>
     </aside>
@@ -435,7 +444,7 @@ export function Sidebar({
           fullScreen
           covered={updateOpen}
           returnFocusTo={menuButton}
-          title={<span className={styles.menuTitle}>{logo}</span>}
+          title={<span className={styles.menuTitle}>{logo}Interlock</span>}
           onClose={close}
         >
           <ModalBody flush>{navigation}</ModalBody>

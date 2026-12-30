@@ -43,6 +43,7 @@ export {
   TextInput,
   Textarea,
   Title,
+  Tooltip,
   VisuallyHidden,
   useCombobox,
 } from '@mantine/core';
